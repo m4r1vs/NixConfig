@@ -1191,6 +1191,13 @@ in {
           thought_level = "low";
           inactivity_timeout_secs = 60;
         };
+        # Automated work (scheduled jobs, notification and messenger
+        # enrichment, phone self-chat, distill) runs on a Gemini API key, never
+        # the OAuth login. The key stays in gemini-key-proxy; the agent gets a
+        # placeholder. Without the proxy, hey-computer refuses that work.
+        automation = mkIf (osConfig.configured.geminiKeyProxy.enable or false) {
+          base_url = "http://127.0.0.1:${toString osConfig.configured.geminiKeyProxy.port}";
+        };
         profiles = {
           fast = {
             model = "gemini-4-hydrogen";

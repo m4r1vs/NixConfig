@@ -14,4 +14,6 @@ in {
   "google-workspace-client-secret.age".publicKeys = worknixKeys;
   "slack-mcp-xoxc.age".publicKeys = worknixKeys;
   "slack-mcp-xoxd.age".publicKeys = worknixKeys;
+  # Host key only: the user's key is readable by every program the user runs.
+  "gemini-api-key.age".publicKeys = [worknix];
 }

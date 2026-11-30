@@ -1,4 +1,19 @@
-{systemArgs, ...}: {
+{
+  systemArgs,
+  config,
+  lib,
+  ...
+}: let
+  /*
+  The Gemini API key hey-computer's automated work runs on (Google's terms do
+  not allow the OAuth login for it). Encrypted to this host's key only, so no
+  program running as the user can decrypt the copy in this repository. Create
+  or rotate it as root, then `git add` it:
+    cd secrets && sudo agenix -e gemini-api-key.age -i /etc/ssh/ssh_host_ed25519_key
+  Until it exists, the proxy stays off and hey-computer refuses automated work.
+  */
+  hasGeminiKey = builtins.pathExists ../../secrets/gemini-api-key.age;
+in {
   imports = [
     ./disks.nix
     ./hardware-configuration.nix
@@ -6,6 +21,10 @@
   ];
 
   configured = {
+    geminiKeyProxy = lib.mkIf hasGeminiKey {
+      enable = true;
+      keyFile = config.age.secrets.gemini-api-key.path;
+    };
     nvidia.enable = false;
     laptop.enable = true;
     desktop = {
@@ -207,6 +226,13 @@
     google-workspace-client-secret = userSecret ../../secrets/google-workspace-client-secret.age;
     slack-mcp-xoxc = userSecret ../../secrets/slack-mcp-xoxc.age;
     slack-mcp-xoxd = userSecret ../../secrets/slack-mcp-xoxd.age;
+    # Root only: systemd hands it to gemini-key-proxy's dynamic user.
+    gemini-api-key = lib.mkIf hasGeminiKey {
+      file = ../../secrets/gemini-api-key.age;
+      owner = "root";
+      group = "root";
+      mode = "0400";
+    };
   };
 
   system = {
