@@ -2,10 +2,13 @@
 Typed Rofi `-modi` front end for hey-computer (`SUPER + a`, `rofi-launch ask`).
 Matches `rofi-calculator`'s minimalist single-bar layout (no initial rows).
 Supports composable prefixes in any order:
-- `! ` or `/new `   -> `ask --new` (fresh conversation)
-- `/deep ` or `/d ` -> `ask --profile deep`
-- `/fast `          -> `ask --profile fast`
-- `/bg ` or `/task ` -> `ask --background` (background lane)
+- `! ` or `/new `     -> `ask --new` (fresh conversation)
+- `/deep ` or `/d `   -> `ask --profile deep`
+- `/fast `            -> `ask --profile fast`
+- `/bg ` or `/task `  -> `ask --background` (background lane)
+Special commands:
+- `/speak` or `/tts`  -> toggle spoken voice answers
+- `/distill`          -> run `hey-computer distill`
 */
 {
   pkgs,
@@ -34,16 +37,45 @@ in {
           printf '\000theme\037entry { placeholder: "%s"; }\n' "$escaped"
         }
 
+        parse_attach_list() {
+          local raw="$1"
+          local sep=':'
+          local entry
+          [ -n "$raw" ] || return 0
+          if [[ "$raw" == *$'\n'* ]]; then
+            sep=$'\n'
+          fi
+          while IFS= read -r -d "$sep" entry || [ -n "$entry" ]; do
+            entry="''${entry#"''${entry%%[![:space:]]*}"}"
+            entry="''${entry%"''${entry##*[![:space:]]}"}"
+            if [ -n "$entry" ]; then
+              printf '%s\0' "$entry"
+            fi
+          done < <(printf '%s' "$raw")
+        }
+
         retv="''${ROFI_RETV:-0}"
         reply_to="''${HEY_COMPUTER_REPLY_TO:-}"
 
+        attach_files=()
+        attach_images=()
+        if [ -n "''${HEY_COMPUTER_ATTACH_FILE:-}" ]; then
+          mapfile -d "" attach_files < <(parse_attach_list "$HEY_COMPUTER_ATTACH_FILE")
+        fi
+        if [ -n "''${HEY_COMPUTER_ATTACH_IMAGE:-}" ]; then
+          mapfile -d "" attach_images < <(parse_attach_list "$HEY_COMPUTER_ATTACH_IMAGE")
+        fi
+        attach_count=$(( ''${#attach_files[@]} + ''${#attach_images[@]} ))
+
         # Initial invocation: emit only the dynamic placeholder (zero rows, like calc)
         if [ "$retv" -eq 0 ]; then
+          prompt_prefix="''${HEY_COMPUTER_PROMPT_PREFIX:-}"
           placeholder="Ask Computer..."
-          if [ -n "$reply_to" ]; then
-            placeholder="Reply to #''${reply_to}..."
-          elif status_json=$(${heyComputer} status --json 2>/dev/null); then
-            placeholder=$(jq -r '
+          if status_json=$(${heyComputer} status --json 2>/dev/null); then
+            if parsed=$(jq -r \
+              --arg prompt_prefix "$prompt_prefix" \
+              --arg reply_to "$reply_to" \
+              --argjson attach_count "$attach_count" '
               (if (.background_running // 0) > 0 and (.background_queued // 0) > 0 then
                   " [\(.background_running) bg, \(.background_queued) queued]"
                 elif (.background_running // 0) > 0 then
@@ -51,7 +83,19 @@ in {
                 elif (.background_queued // 0) > 0 then
                   " [\(.background_queued) queued]"
                 else "" end) as $bg
-              | if .running != null then
+              | if $prompt_prefix != "" then
+                  if ($prompt_prefix | endswith("...")) then
+                    "\($prompt_prefix | .[0:-3])\($bg)..."
+                  else
+                    "\($prompt_prefix)\($bg)"
+                  end
+                elif $reply_to != "" then
+                  "Reply to #\($reply_to)\($bg)..."
+                elif $attach_count == 1 then
+                  "Ask Computer about 1 attachment\($bg)..."
+                elif $attach_count > 1 then
+                  "Ask Computer about \($attach_count) attachments\($bg)..."
+                elif .running != null then
                   "Ask Computer (replaces current, or /bg)\($bg)..."
                 elif .follow_up_secs != null then
                   "Follow up\($bg)..."
@@ -64,7 +108,9 @@ in {
                 else
                   "Ask Computer\($bg)..."
                 end
-            ' <<<"$status_json" 2>/dev/null || printf '%s\n' "$placeholder")
+            ' <<<"$status_json" 2>/dev/null); then
+              placeholder="$parsed"
+            fi
           else
             placeholder="Ask Computer (offline)..."
           fi
@@ -133,6 +179,16 @@ in {
         if [ -n "$reply_to" ] && [ "$explicit_new" -eq 0 ]; then
           args+=(--reply-to "$reply_to")
         fi
+        if [ "$attach_count" -gt 0 ] && [ -z "$reply_to" ] && [ "$explicit_new" -eq 0 ]; then
+          args+=(--new)
+          explicit_new=1
+        fi
+        for f in "''${attach_files[@]}"; do
+          args+=(-f "$f")
+        done
+        for img in "''${attach_images[@]}"; do
+          args+=(-i "$img")
+        done
 
         [ -n "$trimmed" ] || exit 0
 
