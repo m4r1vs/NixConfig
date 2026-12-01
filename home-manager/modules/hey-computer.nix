@@ -1527,7 +1527,7 @@ in {
                 inherit (cfg.proactive.newsboatReload) schedule;
                 script = "${scripts.newsboat-ctl} reload --timeout 25 >/dev/null || true";
                 no_agent = true;
-                failure_deliver = "none";
+                failure_deliver = "silent";
               };
             };
         };
