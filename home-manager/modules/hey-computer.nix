@@ -63,6 +63,35 @@ with lib; let
       ${scripts.launch-browser-profile} "$profile" "$@"
   '';
 
+  openYazi = pkgs.writeShellScript "open-yazi" ''
+    set -euo pipefail
+    target="''${1:-$HOME/Downloads}"
+    if [[ "$target" == "~/"* ]]; then
+      target="$HOME/''${target#"~/"}"
+    elif [ "$target" = "~" ]; then
+      target="$HOME"
+    fi
+    if [ ! -e "$target" ]; then
+      echo "open-yazi: path does not exist: $target" >&2
+      exit 1
+    fi
+    target=$(${pkgs.coreutils}/bin/realpath -s -- "$target")
+    if instances=$(${pkgs.hyprland}/bin/hyprctl instances -j 2>/dev/null); then
+      IFS='|' read -r sig wl < <(${pkgs.jq}/bin/jq -r \
+        --arg sig "''${HYPRLAND_INSTANCE_SIGNATURE:-}" \
+        --arg wl "''${WAYLAND_DISPLAY:-}" \
+        '((map(select(.instance == $sig)) + map(select(.wl_socket == $wl)) + .)[0] // {}) | "\(.instance // "")|\(.wl_socket // "")"' \
+        <<<"$instances") || true
+      [ -z "''${sig:-}" ] || export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+      [ -z "''${wl:-}" ] || export WAYLAND_DISPLAY="$wl"
+    fi
+    nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect \
+      --setenv=WAYLAND_DISPLAY="''${WAYLAND_DISPLAY:-wayland-1}" \
+      --setenv=HYPRLAND_INSTANCE_SIGNATURE="''${HYPRLAND_INSTANCE_SIGNATURE:-}" \
+      -- ${getExe pkgs.ghostty} --class=ghostty.yazi -e ${pkgs.yazi}/bin/yazi -- "$target" </dev/null >/dev/null 2>&1 &
+    printf 'Opened Yazi at %s\n' "$target"
+  '';
+
   # Clean command names on the agent's PATH for the user's own scripts, so
   # SKILL.md stays concise and the agent invokes tested scripts instead of
   # improvising hyprctl / curl pipelines.
@@ -102,6 +131,9 @@ with lib; let
     // optionalAttrs hasGalaxyBuds {
       inherit (scripts) connect-galaxy-buds;
       GalaxyBudsClient = "${pkgs.galaxy-buds-client}/bin/GalaxyBudsClient";
+    }
+    // optionalAttrs config.programs.configured.yazi.enable {
+      open-yazi = openYazi;
     };
 
   desktopScriptsPkg = pkgs.runCommand "hey-computer-desktop-scripts" {} ''
@@ -134,6 +166,7 @@ with lib; let
     voice-command weather          # show weather notification for ${weatherLocation}
     open-browser work [url]        # open ${browser.title} work profile (${browserCfg.resolved.workProfile})
     open-browser personal [url]    # open ${browser.title} personal profile (${browserCfg.resolved.personalProfile})
+    ${optionalString config.programs.configured.yazi.enable ''open-yazi [path]               # open floating Yazi file manager at a directory or focused on a file (Ctrl+N drags files into Google Drive/browser)''}
     ```
 
     ## Desktop toggles & utilities
@@ -926,7 +959,7 @@ in {
           - Default location and timezone: ${weatherLocation}, Germany (CET/CEST).
           - Default browser: ${browser.title} (work profile `${browserCfg.resolved.workProfile}`, personal profile `${browserCfg.resolved.personalProfile}`). Prefer `open-browser work|personal [url]`, `voice-command browser`, or `voice-command site <domain>` rather than spawning a browser directly as a child of your shell.
           - Preferred stack & apps: NixOS on desktop, macOS via `nix-darwin` on MacBook, Neovim for editing, Obsidian for notes/journaling, Spotify for music, Google Maps for navigation, Google Workspace (Drive, Docs, Sheets) for documents, and Google Calendar for scheduling.
-          - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.
+          - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`${optionalString config.programs.configured.yazi.enable ", `open-yazi`"}, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.
           - Use the `desktop-context` skill (`desktop-context selection|clipboard|capture|copy|paste`) whenever the user refers to their selection, clipboard, screen, or asks to copy or paste a result; inspect captured PNG paths directly with `read_file`.
           - Prefer the `defuddle` skill (`defuddle parse "<url>" --md`) for reading web pages and articles cleanly; reserve `agy`'s built-in `/browser` subagent (`nodejs`/`npx` are on PATH; attaches to local Chromium/Chrome v144+ when `chrome://inspect/#remote-debugging` is enabled) for interactive tasks or JS-only pages where `defuddle` extracts empty.
           - Prefer the `google-workspace` MCP tools for Google Calendar (reading, creating, moving, deleting events), **personal** Gmail (searching, reading threads, drafting, sending), **Google Contacts** (resolving people, emails, phone numbers, and organizations before emailing or scheduling), **Google Drive** (searching, listing, reading, downloading, creating, importing, and managing Drive files; offload large exported files > 16 KB into `$HEY_COMPUTER_ARTIFACTS_DIR` and only mutate, delete, or change sharing permissions when explicitly asked), and **Google Tasks** (always personal `${personalGoogleEmail}`)${optionalString (googleWorkspace.enable && googleWorkspace.accounts != []) ''— always pass `user_google_email` (${concatStringsSep ", " (map (a: "`${a}`") googleWorkspace.accounts)}; only accounts with `<email>.json` in `${googleWorkspace.credentialsDir}` are authenticated, so check which credentials exist or pick the matching work/personal account rather than triggering an interactive OAuth prompt mid-turn; if a newly enabled service reports missing OAuth scopes, pass the consent link cleanly or suggest running `google-workspace-auth <email> <personal|work>`)''}; use `gcalcli` only as a read-only fallback if `google-workspace` OAuth is not configured yet.${optionalString workEnabled ''

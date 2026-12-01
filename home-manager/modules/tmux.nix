@@ -3,11 +3,50 @@
   lib,
   config,
   pkgs,
+  scripts,
   ...
 }:
 with lib; let
   cfg = config.programs.configured.tmux;
   inherit (host) isDarwin;
+  hasHeyComputer = (!isDarwin) && config.programs.configured.hey-computer.enable;
+  tmuxAskPane = pkgs.writeShellScript "tmux-ask-pane" ''
+    set -euo pipefail
+
+    pane_id="''${1:-}"
+    target_args=()
+    if [ -n "$pane_id" ]; then
+      target_args=(-t "$pane_id")
+    fi
+
+    snap_dir="''${XDG_RUNTIME_DIR:-/tmp}/hey-computer-tmux"
+    ${pkgs.coreutils}/bin/mkdir -p -m 700 "$snap_dir"
+    tmp=$(${pkgs.coreutils}/bin/mktemp "$snap_dir/pane-XXXXXX.txt")
+    ${pkgs.coreutils}/bin/chmod 600 "$tmp"
+    trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
+
+    meta=$(${pkgs.tmux}/bin/tmux display-message "''${target_args[@]}" -p '# tmux pane #{session_name}:#{window_index}.#{pane_index} (#{pane_current_command} — #{pane_current_path})' 2>/dev/null || printf '# tmux pane snapshot')
+    captured=$(${pkgs.tmux}/bin/tmux capture-pane "''${target_args[@]}" -p -S -150 2>/dev/null || true)
+    trimmed=$(printf '%s\n' "$captured" | ${pkgs.gnused}/bin/sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}')
+    if [ -z "$trimmed" ]; then
+      trimmed="(pane is currently blank)"
+    fi
+    printf '%s\n\n%s\n' "$meta" "$trimmed" > "$tmp"
+
+    runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
+    if [ -z "''${WAYLAND_DISPLAY:-}" ] || [ ! -S "$runtime_dir/$WAYLAND_DISPLAY" ]; then
+      for sock in "$runtime_dir"/wayland-*; do
+        if [ -S "$sock" ]; then
+          export WAYLAND_DISPLAY="''${sock##*/}"
+          break
+        fi
+      done
+    fi
+
+    HEY_COMPUTER_ATTACH_FILE="''${tmp}"$'\n' \
+      HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about tmux pane..." \
+      ${scripts.rofi-launch} ask
+  '';
   mkTmuxWindowStatusFormat = {
     shellIconMap,
     showPaneCount,
@@ -117,6 +156,10 @@ in {
           set -as terminal-features 'xterm*:extkeys'
           set -ga update-environment TERM
           set -ga update-environment TERM_PROGRAM
+          ${lib.optionalString (!isDarwin) ''
+            set -ga update-environment WAYLAND_DISPLAY
+            set -ga update-environment HYPRLAND_INSTANCE_SIGNATURE
+          ''}
 
           set -gu default-command
           set -g default-shell "$SHELL"
@@ -208,6 +251,9 @@ in {
           # dont ask for confirmation closing panes
           bind-key x kill-pane
           bind-key Enter split-window
+          ${lib.optionalString hasHeyComputer ''
+            bind-key A run-shell -b '${tmuxAskPane} "#{pane_id}"'
+          ''}
 
           # If getting strings cut in left status or right
           # Here 20 is the length of the characters in the string

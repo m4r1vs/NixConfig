@@ -4,12 +4,77 @@
   config,
   inputs,
   pkgs,
+  scripts,
   ...
 }:
 with lib; let
   cfg = config.programs.configured.yazi;
   inherit (host) isDarwin isDesktop;
+  hasHeyComputer = (!isDarwin) && config.programs.configured.hey-computer.enable;
   xdgOpen = "${pkgs.xdg-utils}/bin/xdg-open";
+  yaziAsk = pkgs.writeShellScript "yazi-ask" ''
+    set -euo pipefail
+    if [ "$#" -eq 0 ]; then
+      exec ${scripts.rofi-launch} ask
+    fi
+
+    files=()
+    images=()
+    for arg in "$@"; do
+      if [ $(( ''${#files[@]} + ''${#images[@]} )) -ge 8 ]; then
+        break
+      fi
+      abs=$(${pkgs.coreutils}/bin/realpath -s -- "$arg" 2>/dev/null || printf '%s' "$arg")
+      if [ ! -f "$abs" ] || [ ! -s "$abs" ]; then
+        continue
+      fi
+      mime=$(${pkgs.file}/bin/file --brief --mime-type -- "$abs" 2>/dev/null || true)
+      size=$(${pkgs.coreutils}/bin/stat -c '%s' -- "$abs" 2>/dev/null || printf '0')
+      case "$mime" in
+        image/png|image/jpeg|image/gif|image/webp)
+          if [ "$size" -le 10485760 ]; then
+            images+=("$abs")
+          fi
+          ;;
+        *)
+          if [ "$size" -le 524288 ] \
+            && LC_ALL=C ${pkgs.gnugrep}/bin/grep -Iq . -- "$abs" \
+            && ${pkgs.glibc.bin}/bin/iconv -f UTF-8 -t UTF-8 -- "$abs" >/dev/null 2>&1; then
+            files+=("$abs")
+          fi
+          ;;
+      esac
+    done
+
+    count=$(( ''${#files[@]} + ''${#images[@]} ))
+    if [ "$count" -eq 0 ]; then
+      ${scripts.nixos-notify} -u low -e -t 3000 "Ask Computer" "Select a non-empty UTF-8 text file (≤512 KiB) or PNG/JPEG/WebP/GIF image"
+      exit 0
+    fi
+
+    attach_files=""
+    if [ "''${#files[@]}" -gt 0 ]; then
+      attach_files="$(printf '%s\n' "''${files[@]}")"$'\n'
+    fi
+
+    attach_images=""
+    if [ "''${#images[@]}" -gt 0 ]; then
+      attach_images="$(printf '%s\n' "''${images[@]}")"$'\n'
+    fi
+
+    if [ "$count" -eq 1 ]; then
+      single="''${files[0]:-''${images[0]}}"
+      name=$(${pkgs.coreutils}/bin/basename -- "$single")
+      prompt_prefix="Ask Computer about ''${name}..."
+    else
+      prompt_prefix="Ask Computer about ''${count} files..."
+    fi
+
+    export HEY_COMPUTER_ATTACH_FILE="$attach_files"
+    export HEY_COMPUTER_ATTACH_IMAGE="$attach_images"
+    export HEY_COMPUTER_PROMPT_PREFIX="$prompt_prefix"
+    exec ${scripts.rofi-launch} ask
+  '';
 in {
   options.programs.configured.yazi = {
     enable = mkEnableOption "Terminal File Manager";
@@ -68,7 +133,21 @@ in {
               run = ["yank" "plugin clippy"];
               desc = "Yank to System Clipboard";
             }
-          ]);
+          ])
+          ++ optionals hasHeyComputer [
+            {
+              on = "A";
+              run = ''shell '${yaziAsk} "$@"' --orphan'';
+              desc = "Ask Computer";
+            }
+          ]
+          ++ optionals isDesktop [
+            {
+              on = "<C-n>";
+              run = ''shell '${lib.getExe pkgs.ripdrag} -a -x "$@"' --orphan'';
+              desc = "Drag and drop files";
+            }
+          ];
       };
       settings = {
         tasks = {
@@ -123,6 +202,16 @@ in {
                 for = "linux";
               }
             ];
+          }
+          // optionalAttrs hasHeyComputer {
+            viewer = [
+              {
+                run = "${lib.getExe config.programs.hey-computer.package} view --detach %s1";
+                desc = "Ask Computer Viewer";
+                orphan = true;
+                for = "linux";
+              }
+            ];
           };
         /*
         Everything not listed falls through to yazi's preset, which ends in
@@ -150,6 +239,14 @@ in {
                 then ["open" "play"]
                 else ["play" "open"];
             }
+          ]
+          ++ optionals hasHeyComputer [
+            {
+              url = "*.{md,markdown}";
+              use = ["edit" "viewer"];
+            }
+          ]
+          ++ [
             {
               mime = "text/*";
               use = ["edit"];
