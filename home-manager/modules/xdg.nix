@@ -561,6 +561,18 @@ in {
             Keywords = "hyprsunset;night;light;sunset;temperature;warm;kelvin;blue;truetone";
           };
         };
+        toggle-hdr = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
+          name = "Toggle HDR";
+          genericName = "Switch LG 27GM950B-B between SDR and HDR";
+          comment = "Toggle HDR mode on the external LG 27GM950B-B display";
+          icon = "video-display";
+          exec = "${scripts.toggle-hdr}";
+          type = "Application";
+          categories = ["Settings" "Utility"];
+          settings = {
+            Keywords = "hdr;sdr;display;monitor;lg;color;brightness;ultragear;";
+          };
+        };
         manage-lights = mkIf config.programs.configured.openhue.enable {
           name = "Manage Lights";
           genericName = "Philips Hue Rooms & Scenes";

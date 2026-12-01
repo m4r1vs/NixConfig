@@ -642,28 +642,53 @@ in {
             scale = 1;
           }
           {
+            output = "desc:LG Electronics LG ULTRAGEAR+ 605NTLEM5160"; # External LG 27GM950B-B
+            mode = "5120x2880@144.05";
+            position = "auto-up";
+            scale = 2;
+            bitdepth = 10;
+            cm = "srgb";
+            vrr = 1;
+            sdrbrightness = 1.2;
+            sdr_min_luminance = 0.005;
+            sdr_max_luminance = 300;
+          }
+          {
             output = ""; # Everything Else Auto
             mode = "highres";
             position = "auto-up";
             scale = 1;
           }
         ];
-        on = [
-          {
-            _args = [
-              "hyprland.start"
-              (mkLuaInline ''
-                function()
-                  hl.exec_cmd(${toLua "${scripts.hyprland-session-lock}"})
-                  ${optionalString has1Password "hl.exec_cmd(${toLua "${pkgs._1password-gui}/bin/1password --silent"})"}
-                  hl.exec_cmd(${toLua startupCommand})
-                  hl.exec_cmd(${toLua "${scripts.firmware-update-check}"})
-                  ${optionalString host.hasPowerProfiles "hl.exec_cmd(${toLua "${scripts.powermode} apply"})"}
-                  hl.exec_cmd("hyprctl setcursor Bibata-Modern-Ice 20")
-                end'')
-            ];
-          }
-        ];
+        on =
+          [
+            {
+              _args = [
+                "hyprland.start"
+                (mkLuaInline ''
+                  function()
+                    hl.exec_cmd(${toLua "${scripts.hyprland-session-lock}"})
+                    ${optionalString has1Password "hl.exec_cmd(${toLua "${pkgs._1password-gui}/bin/1password --silent"})"}
+                    hl.exec_cmd(${toLua startupCommand})
+                    hl.exec_cmd(${toLua "${scripts.firmware-update-check}"})
+                    ${optionalString host.hasPowerProfiles "hl.exec_cmd(${toLua "${scripts.powermode} apply"})"}
+                    ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --debounce"})"}
+                    hl.exec_cmd("hyprctl setcursor Bibata-Modern-Ice 20")
+                  end'')
+              ];
+            }
+          ]
+          ++ lib.optionals (osConfig.hardware.i2c.enable or false) [
+            {
+              _args = [
+                "monitor.added"
+                (mkLuaInline ''
+                  function()
+                    hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --debounce"})
+                  end'')
+              ];
+            }
+          ];
         bind =
           [
             (bindd "SUPER + q" "Kill active window" "hl.dsp.window.close()")

@@ -87,6 +87,9 @@ in {
         ]
         ++ lib.optionals config.virtualisation.libvirtd.enable [
           "libvirtd"
+        ]
+        ++ lib.optionals config.hardware.i2c.enable [
+          "i2c"
         ];
       openssh.authorizedKeys.keys = [
         # Allmighty SSH key

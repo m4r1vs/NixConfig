@@ -443,6 +443,8 @@ in {
     };
 
     hardware = lib.mkIf isX86 {
+      # DDC/CI (/dev/i2c-*) for external monitor brightness control
+      i2c.enable = true;
       wirelessRegulatoryDatabase = true;
       bluetooth = {
         enable = true;
