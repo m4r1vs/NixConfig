@@ -1078,7 +1078,10 @@ in {
   config = mkIf cfg.enable (optionalAttrs (!isDarwin) {
     home.packages = optional googleWorkspace.enable googleWorkspaceAuth;
 
-    programs.configured.mcp.slack.enable = mkIf cfg.work.enable (mkDefault true);
+    programs.configured.mcp = {
+      slack.enable = mkIf cfg.work.enable (mkDefault true);
+      grafana.enable = mkIf cfg.work.enable (mkDefault true);
+    };
 
     home.activation = optionalAttrs googleWorkspace.enable {
       googleWorkspaceMcpCredDir = hm.dag.entryAfter ["writeBoundary"] ''
@@ -1318,7 +1321,7 @@ in {
 
             ## Unified Work & Personal Context
 
-            - **Work tools:** Linear (read/write), GitLab (`gitlab.tools.meetovo.dev`, read/write without extra confirmation prompts while still never merging or pushing unless explicitly requested), Slack (read-only + forwarded work email in DM `${workSlackEmailDmChannel}`), and work Google Calendar & Drive (`${workGoogleEmail}`).
+            - **Work tools:** Linear (read/write), GitLab (`gitlab.tools.meetovo.dev`, read/write without extra confirmation prompts while still never merging or pushing unless explicitly requested), Slack (read-only + forwarded work email in DM `${workSlackEmailDmChannel}`), Grafana (`grafana.tools.meetovo.dev`, read-only metrics/logs/traces — keep queries scoped to short time windows and a single service), and work Google Calendar & Drive (`${workGoogleEmail}`).
             - **Personal tools:** Personal Google Workspace (`${personalGoogleEmail}` — Gmail, Calendar, Contacts, Drive, Tasks), WhatsApp & Signal 1:1 and group history (`messenger` skill via `hey-computer-bridge`, strictly read-only), GitHub (`gh`), Philips Hue (`openhue` / `home-lights`), and the Obsidian vault.
             - **Workday boundary:** On weekends or weekdays without an `"Arbeit"` event on `${personalGoogleEmail}` (or with an all-day vacation / out-of-office override), broad prompts like "what's on today" or "catch me up" stay personal-only unless the user explicitly asks about work, Slack, Linear, GitLab, or work calendar.''}
 

@@ -8,7 +8,7 @@
 }:
 with lib; let
   cfg = config.programs.configured.mcp;
-  inherit (cfg) gitlab slack context7;
+  inherit (cfg) gitlab slack context7 grafana;
   ageSecrets = osConfig.age.secrets or {};
 
   slackReadonlyTools = [
@@ -71,6 +71,252 @@ with lib; let
       SLACK_MCP_REACTION_TOOL = "true";
       SLACK_MCP_ATTACHMENT_TOOL = "true";
     };
+
+  # Antigravity CLI hardcodes `https://antigravity.google/oauth-callback` for
+  # manual `oauth` credentials, which Dex's loopback-only `mcp-cli` client
+  # rejects. This helper runs a one-off loopback PKCE login against Dex and
+  # writes an independent token entry (with `refresh_token`) into `agy`'s
+  # `mcp_oauth_tokens.json` (shared via symlink with `hey-computer`).
+  grafanaMcpAuth = pkgs.writeScriptBin "grafana-mcp-auth" ''
+    #!${pkgs.python3}/bin/python3
+    import argparse
+    import base64
+    import datetime
+    import hashlib
+    import html
+    import http.server
+    import json
+    import os
+    import secrets
+    import sys
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    import webbrowser
+
+    DEFAULT_URL = ${builtins.toJSON grafana.url}
+    DEFAULT_METADATA_URL = ${builtins.toJSON grafana.authServerMetadataUrl}
+    DEFAULT_CLIENT_ID = ${builtins.toJSON grafana.clientId}
+    DEFAULT_PORT = ${toString grafana.callbackPort}
+    DEFAULT_SCOPES = ${builtins.toJSON grafana.scopes}
+    DEFAULT_TOKEN_FILE = os.path.expanduser("~/.gemini/antigravity-cli/mcp_oauth_tokens.json")
+
+
+    def fetch_json(url, data=None, headers=None):
+        req = urllib.request.Request(url, data=data, headers=headers or {})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+
+    def load_tokens(path):
+        if not os.path.exists(path):
+            return {}
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+
+    def save_tokens_atomic(path, data):
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        tmp = f"{path}.tmp.{os.getpid()}"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+                f.write("\n")
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+
+
+    def show_status(token_file, server_url):
+        tokens = load_tokens(token_file)
+        entry = tokens.get(server_url)
+        if not entry:
+            print(f"No token stored for {server_url} in {token_file}")
+            return 1
+        tok = entry.get("token") or {}
+        print(f"Server:        {server_url}")
+        print(f"Client ID:     {entry.get('client_id')}")
+        print(f"Token URL:     {entry.get('token_url')}")
+        print(f"Expiry:        {tok.get('expiry')}")
+        print(f"Refresh token: {'present' if tok.get('refresh_token') else 'missing'}")
+        return 0
+
+
+    def run_oauth(args):
+        meta = fetch_json(args.metadata_url)
+        auth_endpoint = meta["authorization_endpoint"]
+        token_endpoint = meta["token_endpoint"]
+
+        code_verifier = secrets.token_urlsafe(64)
+        code_challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode("ascii")).digest())
+            .rstrip(b"=")
+            .decode("ascii")
+        )
+        state = secrets.token_urlsafe(24)
+        redirect_uri = f"http://127.0.0.1:{args.port}/callback"
+
+        result = {"code": None, "error": None}
+
+        class CallbackHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                if parsed.path != "/callback":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                params = urllib.parse.parse_qs(parsed.query)
+                if "error" in params:
+                    err = params["error"][0]
+                    desc = params.get("error_description", [""])[0]
+                    result["error"] = f"{err}: {desc}" if desc else err
+                    body = f"<h2>Authentication failed</h2><p>{html.escape(result['error'])}</p>"
+                    status = 400
+                elif params.get("state", [None])[0] != state:
+                    result["error"] = "OAuth state mismatch"
+                    body = "<h2>Authentication failed</h2><p>State mismatch.</p>"
+                    status = 400
+                elif "code" not in params:
+                    result["error"] = "Missing authorization code"
+                    body = "<h2>Authentication failed</h2><p>Missing code.</p>"
+                    status = 400
+                else:
+                    result["code"] = params["code"][0]
+                    body = "<h2>Authenticated</h2><p>Token saved for Antigravity CLI. You can close this tab.</p>"
+                    status = 200
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(body.encode("utf-8"))
+
+            def log_message(self, fmt, *a):
+                return
+
+        server = http.server.HTTPServer(("127.0.0.1", args.port), CallbackHandler)
+        server.timeout = 180
+
+        auth_params = {
+            "client_id": args.client_id,
+            "response_type": "code",
+            "redirect_uri": redirect_uri,
+            "scope": args.scopes,
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+            "resource": args.url,
+        }
+        auth_url = f"{auth_endpoint}?{urllib.parse.urlencode(auth_params)}"
+
+        print(f"Listening on {redirect_uri}")
+        print(f"Authorize URL:\n  {auth_url}\n")
+        if not args.no_browser:
+            webbrowser.open(auth_url)
+
+        while result["code"] is None and result["error"] is None:
+            server.handle_request()
+        server.server_close()
+
+        if result["error"]:
+            print(f"Error: {result['error']}", file=sys.stderr)
+            return 1
+
+        token_payload = {
+            "grant_type": "authorization_code",
+            "client_id": args.client_id,
+            "code": result["code"],
+            "redirect_uri": redirect_uri,
+            "code_verifier": code_verifier,
+            "resource": args.url,
+        }
+        try:
+            tok = fetch_json(
+                token_endpoint,
+                data=urllib.parse.urlencode(token_payload).encode("utf-8"),
+                headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+            )
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")
+            print(f"Token exchange failed ({e.code}): {err_body}", file=sys.stderr)
+            return 1
+
+        expires_in = int(tok.get("expires_in", 3600))
+        expiry = (
+            datetime.datetime.now(datetime.timezone.utc)
+            + datetime.timedelta(seconds=expires_in)
+        ).isoformat().replace("+00:00", "Z")
+
+        tokens = load_tokens(args.token_file)
+        tokens[args.url] = {
+            "client_id": args.client_id,
+            "token": {
+                "access_token": tok["access_token"],
+                "token_type": (tok.get("token_type") or "bearer").lower(),
+                "refresh_token": tok.get("refresh_token", ""),
+                "expiry": expiry,
+                "expires_in": expires_in,
+            },
+            "token_url": token_endpoint,
+            "auth_style": 1,
+        }
+        save_tokens_atomic(args.token_file, tokens)
+
+        print(f"Saved token for {args.url} -> {args.token_file}")
+        print(f"Expiry: {expiry} | Refresh token: {'present' if tok.get('refresh_token') else 'missing'}")
+
+        # Quick sanity ping against the MCP endpoint.
+        try:
+            init_body = json.dumps({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "grafana-mcp-auth", "version": "1.0"},
+                },
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                args.url,
+                data=init_body,
+                headers={
+                    "Authorization": f"Bearer {tok['access_token']}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                print(f"MCP initialize probe: HTTP {resp.status} OK")
+        except Exception as e:
+            print(f"Warning: MCP initialize probe failed: {e}", file=sys.stderr)
+
+        print("Reload MCP in agy (/mcp -> Reload) or restart agy/hey-computer to pick up the token.")
+        return 0
+
+
+    def main():
+        p = argparse.ArgumentParser(description="Seed Antigravity CLI MCP OAuth tokens via loopback PKCE.")
+        p.add_argument("--status", action="store_true", help="Show stored token metadata and exit")
+        p.add_argument("--url", default=DEFAULT_URL, help="MCP server URL")
+        p.add_argument("--metadata-url", default=DEFAULT_METADATA_URL, help="OIDC discovery URL")
+        p.add_argument("--client-id", default=DEFAULT_CLIENT_ID, help="OAuth client_id")
+        p.add_argument("--port", type=int, default=DEFAULT_PORT, help="Loopback callback port")
+        p.add_argument("--scopes", default=DEFAULT_SCOPES, help="Space-separated OAuth scopes")
+        p.add_argument("--token-file", default=DEFAULT_TOKEN_FILE, help="Path to agy mcp_oauth_tokens.json")
+        p.add_argument("--no-browser", action="store_true", help="Print URL without opening browser")
+        args = p.parse_args()
+        if args.status:
+            sys.exit(show_status(args.token_file, args.url))
+        sys.exit(run_oauth(args))
+
+
+    if __name__ == "__main__":
+        main()
+  '';
 in {
   options.programs.configured.mcp = {
     enable = mkEnableOption "Configuration of Model Context Protocol servers";
@@ -184,9 +430,53 @@ in {
         description = "Whether to expose the Context7 documentation MCP server (`pkgs.context7-mcp`).";
       };
     };
+
+    grafana = {
+      enable = mkOption {
+        type = types.bool;
+        default = systemArgs.useWorkProfileByDefault;
+        description = ''
+          Whether to expose the Meetovo Grafana MCP server (read-only metrics,
+          logs, and traces; VPN-only behind NetBird `grafana-users`, authenticated
+          via Dex OIDC).
+        '';
+      };
+
+      url = mkOption {
+        type = types.str;
+        default = "https://grafana.tools.meetovo.dev/mcp";
+        description = "Streamable HTTP endpoint for the Grafana MCP server.";
+      };
+
+      authServerMetadataUrl = mkOption {
+        type = types.str;
+        default = "https://dex.tools.meetovo.dev/.well-known/openid-configuration";
+        description = "OIDC discovery document URL used for OAuth authentication.";
+      };
+
+      clientId = mkOption {
+        type = types.str;
+        default = "mcp-cli";
+        description = "Static public OAuth client ID registered in Dex.";
+      };
+
+      callbackPort = mkOption {
+        type = types.port;
+        default = 33418;
+        description = "Local OAuth callback port used by Claude Code.";
+      };
+
+      scopes = mkOption {
+        type = types.str;
+        default = "openid email profile groups offline_access";
+        description = "Space-separated OAuth scopes requested from Dex.";
+      };
+    };
   };
 
   config = mkIf cfg.enable {
+    home.packages = optional grafana.enable grafanaMcpAuth;
+
     home.activation =
       optionalAttrs gitlab.enable {
         gitlabMcpTokenDir = hm.dag.entryAfter ["writeBoundary"] ''
@@ -244,6 +534,14 @@ in {
               // optionalAttrs slack.enterpriseTls {
                 SLACK_MCP_CUSTOM_TLS = "true";
               };
+          };
+        }
+        // optionalAttrs grafana.enable {
+          grafana = {
+            inherit (grafana) url;
+            oauth = {
+              inherit (grafana) clientId callbackPort authServerMetadataUrl scopes;
+            };
           };
         };
     };
