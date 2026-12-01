@@ -103,7 +103,7 @@ in {
           cursor-text = "#100f0f";
           selection-background = "#403e3c";
           selection-foreground = "${theme.secondaryColor.hex}";
-          background-opacity = 0.92;
+          background-opacity = 0.96;
         };
         flexoki-light = {
           palette = [
