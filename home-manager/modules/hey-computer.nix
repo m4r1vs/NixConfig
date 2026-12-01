@@ -166,7 +166,7 @@ with lib; let
     voice-command weather          # show weather notification for ${weatherLocation}
     open-browser work [url]        # open ${browser.title} work profile (${browserCfg.resolved.workProfile})
     open-browser personal [url]    # open ${browser.title} personal profile (${browserCfg.resolved.personalProfile})
-    ${optionalString config.programs.configured.yazi.enable ''open-yazi [path]               # open floating Yazi file manager at a directory or focused on a file (Ctrl+N drags files into Google Drive/browser)''}
+    ${optionalString config.programs.configured.yazi.enable ''open-yazi [path]               # open floating Yazi file manager at a directory or focused on a file''}
     ```
 
     ## Desktop toggles & utilities

@@ -4,7 +4,6 @@
   config,
   inputs,
   pkgs,
-  scripts,
   ...
 }:
 with lib; let
@@ -12,68 +11,47 @@ with lib; let
   inherit (host) isDarwin isDesktop;
   hasHeyComputer = (!isDarwin) && config.programs.configured.hey-computer.enable;
   xdgOpen = "${pkgs.xdg-utils}/bin/xdg-open";
-  yaziAsk = pkgs.writeShellScript "yazi-ask" ''
-    set -euo pipefail
-    if [ "$#" -eq 0 ]; then
-      exec ${scripts.rofi-launch} ask
-    fi
+  hcContextPlugin = pkgs.writeTextDir "main.lua" ''
+    local snapshot = ya.sync(function()
+      local tab = cx.active
+      local cwd = tostring(tab.current.cwd)
+      local sel = {}
+      for _, u in pairs(tab.selected) do
+        sel[#sel + 1] = tostring(u)
+      end
+      table.sort(sel)
+      local h = tab.current.hovered
+      return ya.json_encode({
+        cwd = cwd,
+        selected = sel,
+        hovered = h and tostring(h.url) or "",
+        hovered_is_dir = h and h.cha.is_dir or false,
+      })
+    end)
 
-    files=()
-    images=()
-    for arg in "$@"; do
-      if [ $(( ''${#files[@]} + ''${#images[@]} )) -ge 8 ]; then
-        break
-      fi
-      abs=$(${pkgs.coreutils}/bin/realpath -s -- "$arg" 2>/dev/null || printf '%s' "$arg")
-      if [ ! -f "$abs" ] || [ ! -s "$abs" ]; then
-        continue
-      fi
-      mime=$(${pkgs.file}/bin/file --brief --mime-type -- "$abs" 2>/dev/null || true)
-      size=$(${pkgs.coreutils}/bin/stat -c '%s' -- "$abs" 2>/dev/null || printf '0')
-      case "$mime" in
-        image/png|image/jpeg|image/gif|image/webp)
-          if [ "$size" -le 10485760 ]; then
-            images+=("$abs")
-          fi
-          ;;
-        *)
-          if [ "$size" -le 524288 ] \
-            && LC_ALL=C ${pkgs.gnugrep}/bin/grep -Iq . -- "$abs" \
-            && ${pkgs.glibc.bin}/bin/iconv -f UTF-8 -t UTF-8 -- "$abs" >/dev/null 2>&1; then
-            files+=("$abs")
-          fi
-          ;;
-      esac
-    done
-
-    count=$(( ''${#files[@]} + ''${#images[@]} ))
-    if [ "$count" -eq 0 ]; then
-      ${scripts.nixos-notify} -u low -e -t 3000 "Ask Computer" "Select a non-empty UTF-8 text file (≤512 KiB) or PNG/JPEG/WebP/GIF image"
-      exit 0
-    fi
-
-    attach_files=""
-    if [ "''${#files[@]}" -gt 0 ]; then
-      attach_files="$(printf '%s\n' "''${files[@]}")"$'\n'
-    fi
-
-    attach_images=""
-    if [ "''${#images[@]}" -gt 0 ]; then
-      attach_images="$(printf '%s\n' "''${images[@]}")"$'\n'
-    fi
-
-    if [ "$count" -eq 1 ]; then
-      single="''${files[0]:-''${images[0]}}"
-      name=$(${pkgs.coreutils}/bin/basename -- "$single")
-      prompt_prefix="Ask Computer about ''${name}..."
-    else
-      prompt_prefix="Ask Computer about ''${count} files..."
-    fi
-
-    export HEY_COMPUTER_ATTACH_FILE="$attach_files"
-    export HEY_COMPUTER_ATTACH_IMAGE="$attach_images"
-    export HEY_COMPUTER_PROMPT_PREFIX="$prompt_prefix"
-    exec ${scripts.rofi-launch} ask
+    return {
+      entry = function(_, job)
+        local arg1 = job.args and job.args[1] or ""
+        if arg1 == "register" then
+          Command("sh"):arg({
+            "-c",
+            'dir="''${XDG_RUNTIME_DIR:-/tmp}/hey-computer-yazi"; mkdir -p -m 700 "$dir" && umask 077 && printf "%s" "$YAZI_ID" > "$dir/$PPID"',
+          }):status()
+          return
+        end
+        if arg1:sub(1, 1) ~= "/" then
+          return
+        end
+        ya.emit("escape", { visual = true })
+        ya.sleep(0.01)
+        local data = snapshot()
+        local f = io.open(arg1, "w")
+        if f then
+          f:write(data .. "\n")
+          f:close()
+        end
+      end,
+    }
   '';
 in {
   options.programs.configured.yazi = {
@@ -133,21 +111,7 @@ in {
               run = ["yank" "plugin clippy"];
               desc = "Yank to System Clipboard";
             }
-          ])
-          ++ optionals hasHeyComputer [
-            {
-              on = "A";
-              run = ''shell '${yaziAsk} "$@"' --orphan'';
-              desc = "Ask Computer";
-            }
-          ]
-          ++ optionals isDesktop [
-            {
-              on = "<C-n>";
-              run = ''shell '${lib.getExe pkgs.ripdrag} -a -x "$@"' --orphan'';
-              desc = "Drag and drop files";
-            }
-          ];
+          ]);
       };
       settings = {
         tasks = {
@@ -267,7 +231,15 @@ in {
           }
         ];
       };
-      initLua = ./init.lua;
+      initLua =
+        if hasHeyComputer
+        then
+          builtins.readFile ./init.lua
+          + ''
+
+            ya.emit("plugin", { "hc-context", "register" })
+          ''
+        else ./init.lua;
       flavors = {
         dark = inputs.dark-yazi;
         light = inputs.light-yazi;
@@ -291,6 +263,9 @@ in {
           mount = pkgs.yaziPlugins.mount;
           vcs-files = pkgs.yaziPlugins.vcs-files;
         }
+        // (optionalAttrs hasHeyComputer {
+          hc-context = hcContextPlugin;
+        })
         // (optionalAttrs isDarwin {
           clippy = pkgs.stdenv.mkDerivation {
             name = "yazi-clippy-plugin";

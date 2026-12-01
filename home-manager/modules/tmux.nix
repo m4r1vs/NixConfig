@@ -252,7 +252,7 @@ in {
           bind-key x kill-pane
           bind-key Enter split-window
           ${lib.optionalString hasHeyComputer ''
-            bind-key A run-shell -b '${tmuxAskPane} "#{pane_id}"'
+            bind-key a run-shell -b '${tmuxAskPane} "#{pane_id}"'
           ''}
 
           # If getting strings cut in left status or right
