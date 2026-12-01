@@ -97,30 +97,34 @@ with lib; let
     end'';
   toggleHeyComputerViewer = ''
     function()
-      local ws = hl.get_active_workspace()
-      local on_current = {}
-      local on_other = {}
+      local special_name = "hey_computer"
+      local special_ws = "special:" .. special_name
+      local active_ws = hl.get_active_workspace()
+      local active_special = hl.get_active_special_workspace()
+      local special_visible = active_special ~= nil and active_special.name == special_ws
+      local viewers = {}
+      local stray = {}
+      local stray_on_active = false
       for _, w in ipairs(hl.get_windows()) do
         if w.initial_class == "hey_computer.answer" or w.class == "hey_computer.answer" then
-          if ws ~= nil and w.workspace ~= nil and w.workspace.id == ws.id then
-            table.insert(on_current, w)
-          else
-            table.insert(on_other, w)
+          table.insert(viewers, w)
+          if w.workspace == nil or w.workspace.name ~= special_ws then
+            table.insert(stray, w)
+            if active_ws ~= nil and w.workspace ~= nil and w.workspace.id == active_ws.id then
+              stray_on_active = true
+            end
           end
         end
       end
-      if #on_current > 0 then
-        for _, w in ipairs(on_current) do
-          hl.dispatch(hl.dsp.window.close({ window = w }))
-        end
-      elseif #on_other > 0 then
-        local w = on_other[1]
-        if ws ~= nil then
-          hl.dispatch(hl.dsp.window.move({ window = w, workspace = ws }))
-        end
-        hl.dispatch(hl.dsp.focus({ window = w }))
-      else
+      if #viewers == 0 then
         hl.exec_cmd(${toLua "${pkgs.procps}/bin/pgrep -f '[h]ey-computer-viewer' >/dev/null || ${heyComputer} view --resume"})
+        return
+      end
+      for _, w in ipairs(stray) do
+        hl.dispatch(hl.dsp.window.move({ window = w, workspace = special_ws, follow = false }))
+      end
+      if special_visible or not stray_on_active then
+        hl.dispatch(hl.dsp.workspace.toggle_special(special_name))
       end
     end'';
 in {
@@ -593,13 +597,17 @@ in {
             }
           ]
           # hey-computer's answer viewer (hey-computer-viewer, app_id =
-          # hey_computer.answer): a column for reading, over whatever is open
+          # hey_computer.answer): a floating reading column on its own special
+          # workspace so SUPER+CTRL+a hides/reveals it without closing the
+          # process or interrupting ongoing thinking/streaming. Omitting
+          # `silent` lets newly opened answers reveal the workspace at once.
           ++ optionals config.programs.configured.hey-computer.enable [
             {
               match.initial_class = "^(hey_computer\\.answer)$";
               float = true;
               size = "1000 1100";
               center = true;
+              workspace = "special:hey_computer";
             }
           ]
           ++ optionals (sideBrowser != null) [
@@ -798,7 +806,7 @@ in {
           ++ lib.optionals config.programs.configured.hey-computer.enable [
             (bindd "SUPER + a" "Ask Computer" (exec "${scripts.rofi-launch} ask"))
             (bindd "SUPER + SHIFT + a" "Ask Computer History" (exec "${scripts.rofi-launch} history"))
-            (bindd "SUPER + CTRL + a" "Ask Computer (Toggle Last)" toggleHeyComputerViewer)
+            (bindd "SUPER + CTRL + a" "Ask Computer (Toggle Viewer)" toggleHeyComputerViewer)
           ]
           ++ [
             # Allow on lockscreen (locked) and allow repeat (repeating)
@@ -1058,6 +1066,31 @@ in {
             if w ~= nil and w.address ~= nil then
               browser_open_early[w.address] = nil
             end
+          end)
+        ''
+        # Ensure newly opened hey-computer viewers always surface on
+        # special:hey_computer on the active monitor (even if another special
+        # workspace was open, or special:hey_computer was shown on another
+        # monitor, or Hyprland treated the special workspace rule silently).
+        + lib.optionalString config.programs.configured.hey-computer.enable
+        # lua
+        ''
+
+          hl.on("window.open", function(w)
+            if w == nil then
+              return
+            end
+            if w.initial_class ~= "hey_computer.answer" and w.class ~= "hey_computer.answer" then
+              return
+            end
+            if w.workspace == nil or w.workspace.name ~= "special:hey_computer" then
+              hl.dispatch(hl.dsp.window.move({ window = w, workspace = "special:hey_computer", follow = false }))
+            end
+            local active_special = hl.get_active_special_workspace()
+            if active_special == nil or active_special.name ~= "special:hey_computer" then
+              hl.dispatch(hl.dsp.workspace.toggle_special("hey_computer"))
+            end
+            hl.dispatch(hl.dsp.focus({ window = w }))
           end)
         '';
     };
