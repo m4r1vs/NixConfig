@@ -573,6 +573,18 @@ in {
             Keywords = "hdr;sdr;display;monitor;lg;color;brightness;ultragear;";
           };
         };
+        toggle-p3 = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
+          name = "Toggle SDR P3";
+          genericName = "Switch LG 27GM950B-B between SDR sRGB and Display P3";
+          comment = "Toggle SDR Display P3 color management on the external LG 27GM950B-B display";
+          icon = "video-display";
+          exec = "${scripts.toggle-p3}";
+          type = "Application";
+          categories = ["Settings" "Utility"];
+          settings = {
+            Keywords = "p3;dp3;dcip3;srgb;sdr;gamut;wide;display;monitor;lg;color;ultragear;";
+          };
+        };
         manage-lights = mkIf config.programs.configured.openhue.enable {
           name = "Manage Lights";
           genericName = "Philips Hue Rooms & Scenes";
