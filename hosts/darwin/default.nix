@@ -228,6 +228,34 @@ in {
     services = {
       configured = {
         yabai.enable = true;
+        spotlight = let
+          home = "/Users/${systemArgs.username}";
+        in {
+          enable = true;
+          # Code, VMs, games and caches: large, constantly changing, never searched
+          exclusions =
+            map (dir: "${home}/${dir}") [
+              "Projects"
+              "NixConfig"
+              "ad-video-bench"
+              "go"
+              ".colima"
+              ".lima"
+              "Virtual Machines.localized"
+              "Documents/UTMs"
+              "Library/Application Support/Steam"
+              "Library/Caches"
+              ".cache"
+              ".npm"
+              ".bun"
+              ".cargo"
+              ".rustup"
+              ".local"
+              ".claude"
+              ".gemini"
+            ]
+            ++ ["/opt/homebrew"];
+        };
       };
     };
 
