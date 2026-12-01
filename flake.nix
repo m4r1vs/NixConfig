@@ -41,11 +41,6 @@
       url = "github:m4r1vs/slidecontrol?ref=master";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    atai = {
-      # AI writing helper for the terminal
-      url = "gitlab:m4r1vs/atai?ref=master";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     hyprland-which-key = {
       # Show Hyprland keyboard shortcuts
       url = "gitlab:m4r1vs/hyprland-which-key?ref=master";

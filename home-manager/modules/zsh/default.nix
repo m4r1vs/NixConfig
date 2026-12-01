@@ -8,6 +8,11 @@
 with lib; let
   cfg = config.programs.configured.zsh;
   inherit (host) isDarwin;
+  hasHeyComputer = (!isDarwin) && (config.programs.configured.hey-computer.enable or false);
+  heyComputer =
+    if hasHeyComputer
+    then lib.getExe config.programs.hey-computer.package
+    else null;
 in {
   options.programs.configured.zsh = {
     enable = mkEnableOption "Z-Shell";
@@ -72,7 +77,7 @@ in {
           fpath=(/opt/homebrew/share/zsh/site-functions $fpath)
           export INFOPATH="/opt/homebrew/share/info:''${INFOPATH:-}"
         ''))
-        (import ./init.nix {inherit lib pkgs;})
+        (import ./init.nix {inherit lib pkgs hasHeyComputer heyComputer;})
       ];
       plugins = [
         {

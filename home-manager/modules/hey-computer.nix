@@ -28,6 +28,7 @@ with lib; let
   hasDarkman = config.services.configured.darkman.enable;
   hasOpenhue = config.programs.configured.openhue.enable;
   hasGalaxyBuds = config.programs.configured.galaxy-buds.enable;
+  hasKdeConnect = config.services.configured.kdeconnect.enable;
   inherit (cfg) googleWorkspace;
   personalGoogleEmail = cfg.personalEmail;
   workEnabled = cfg.work.enable;
@@ -92,6 +93,212 @@ with lib; let
     printf 'Opened Yazi at %s\n' "$target"
   '';
 
+  phoneScript = pkgs.writeShellScript "phone" ''
+    set -euo pipefail
+    cli="${config.services.kdeconnect.package}/bin/kdeconnect-cli"
+    busctl="${pkgs.systemd}/bin/busctl"
+
+    usage() {
+      cat <<'EOF'
+    Usage: phone [-d <id|name>] <command> [args...]
+      status | battery       Show phone name, battery %, charging state, and network
+      ring                   Ring phone at max volume to help find it
+      ping [message]         Send a ping notification to the phone
+      share <path-or-url>    Send a file or URL to the phone
+      text <message>         Share text to the phone (or read from stdin)
+      clipboard              Send PC clipboard contents to the phone
+      notifications          List active notifications on the phone
+      list                   List reachable paired KDE Connect devices
+    EOF
+    }
+
+    unquote_busctl_str() {
+      local v="$1"
+      v="''${v#s \"}"
+      v="''${v%\"}"
+      printf '%s' "$v"
+    }
+
+    resolve_device() {
+      local requested="$1"
+      local line dev_id dev_name
+      if [ -n "$requested" ]; then
+        while IFS= read -r line; do
+          [ -n "$line" ] || continue
+          dev_id="''${line%% *}"
+          dev_name="''${line#* }"
+          if [ "$dev_id" = "$requested" ] || [ "$dev_name" = "$requested" ]; then
+            printf '%s\n' "$dev_id"
+            return 0
+          fi
+        done < <("$cli" -a --id-name-only 2>/dev/null || true)
+        echo "phone: device '$requested' is not reachable or not paired" >&2
+        "$cli" -a --id-name-only >&2 || true
+        return 1
+      fi
+
+      local ids=()
+      local raw_id
+      while IFS= read -r raw_id; do
+        [ -n "$raw_id" ] || continue
+        ids+=("$raw_id")
+      done < <("$cli" -a --id-only 2>/dev/null || true)
+
+      if [ "''${#ids[@]}" -eq 0 ]; then
+        echo "phone: no reachable paired KDE Connect device found" >&2
+        return 1
+      elif [ "''${#ids[@]}" -eq 1 ]; then
+        printf '%s\n' "''${ids[0]}"
+        return 0
+      fi
+
+      local phone_ids=()
+      local id dtype
+      for id in "''${ids[@]}"; do
+        dtype=$("$busctl" --user get-property org.kde.kdeconnect "/modules/kdeconnect/devices/$id" org.kde.kdeconnect.device type 2>/dev/null || true)
+        if [[ "$dtype" == *'"phone"'* ]]; then
+          phone_ids+=("$id")
+        fi
+      done
+      if [ "''${#phone_ids[@]}" -eq 1 ]; then
+        printf '%s\n' "''${phone_ids[0]}"
+        return 0
+      fi
+
+      echo "phone: multiple reachable devices found; pass -d <id|name>:" >&2
+      "$cli" -a --id-name-only >&2 || true
+      return 1
+    }
+
+    device_name() {
+      local id="$1"
+      local raw
+      raw=$("$busctl" --user get-property org.kde.kdeconnect "/modules/kdeconnect/devices/$id" org.kde.kdeconnect.device name 2>/dev/null || true)
+      if [[ "$raw" == 's "'*'"' ]]; then
+        unquote_busctl_str "$raw"
+      else
+        printf '%s' "$id"
+      fi
+    }
+
+    device_arg=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        -d|--device)
+          if [ "$#" -lt 2 ]; then
+            echo "phone: $1 requires a device ID or name" >&2
+            exit 2
+          fi
+          device_arg="$2"
+          shift 2
+          ;;
+        --device=*)
+          device_arg="''${1#--device=}"
+          shift
+          ;;
+        -h|--help|help)
+          usage
+          exit 0
+          ;;
+        *)
+          break
+          ;;
+      esac
+    done
+
+    cmd="''${1:-}"
+    if [ -z "$cmd" ]; then
+      usage >&2
+      exit 2
+    fi
+    shift
+
+    if [ "$cmd" = "list" ]; then
+      exec "$cli" -a --id-name-only
+    fi
+
+    id="$(resolve_device "$device_arg")"
+    name="$(device_name "$id")"
+
+    case "$cmd" in
+      status|battery)
+        charge_raw=$("$busctl" --user get-property org.kde.kdeconnect "/modules/kdeconnect/devices/$id/battery" org.kde.kdeconnect.device.battery charge 2>/dev/null || true)
+        charging_raw=$("$busctl" --user get-property org.kde.kdeconnect "/modules/kdeconnect/devices/$id/battery" org.kde.kdeconnect.device.battery isCharging 2>/dev/null || true)
+        if [[ "$charge_raw" == i\ * ]]; then
+          charge="''${charge_raw#i }%"
+        else
+          charge="unknown"
+        fi
+        case "$charging_raw" in
+          "b true") charging="charging" ;;
+          "b false") charging="discharging" ;;
+          *) charging="unknown" ;;
+        esac
+
+        net_info=""
+        net_type_raw=$("$busctl" --user get-property org.kde.kdeconnect "/modules/kdeconnect/devices/$id/connectivity_report" org.kde.kdeconnect.device.connectivity_report cellularNetworkType 2>/dev/null || true)
+        net_strength_raw=$("$busctl" --user get-property org.kde.kdeconnect "/modules/kdeconnect/devices/$id/connectivity_report" org.kde.kdeconnect.device.connectivity_report cellularNetworkStrength 2>/dev/null || true)
+        if [[ "$net_type_raw" == 's "'*'"' ]]; then
+          net_type="$(unquote_busctl_str "$net_type_raw")"
+          if [ -n "$net_type" ]; then
+            if [[ "$net_strength_raw" == i\ * ]]; then
+              net_info=", network $net_type (''${net_strength_raw#i }/4)"
+            else
+              net_info=", network $net_type"
+            fi
+          fi
+        fi
+        printf '%s (%s): battery %s (%s)%s\n' "$name" "$id" "$charge" "$charging" "$net_info"
+        ;;
+      ring)
+        "$cli" -d "$id" --ring
+        printf 'Ringing %s (%s)\n' "$name" "$id"
+        ;;
+      ping)
+        if [ "$#" -gt 0 ]; then
+          "$cli" -d "$id" --ping-msg "$*"
+        else
+          "$cli" -d "$id" --ping
+        fi
+        ;;
+      share)
+        if [ "$#" -lt 1 ]; then
+          echo "phone: share requires <path-or-url>" >&2
+          exit 2
+        fi
+        for target in "$@"; do
+          "$cli" -d "$id" --share "$target"
+        done
+        ;;
+      text|share-text)
+        if [ "$#" -gt 0 ]; then
+          msg="$*"
+        elif [ ! -t 0 ]; then
+          msg="$(${pkgs.coreutils}/bin/cat)"
+        else
+          echo "phone: $cmd requires <message>" >&2
+          exit 2
+        fi
+        if [ -z "$msg" ]; then
+          echo "phone: $cmd message is empty" >&2
+          exit 2
+        fi
+        "$cli" -d "$id" --share-text "$msg"
+        ;;
+      clipboard)
+        "$cli" -d "$id" --send-clipboard
+        ;;
+      notifications)
+        "$cli" -d "$id" --list-notifications
+        ;;
+      *)
+        echo "phone: unknown command: $cmd" >&2
+        usage >&2
+        exit 2
+        ;;
+    esac
+  '';
+
   # Clean command names on the agent's PATH for the user's own scripts, so
   # SKILL.md stays concise and the agent invokes tested scripts instead of
   # improvising hyprctl / curl pipelines.
@@ -134,6 +341,9 @@ with lib; let
     }
     // optionalAttrs config.programs.configured.yazi.enable {
       open-yazi = openYazi;
+    }
+    // optionalAttrs hasKdeConnect {
+      phone = phoneScript;
     };
 
   desktopScriptsPkg = pkgs.runCommand "hey-computer-desktop-scripts" {} ''
@@ -146,7 +356,7 @@ with lib; let
   desktopScriptsSkill = pkgs.writeTextDir "desktop-scripts/SKILL.md" ''
     ---
     name: desktop-scripts
-    description: Runs the user's own tested desktop, launcher, workspace, theme, power, night-light, VPN, and Spotify scripts. Always prefer these commands over improvising raw hyprctl, curl, or system calls whenever they cover the request.
+    description: Runs the user's own tested desktop, launcher, workspace, theme, power, night-light, VPN${optionalString hasKdeConnect ", phone (KDE Connect)"}, and Spotify scripts. Always prefer these commands over improvising raw hyprctl, curl, or system calls whenever they cover the request.
     ---
 
     # User Desktop Scripts
@@ -213,7 +423,17 @@ with lib; let
       netbird-vpn toggle             # connect or disconnect work NetBird VPN
       netbird-vpn down               # disconnect NetBird VPN''}
     ${optionalString host.isDev ''
-        open-linear-ticket             # open the Linear issue key currently on the clipboard''}
+        open-linear-ticket [key]       # open a Linear issue key (argument or clipboard) in browser''}
+    ${optionalString hasKdeConnect ''
+      phone status                   # phone name, battery %, charging state, and cellular network
+      phone ring                     # ring phone at max volume to help find it
+      phone ping [message]           # send a ping notification to the phone
+      phone share <path-or-url>      # send a file or URL to the phone
+      phone text <message>           # share text to the phone
+      phone clipboard                # send PC clipboard contents to the phone
+      phone notifications            # list active notifications on the phone
+      phone list                     # list reachable paired KDE Connect devices
+      kdeconnect-cli --help          # full KDE Connect CLI (pass -d <id> if multiple devices)''}
     ```
   '';
 
@@ -788,6 +1008,7 @@ in {
       extraPackages =
         [desktopScriptsPkg]
         ++ optional hasSwaync config.services.swaync.package
+        ++ optional hasKdeConnect config.services.kdeconnect.package
         ++ (with pkgs; [
           hyprland
           pamixer
@@ -959,7 +1180,7 @@ in {
           - Default location and timezone: ${weatherLocation}, Germany (CET/CEST).
           - Default browser: ${browser.title} (work profile `${browserCfg.resolved.workProfile}`, personal profile `${browserCfg.resolved.personalProfile}`). Prefer `open-browser work|personal [url]`, `voice-command browser`, or `voice-command site <domain>` rather than spawning a browser directly as a child of your shell.
           - Preferred stack & apps: NixOS on desktop, macOS via `nix-darwin` on MacBook, Neovim for editing, Obsidian for notes/journaling, Spotify for music, Google Maps for navigation, Google Workspace (Drive, Docs, Sheets) for documents, and Google Calendar for scheduling.
-          - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`${optionalString config.programs.configured.yazi.enable ", `open-yazi`"}, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.
+          - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`${optionalString config.programs.configured.yazi.enable ", `open-yazi`"}${optionalString hasKdeConnect ", `phone`"}, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.
           - Use the `desktop-context` skill (`desktop-context selection|clipboard|capture|copy|paste`) whenever the user refers to their selection, clipboard, screen, or asks to copy or paste a result; inspect captured PNG paths directly with `read_file`.
           - Prefer the `defuddle` skill (`defuddle parse "<url>" --md`) for reading web pages and articles cleanly; reserve `agy`'s built-in `/browser` subagent (`nodejs`/`npx` are on PATH; attaches to local Chromium/Chrome v144+ when `chrome://inspect/#remote-debugging` is enabled) for interactive tasks or JS-only pages where `defuddle` extracts empty.
           - Prefer the `google-workspace` MCP tools for Google Calendar (reading, creating, moving, deleting events), **personal** Gmail (searching, reading threads, drafting, sending), **Google Contacts** (resolving people, emails, phone numbers, and organizations before emailing or scheduling), **Google Drive** (searching, listing, reading, downloading, creating, importing, and managing Drive files; offload large exported files > 16 KB into `$HEY_COMPUTER_ARTIFACTS_DIR` and only mutate, delete, or change sharing permissions when explicitly asked), and **Google Tasks** (always personal `${personalGoogleEmail}`)${optionalString (googleWorkspace.enable && googleWorkspace.accounts != []) ''— always pass `user_google_email` (${concatStringsSep ", " (map (a: "`${a}`") googleWorkspace.accounts)}; only accounts with `<email>.json` in `${googleWorkspace.credentialsDir}` are authenticated, so check which credentials exist or pick the matching work/personal account rather than triggering an interactive OAuth prompt mid-turn; if a newly enabled service reports missing OAuth scopes, pass the consent link cleanly or suggest running `google-workspace-auth <email> <personal|work>`)''}; use `gcalcli` only as a read-only fallback if `google-workspace` OAuth is not configured yet.${optionalString workEnabled ''

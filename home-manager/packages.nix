@@ -55,7 +55,6 @@ in {
       ]
       ++ lib.optionals isGraphical [
         # Install on MacOS and NixOS Desktop
-        atai # openai wrapper to write in the terminal for me
         gcalcli # Google Calendar CLI
         obsidian # notes
         prismlauncher # minecraft mod launcher

@@ -11,6 +11,14 @@ return {
       rules = false,
     },
     spec = {
+      {
+        "<leader>a",
+        group = "Ask Computer",
+        mode = { "n", "x", "v" },
+        cond = function()
+          return vim.fn.executable("hey-computer") == 1
+        end,
+      },
       { "<leader>s",  group = "Search" },
       { "<leader>g",  group = "Git" },
       { "<leader>l",  group = "LSP" },

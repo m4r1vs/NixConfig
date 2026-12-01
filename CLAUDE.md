@@ -80,7 +80,7 @@ What every graphical machine gets lives in `nixos-modules/desktop.nix` (firmware
 
 ### Overlays and unstable packages
 
-All overlays live in `nixpkgs.nix`: own flake-input packages (atai, golazo, …), custom font derivations from `assets/fonts/`, and packages pulled from `nixpkgs_unstable` via `pkgsUnstable`. Prefer adding version overrides there rather than in individual modules.
+All overlays live in `nixpkgs.nix`: own flake-input packages (golazo, …), custom font derivations from `assets/fonts/`, and packages pulled from `nixpkgs_unstable` via `pkgsUnstable`. Prefer adding version overrides there rather than in individual modules.
 
 ### Theming
 

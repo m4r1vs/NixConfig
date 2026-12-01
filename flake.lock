@@ -20,27 +20,6 @@
         "type": "github"
       }
     },
-    "atai": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1774223202,
-        "narHash": "sha256-MCrnnkkAaRhBAzdAjv7PQxH+iFGsY6dif2mmgWEXBHQ=",
-        "owner": "m4r1vs",
-        "repo": "atai",
-        "rev": "2a925c4f24aaa844eca55e531ebefa5a48bd7a59",
-        "type": "gitlab"
-      },
-      "original": {
-        "owner": "m4r1vs",
-        "ref": "master",
-        "repo": "atai",
-        "type": "gitlab"
-      }
-    },
     "bun2nix": {
       "inputs": {
         "flake-parts": "flake-parts_2",
@@ -361,11 +340,11 @@
         "obsidian-skills": "obsidian-skills"
       },
       "locked": {
-        "lastModified": 1796146671,
-        "narHash": "sha256-xqWGbjK7E+TXa13Bkpwv7KinfCJ/LLhUG9HkQUGwXTw=",
+        "lastModified": 1796152567,
+        "narHash": "sha256-Qt9ZT77D/pFzHjoEXkvqIbU1SikKtUE4UEyATBsThCE=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "c06f5092a97137bd17566400fe43c08d10b47378",
+        "rev": "3c60d05080ec2c1c987297a20c83aaaa76094baf",
         "type": "github"
       },
       "original": {
@@ -900,7 +879,6 @@
     "root": {
       "inputs": {
         "agenix": "agenix",
-        "atai": "atai",
         "comin": "comin",
         "dark-yazi": "dark-yazi",
         "disko": "disko",

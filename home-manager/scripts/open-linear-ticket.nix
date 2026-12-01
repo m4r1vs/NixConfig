@@ -1,8 +1,18 @@
 {
+  pkgs,
+  lib,
+  config,
+  systemArgs,
   scripts,
   helpers,
+  host,
   ...
-}: {
+}: let
+  hasHeyComputer =
+    (!host.isDarwin)
+    && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
+  heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
+in {
   open-linear-ticket = helpers.mkScript {
     name = "open-linear-ticket";
     text = ''
@@ -27,14 +37,31 @@
         return 1
       }
 
-      clipboard="$(${helpers.clipboard.paste} 2>/dev/null || true)"
-      ticket="$(extract_ticket "$clipboard" || true)"
+      source_text="''${1:-}"
+      if [[ -z "$source_text" ]]; then
+        source_text="$(${helpers.clipboard.paste} 2>/dev/null || true)"
+      fi
+      ticket="$(extract_ticket "$source_text" || true)"
 
       if [[ -n "$ticket" ]]; then
         ${helpers.openUrl} "https://linear.app/meetovo/issue/$ticket"
-        ${scripts.nixos-notify} "Opening $ticket in Linear"
+        ${
+        if hasHeyComputer
+        then ''
+          (
+            response="$(${scripts.nixos-notify} -u low -e -t 8000 -h string:synchronous:open-linear-ticket --action="brief=Brief in Computer" "Opening $ticket in Linear" || true)"
+            if [[ "$response" == "brief" ]]; then
+              ${heyComputer} ask --background --new -- "Brief me on Linear issue $ticket: fetch the issue details, assignee, and status, any linked GitLab MRs (status, pipeline, review comments), and any recent Slack mentions of $ticket into a concise, actionable brief." >/dev/null 2>&1 || true
+              ${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+            fi
+          ) </dev/null >/dev/null 2>&1 &
+        ''
+        else ''
+          ${scripts.nixos-notify} "Opening $ticket in Linear"
+        ''
+      }
       else
-        preview="''${clipboard//$'\r'/}"
+        preview="''${source_text//$'\r'/}"
         preview="''${preview//$'\n'/ }"
         if [ "''${#preview}" -gt 80 ]; then
           preview="''${preview:0:77}..."
