@@ -76,7 +76,12 @@ in {
           then "full"
           else "base";
       };
-      newsboat.enable = host.isGraphical;
+      newsboat = {
+        enable = host.isGraphical;
+        starterUrls = lib.mkIf host.isDev ''
+          https://www.ndr.de/nachrichten/hamburg/index~rss2.xml "~NDR Hamburg" hamburg news
+        '';
+      };
       npu-dictate.enable = host.isDesktop && host.hasNpuServer;
       oh-my-posh.enable = true;
       opencode.enable = host.isDev;

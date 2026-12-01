@@ -331,6 +331,10 @@ in {
               | (
                   if $status == "failed" or $status == "cancelled" then "󰅚"
                   elif $sched == "morning-digest" then "󰖨"
+                  elif $sched == "pre-daily" then "󰃭"
+                  elif $sched == "pre-meeting" then "󰃰"
+                  elif $sched == "evening-wrapup" then "󰖚"
+                  elif $sched == "tornqvist-monthly" then "󰅶"
                   elif $origin == "distill" or $sched == "weekly-distill" then "󰧑"
                   elif $origin == "schedule" or $origin == "schedule_script" or ($sched | length) > 0 then "󰔟"
                   elif $origin == "voice" then "󰍬"

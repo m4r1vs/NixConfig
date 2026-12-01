@@ -29,6 +29,7 @@ in {
       ]
       ++ lib.optionals (host.isDev && isGraphical) [
         # Install on dev machines with a GUI (MacOS and NixOS Desktop):
+        (writeShellScriptBin "newsboat-ctl" ''exec ${scripts.newsboat-ctl} "$@"'')
         android-tools # android studio and emulator
         d2 # dot alternative (create beautiful graphs)
         dbeaver-bin # database explorer (postgres, mysql, etc.)

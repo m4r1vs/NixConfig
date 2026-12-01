@@ -86,9 +86,22 @@ in {
                  | map(if length > 0 then (.[0:1] | ascii_upcase) + .[1:] else "" end)
                  | join(" "));
               (.[] | select(.name == $name)
-               | if (.title // "") != "" then .title
+               | if (.managed // false) == true then
+                   if .name == "morning-digest" then "Morning Brief"
+                   elif .name == "pre-daily" then "Pre-Daily Brief"
+                   elif .name == "pre-meeting" then "Pre-Meeting Dossier"
+                   elif .name == "evening-wrapup" then "Evening Wrap-Up"
+                   elif .name == "tornqvist-monthly" then "Törnqvist Coffee"
+                   elif .name == "weekly-distill" then "Weekly Distill"
+                   elif (.title // "") != "" then .title
+                   else title_case(.name)
+                   end
+                 elif (.title // "") != "" then .title
                  elif .name == "morning-digest" then "Morning Brief"
                  elif .name == "pre-daily" then "Pre-Daily Brief"
+                 elif .name == "pre-meeting" then "Pre-Meeting Dossier"
+                 elif .name == "evening-wrapup" then "Evening Wrap-Up"
+                 elif .name == "tornqvist-monthly" then "Törnqvist Coffee"
                  elif .name == "weekly-distill" then "Weekly Distill"
                  else title_case(.name)
                  end)
@@ -205,9 +218,22 @@ in {
               .[]
               | (.name // "") as $name
               | (
-                  if (.title // "") != "" then clean(.title)
+                  if ((.managed // false) == true) then
+                    if $name == "morning-digest" then "Morning Brief"
+                    elif $name == "pre-daily" then "Pre-Daily Brief"
+                    elif $name == "pre-meeting" then "Pre-Meeting Dossier"
+                    elif $name == "evening-wrapup" then "Evening Wrap-Up"
+                    elif $name == "tornqvist-monthly" then "Törnqvist Coffee"
+                    elif $name == "weekly-distill" then "Weekly Distill"
+                    elif (.title // "") != "" then clean(.title)
+                    else title_case($name)
+                    end
+                  elif (.title // "") != "" then clean(.title)
                   elif $name == "morning-digest" then "Morning Brief"
                   elif $name == "pre-daily" then "Pre-Daily Brief"
+                  elif $name == "pre-meeting" then "Pre-Meeting Dossier"
+                  elif $name == "evening-wrapup" then "Evening Wrap-Up"
+                  elif $name == "tornqvist-monthly" then "Törnqvist Coffee"
                   elif $name == "weekly-distill" then "Weekly Distill"
                   else title_case($name)
                   end
@@ -225,6 +251,9 @@ in {
                   elif ($enabled | not) then "󰏤"
                   elif $name == "morning-digest" then "󰖨"
                   elif $name == "pre-daily" then "󰃭"
+                  elif $name == "pre-meeting" then "󰃰"
+                  elif $name == "evening-wrapup" then "󰖚"
+                  elif $name == "tornqvist-monthly" then "󰅶"
                   elif $name == "weekly-distill" then "󰧑"
                   elif ($mode == "reminder" or .max_runs == 1 or ((.schedule_spec // "") | startswith("in ") or startswith("at "))) then "󰂚"
                   else "󰔟"
