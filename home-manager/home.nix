@@ -80,6 +80,12 @@ in {
         enable = host.isGraphical;
         starterUrls = lib.mkIf host.isDev ''
           https://www.ndr.de/nachrichten/hamburg/index~rss2.xml "~NDR Hamburg" hamburg news
+          https://www.youtube.com/feeds/videos.xml?channel_id=UCt7fwAhXDy3oNFTAzF2o8Pw "~theneedledrop" youtube music fantano
+          https://daily.bandcamp.com/feed "~Bandcamp Daily" music music-reads
+          https://pitchfork.com/feed/feed-album-reviews/rss "~Pitchfork: Album Reviews" music
+          https://pitchfork.com/feed/feed-features/rss "~Pitchfork: Features" music music-reads longread
+          https://thequietus.com/feed/ "~The Quietus" music music-reads longread
+          https://stereogum.com/feed "~Stereogum" music
         '';
       };
       npu-dictate.enable = host.isDesktop && host.hasNpuServer;

@@ -31,6 +31,7 @@ with lib; let
   hasKdeConnect = config.services.configured.kdeconnect.enable;
   hasGolazo = host.isDev;
   hasNewsboat = config.programs.configured.newsboat.enable;
+  hasSpotifyPlayer = config.programs.configured.spotify-player.enable;
   hasVault = (systemArgs.obsidianVault or null) != null;
   vaultDir =
     if hasVault
@@ -355,6 +356,9 @@ with lib; let
     // optionalAttrs hasNewsboat {
       inherit (scripts) newsboat-ctl;
     }
+    // optionalAttrs hasSpotifyPlayer {
+      inherit (scripts) spotify-ctl spotify-info;
+    }
     // optionalAttrs hasVault {
       inherit (scripts) tornqvist-seasonal;
     };
@@ -402,8 +406,9 @@ with lib; let
     pamixer --get-volume-human     # current volume% or "muted" (matches desktop volume keys)
     pamixer -i 5                   # volume +5% (or: pamixer -d 5 | pamixer --set-volume <0-100> | pamixer -t)
     brightnessctl -m               # screen brightness info; adjust: brightnessctl set +10% | 10%- | 50%
-    spotify-like                   # like the currently playing Spotify track
-    random-album-of-the-day        # pick a Bandcamp Album of the Day and play it on Spotify
+    spotify-like                                    # like the currently playing Spotify track
+    ${optionalString hasSpotifyPlayer ''spotify-ctl ensure-device|now|taste            # keep active device (connect worknix only if idle), inspect playback or taste''}
+    random-album-of-the-day [--play-current|--spin] # shared Bandcamp Album of the Day picker/player (JSON/playback)
     gcalcli --nocolor agenda "now" "2 days"   # read-only fallback only if google-workspace MCP is unavailable
     ${optionalString hasSwaync ''
       swaync-client -sw --latest-notification   # read latest notification as JSON (falls back to recent history; null if none)
@@ -612,20 +617,82 @@ with lib; let
 
     ```bash
     newsboat-ctl feeds [--tag <tag>] [--json]
-    newsboat-ctl add "<url-or-yt-handle>" [--title "<Title>"] [--tag <tag> ...] [--json]
+    newsboat-ctl add "<url-or-yt-handle-or-video-url>" [--title "<Title>"] [--tag <tag> ...] [--json]
     newsboat-ctl remove "<url-or-title-or-substring>" [--all] [--json]
     newsboat-ctl reload [--cleanup] [--json]
-    newsboat-ctl unread [--tag <tag>] [--feed <substr>] [--since 7d] [--youtube-only|--no-youtube] [--limit 30] [--snippet] [--json]
-    newsboat-ctl items [--since 7d] [--limit 30] [--snippet] [--json]
-    newsboat-ctl search "<query>" [--limit 20] [--snippet] [--json]
+    newsboat-ctl unread [--tag <tag>] [--feed <substr>] [--since 7d] [--youtube-only|--no-youtube] [--no-shorts] [--limit 30] [--snippet] [--json]
+    newsboat-ctl items [--since 7d] [--no-shorts] [--limit 30] [--snippet] [--json]
+    newsboat-ctl search "<query>" [--no-shorts] [--limit 20] [--snippet] [--json]
     newsboat-ctl show <item_id> [--json]
     ```
 
     ## Chaining Workflows
 
-    - **YouTube RSS entries (`is_youtube: true` / `[YT]`):** Hand the video URL directly to the `yt-dlp` skill (`yt-dlp --skip-download --write-subs ...` → `$HEY_COMPUTER_ARTIFACTS_DIR/`) to summarize or inspect transcripts.
-    - **Article RSS entries:** When the RSS entry only contains a short excerpt and the user wants a full summary/deep read, hand the article URL directly to the `defuddle` skill (`defuddle parse "<url>" --md`).
-    - **On-demand reading digest:** Run `newsboat-ctl reload`, then `newsboat-ctl unread --since 7d --limit 40 --snippet --json`, and cluster highlights by tag/topic with crisp 1-line takeaways, links, and separate long-reads vs `[YT]` videos.
+    - **YouTube RSS feeds & entries (`is_youtube: true` / `[YT]`):** Subscribe smoothly with `@handle`, channel URL, or even a video/Shorts URL (`newsboat-ctl add "@theneedledrop" --tag music` auto-resolves `channel_id` and adds `youtube`). Use `--no-shorts` to skip `/shorts/`. `--snippet` automatically strips YouTube link boilerplate while keeping lead descriptions and review scores/`FAV TRACKS`; pass URLs to `yt-dlp --skip-download --write-auto-subs ...` → `$HEY_COMPUTER_ARTIFACTS_DIR/` only when a full spoken transcript is needed.
+    - **Article RSS entries:** When the RSS entry only contains a short excerpt and the user wants a full summary/deep read, hand the article URL directly to the `defuddle` skill (`defuddle parse "<url>" --md`) — except **Bandcamp Daily** URLs, where `defuddle` hits an anti-bot banner (use RSS blurbs or `random-album-of-the-day` metadata + clickable links instead).
+    - **On-demand reading digest:** Run `newsboat-ctl reload`, then `newsboat-ctl unread --since 7d --limit 40 --no-shorts --snippet --json`, and cluster highlights by tag/topic with crisp 1-line takeaways, links, and separate long-reads vs `[YT]` videos.
+  '';
+
+  spotifySkill = pkgs.writeTextDir "spotify/SKILL.md" ''
+    ---
+    name: spotify
+    description: Controls Spotify playback, search, queueing, device selection, playlists, likes, lyrics (`spotify-ctl` + `spotify_player`), Bandcamp Album of the Day (`random-album-of-the-day`), and taste-grounded music & `@theneedledrop` discovery via Newsboat. Use whenever the user asks to play/queue music, switch Spotify devices, identify current track info, spin an Album of the Day, or get music/Fantano recommendations.
+    ---
+
+    # Spotify Playback, Discovery & Bandcamp Rotation (`spotify_player` + `spotify-ctl`)
+
+    `spotify_player`, `spotify-ctl`, and `random-album-of-the-day` are on your `PATH`. Act directly without confirmation prompts.
+
+    ## 1. Device Safety & Cold-Start Rules (CRITICAL)
+
+    - **Always keep an already-active Spotify Connect device by default:** before running `spotify_player playback start ...` or `spotify_player queue ...`, run `spotify-ctl ensure-device`.
+      - If another device (e.g. `Marius' Phone` or `Marius' Shield`) is already active, `spotify-ctl ensure-device` leaves it active unless the user asks for `worknix` (`--here`) or a specific device (`--device "<name>"`).
+      - If **no** device is active, `spotify-ctl ensure-device` connects `worknix` (preferring the official Spotify GUI `type == "Computer"` cleanly) and wakes Spotify GUI if needed.
+    - **NEVER start `spotify_player -d` in the background** — it interferes with `F8` and collides by name with the official client.
+    - **Tool boundary with `playerctl`:** Use `playerctl` (`hyprland-desktop`) for quick local MPRIS pause/play/next or non-Spotify media (`mpv`, browser); use `spotify_player` / `spotify-ctl` for searching, playing/queueing albums/playlists/radios, transferring Spotify Connect devices, liking, lyrics, and taste lookups.
+
+    ## 2. Verified CLI Reference
+
+    ```bash
+    spotify-ctl ensure-device [--here | --device <name|id>] [--json]
+    spotify-ctl now [--json]                 # active Spotify playback (across Phone/Shield/PC) + MPRIS fallback
+    spotify-ctl taste [--limit 25] [--json]  # safe snapshot: user-top-tracks, followed artists, playlists
+
+    spotify_player playlist list             # compact `id: name` lines (check user's playlists FIRST for mood/focus!)
+    spotify_player search 'album:"<album>" artist:"<artist>"'   # fielded query avoids IPC buffer truncation & false positives
+    spotify_player search "<query>" | jq '{tracks: [.tracks[:5][] | {id, name, artists: [.artists[].name]}], albums: [.albums[:5][] | {id, name, artists: [.artists[].name]}], playlists: [.playlists[:5][] | {id, name}]}'
+
+    spotify_player playback start context --id <id> <album|playlist|artist> [-s]
+    spotify_player playback start track --id <id>
+    spotify_player playback start radio --id <id> <track|album|artist|playlist>
+    spotify_player playback start liked --limit 50 --random
+    spotify_player playback <play-pause|next|previous|shuffle|repeat|volume <0-100>>
+    spotify_player queue --id <id> <track|album|episode>
+    spotify_player connect --id <id>
+    spotify_player like [-u]
+    spotify_player lyrics
+    spotify_player get key <playback|devices|queue|user-top-tracks|user-followed-artists>
+
+    random-album-of-the-day --play-current
+    random-album-of-the-day --spin --play --json
+    random-album-of-the-day --current --json
+    ```
+
+    ## 3. Known `spotify_player 0.25.2` Bugs to Avoid
+
+    - **NEVER call `spotify_player get key user-liked-tracks` or `user-saved-albums`** — both fail on `rspotify` `u8` deserialization (`playback start liked` works fine!).
+    - **NEVER dump raw `spotify_player get key user-playlists`** (~331 KB JSON) — use `spotify_player playlist list` or `spotify-ctl taste`.
+    - **Always quote fielded search terms** (`album:"..." artist:"..."`) or check results carefully instead of blindly taking `.albums[0].id`.
+
+    ## 4. Music, New Releases & `@theneedledrop` Discovery Workflow
+
+    1. **Ground in real taste:** Run `spotify-ctl taste` (plus `spotify-ctl now` if asking about what's on).
+    2. **Check fresh feeds:** Run `newsboat-ctl reload --timeout 20` (ignore `skipped_locked`), then `newsboat-ctl items --tag music --no-shorts --since 14d --limit 30 --snippet --json` (or `--tag fantano` for Anthony Fantano `@theneedledrop`).
+    3. **Read efficiently:**
+       - `@theneedledrop` YouTube Atom snippets already preserve review takes, `FAV TRACKS`, and scores when present; only run `yt-dlp --skip-download --dump-single-json` or `--write-auto-subs` into `$HEY_COMPUTER_ARTIFACTS_DIR/` if the user wants full spoken-review commentary.
+       - For Pitchfork, The Quietus, or Stereogum features/reviews, chain into `defuddle parse "<url>" --md`.
+       - For **Bandcamp Daily**, rely on the Newsboat snippet / `random-album-of-the-day` metadata + clickable links (never `defuddle`, which hits an anti-bot stub).
+    4. Present picks with direct clickable links (Bandcamp / YouTube / Spotify / article) and offer or immediately execute `spotify-ctl ensure-device` + `spotify_player` playback/queue actions when asked.
   '';
 
   coffeeSkill = pkgs.writeTextDir "coffee/SKILL.md" ''
@@ -990,6 +1057,20 @@ in {
           description = "Latest HH:MM local time `evening-wrapup` can auto-trigger.";
         };
       };
+
+      newsboatReload = {
+        enable = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Periodically refresh Newsboat cache.db in the background (`no_agent = true`) so Morning Briefs read warm RSS feeds quickly.";
+        };
+
+        schedule = mkOption {
+          type = types.str;
+          default = "0 6,12,18 * * *";
+          description = "hey-computer schedule expression for `newsboat-reload`.";
+        };
+      };
     };
 
     speak = {
@@ -1262,6 +1343,7 @@ in {
         ++ optional hasKdeConnect config.services.kdeconnect.package
         ++ optional hasGolazo pkgs.golazo
         ++ optional hasNewsboat pkgs.newsboat
+        ++ optional hasSpotifyPlayer pkgs.spotify-player
         ++ (with pkgs; [
           hyprland
           pamixer
@@ -1278,6 +1360,7 @@ in {
         ++ optional hasOpenhue homeLightsSkill
         ++ optional hasGolazo golazoSkill
         ++ optional hasNewsboat newsboatSkill
+        ++ optional hasSpotifyPlayer spotifySkill
         ++ optional hasVault coffeeSkill
         ++ optional hasVault eveningWrapupSkill;
       mcp = {
@@ -1438,6 +1521,14 @@ in {
                 failure_deliver = "notify";
                 prompt = cfg.proactive.prompts.eveningWrapup;
               };
+            }
+            // optionalAttrs (cfg.proactive.enable && cfg.proactive.newsboatReload.enable && hasNewsboat) {
+              newsboat-reload = {
+                inherit (cfg.proactive.newsboatReload) schedule;
+                script = "${scripts.newsboat-ctl} reload --timeout 25 >/dev/null || true";
+                no_agent = true;
+                failure_deliver = "none";
+              };
             };
         };
         present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
@@ -1471,7 +1562,8 @@ in {
           - Use the `desktop-context` skill (`desktop-context selection|clipboard|capture|copy|paste`) whenever the user refers to their selection, clipboard, screen, or asks to copy or paste a result; inspect captured PNG paths directly with `read_file`.
           - Prefer the `defuddle` skill (`defuddle parse "<url>" --md`) for reading web pages and articles cleanly; reserve `agy`'s built-in `/browser` subagent (`nodejs`/`npx` are on PATH; attaches to local Chromium/Chrome v144+ when `chrome://inspect/#remote-debugging` is enabled) for interactive tasks or JS-only pages where `defuddle` extracts empty.${optionalString hasGolazo ''
               - Use the `golazo` skill (`golazo matchday`, `golazo table`) for football/soccer fixtures, live scores, recent results, and standings instead of web search.''}${optionalString hasNewsboat ''
-              - Use the `newsboat` skill (`newsboat-ctl`) to add/remove RSS feeds in mutable `~/.config/newsboat/urls`, reload feeds, query unread RSS items/YouTube uploads (chaining YouTube URLs to `yt-dlp` and articles to `defuddle`), and build on-demand reading digests.''}${optionalString hasVault ''
+              - Use the `newsboat` skill (`newsboat-ctl`) to add/remove RSS feeds in mutable `~/.config/newsboat/urls`, reload feeds, query unread RSS items/YouTube uploads (chaining YouTube URLs to `yt-dlp` and articles to `defuddle`), and build on-demand reading digests.''}${optionalString hasSpotifyPlayer ''
+              - Use the `spotify` skill (`spotify_player`, `spotify-ctl`, `random-album-of-the-day`) for Spotify search/playback/queueing/lyrics (keeping the active device by default via `spotify-ctl ensure-device`), Bandcamp Album of the Day actions, and taste-grounded music & `@theneedledrop` discovery.''}${optionalString hasVault ''
               - Use the `coffee` skill (`tornqvist-seasonal` + `defuddle`) for Törnqvist seasonal coffee imports into Obsidian (blank picture & blank `Notizen`).''}
           - Prefer the `google-workspace` MCP tools for Google Calendar (reading, creating, moving, deleting events), **personal** Gmail (searching, reading threads, drafting, sending), **Google Contacts** (resolving people, emails, phone numbers, and organizations before emailing or scheduling), **Google Drive** (searching, listing, reading, downloading, creating, importing, and managing Drive files; offload large exported files > 16 KB into `$HEY_COMPUTER_ARTIFACTS_DIR` and only mutate, delete, or change sharing permissions when explicitly asked), and **Google Tasks** (always personal `${personalGoogleEmail}`)${optionalString (googleWorkspace.enable && googleWorkspace.accounts != []) ''— always pass `user_google_email` (${concatStringsSep ", " (map (a: "`${a}`") googleWorkspace.accounts)}; only accounts with `<email>.json` in `${googleWorkspace.credentialsDir}` are authenticated, so check which credentials exist or pick the matching work/personal account rather than triggering an interactive OAuth prompt mid-turn; if a newly enabled service reports missing OAuth scopes, pass the consent link cleanly or suggest running `google-workspace-auth <email> <personal|work>`)''}; use `gcalcli` only as a read-only fallback if `google-workspace` OAuth is not configured yet.${optionalString workEnabled ''
               - **Work email (`${workGoogleEmail}` — Strato Mail via Slack, read-only):** Do **NOT** use Gmail tools for `${workGoogleEmail}` (Google's Gmail API is enabled on the Workspace account but empty, so Gmail calls silently return no mail). Work email is hosted on Strato Mail and auto-forwarded into Slack DM **`${workSlackEmailDmChannel}`** (user `USLACK` / `@slack` — **not** `@slackbot` / `D0BJAMZETT3`, which is empty).
@@ -1506,8 +1598,8 @@ in {
 
           - **Hosts:** `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`
           - **Projects:** `hey-computer`, `npu-dictate`, `NixConfig`, `hyprland-which-key`, `hyprland-macos-zoom`, `stummumschalterung`, `slidecontrol`, `golazo`, `atai`, `TerraTracker`, `JosisArt`
-          - **Tools & stack:** NixOS, `nix-darwin`, nixpkgs, Home Manager, Hyprland, `hyprctl`, Waybar, Rofi, Ghostty, Neovim, Yazi, Obsidian, Newsboat, Linear, GitLab, NetBird, `gcalcli`, Galaxy Buds, HVV, U-Bahn, S-Bahn, SEV, Deutschlandticket, FastFlowLM, Whisper, `agy` (Antigravity CLI), `swaync`, `cliphist`, `hyprsunset`, `hyprlock`, 1Password
-          - **People & terms:** `Lumms`, `Törnqvist`
+          - **Tools & stack:** NixOS, `nix-darwin`, nixpkgs, Home Manager, Hyprland, `hyprctl`, Waybar, Rofi, Ghostty, Neovim, Yazi, Obsidian, Newsboat, Bandcamp, Linear, GitLab, NetBird, `gcalcli`, Galaxy Buds, HVV, U-Bahn, S-Bahn, SEV, Deutschlandticket, FastFlowLM, Whisper, `agy` (Antigravity CLI), `swaync`, `cliphist`, `hyprsunset`, `hyprlock`, 1Password
+          - **People & terms:** `Lumms`, `Törnqvist`, `Fantano`, `theneedledrop`
 
           ## Off-limits
 

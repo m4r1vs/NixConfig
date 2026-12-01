@@ -11,6 +11,7 @@
       import os
       import re
       import shutil
+      import signal
       import sqlite3
       import subprocess
       import sys
@@ -20,6 +21,8 @@
       import urllib.request
       import xml.etree.ElementTree as ET
       from zoneinfo import ZoneInfo
+
+      signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
       TZ = ZoneInfo(os.environ.get("NEWSBOAT_TZ", "Europe/Berlin"))
       NEWSBOAT_BIN = os.environ.get("NEWSBOAT_BIN", "${pkgs.newsboat}/bin/newsboat")
@@ -63,8 +66,14 @@
                   "youtube.com/feeds/videos.xml",
                   "youtube.com/@",
                   "youtube.com/channel/",
+                  "youtube.com/c/",
+                  "youtube.com/user/",
               )
           )
+
+
+      def is_youtube_short_url(url):
+          return bool(url) and "youtube.com/shorts/" in url.lower()
 
 
       def tokenize_urls_line(line):
@@ -289,10 +298,19 @@
                   abs_href = urllib.parse.urljoin(final_url, href)
                   if "youtube.com/feeds/videos.xml" in abs_href:
                       return abs_href, (ltitle or None)
-              for pat in (r'"externalId"\s*:\s*"(UC[\w-]+)"', r'"channelId"\s*:\s*"(UC[\w-]+)"', r'channel_id=(UC[\w-]+)'):
+              for pat in (
+                  r'itemprop="channelId"\s+content="(UC[\w-]+)"',
+                  r'"externalId"\s*:\s*"(UC[\w-]+)"',
+                  r'"channelId"\s*:\s*"(UC[\w-]+)"',
+                  r'channel_id=(UC[\w-]+)',
+              ):
                   m = re.search(pat, body)
                   if m:
-                      return f"https://www.youtube.com/feeds/videos.xml?channel_id={m.group(1)}", None
+                      title_m = re.search(r'<meta property="og:title" content="([^"]+)"', body)
+                      ch_title = html.unescape(title_m.group(1)).strip() if title_m else None
+                      if parsed.path.startswith(("/watch", "/shorts")) or host == "youtu.be":
+                          ch_title = None
+                      return f"https://www.youtube.com/feeds/videos.xml?channel_id={m.group(1)}", ch_title
           except Exception:
               pass
 
@@ -402,6 +420,16 @@
           return dt.datetime.fromtimestamp(int(epoch), tz=TZ).strftime("%Y-%m-%d %H:%M")
 
 
+      YT_BOILERPLATE_RE = re.compile(
+          r"^(={3,}|-{4,}|(subscribe|patreon|merch|twitter|instagram|tiktok|facebook|twitch|discord|follow|business|check out my|second channel|podcast|official\s+site|tnd\s+twitch|tnd\s+podcast|other\s+reviews|more .+ reviews)\s*[:：]|listen:\s*https?://|https?://(bit\.ly|linktr\.ee)/)",
+          re.IGNORECASE,
+      )
+      YT_SIGNAL_RE = re.compile(
+          r"^(fav(ou?rite)?\s+tracks?|least\s+fav(ou?rite)?\s+tracks?|best\s+tracks?|score|rating|\d+(\.\d+)?/10\b|(light|decent|strong)\s+\d+|not\s+good\b|classic\b|\(\d{4}\b)",
+          re.IGNORECASE,
+      )
+
+
       def strip_html(raw_text, max_len=240):
           if not raw_text:
               return ""
@@ -411,6 +439,33 @@
           if len(text) > max_len:
               return text[: max_len - 1].rstrip() + "…"
           return text
+
+
+      def clean_youtube_text(raw_text, max_len=360):
+          if not raw_text:
+              return ""
+          text = re.sub(r"<[^>]+>", "\n", raw_text)
+          text = html.unescape(text)
+          lead = []
+          signals = []
+          for raw_line in text.splitlines():
+              line = re.sub(r"\s+", " ", raw_line).strip()
+              if not line:
+                  continue
+              if YT_SIGNAL_RE.match(line):
+                  if line not in signals:
+                      signals.append(line)
+                  continue
+              if YT_BOILERPLATE_RE.match(line):
+                  continue
+              if len(lead) < 3 and not line.lower().startswith(("http://", "https://")):
+                  lead.append(line)
+          combined = " | ".join(signals + lead) if signals else " ".join(lead)
+          if not combined:
+              return strip_html(raw_text, max_len=max_len)
+          if len(combined) > max_len:
+              return combined[: max_len - 1].rstrip() + "…"
+          return combined
 
 
       def parse_since(spec):
@@ -769,7 +824,7 @@
                   params.extend(active_map.keys())
 
               sql = f"""
-                  SELECT i.id, i.title, i.author, i.url, i.feedurl, i.pubDate, i.content, i.unread,
+                  SELECT i.id, i.title, i.author, i.url, i.feedurl, i.pubDate, i.content, i.enclosure_description, i.unread,
                          f.title AS db_feed_title
                   FROM rss_item i
                   LEFT JOIN rss_feed f ON i.feedurl = f.rssurl
@@ -783,6 +838,7 @@
           feed_filter = (getattr(args, "feed", None) or "").strip().lower()
           yt_only = getattr(args, "youtube_only", False)
           no_yt = getattr(args, "no_youtube", False)
+          no_shorts = getattr(args, "no_shorts", False)
           include_snippet = getattr(args, "snippet", False)
           limit = max(1, getattr(args, "limit", 30))
 
@@ -794,9 +850,12 @@
               if feed_filter and feed_filter not in feed_title.lower() and feed_filter not in (row["feedurl"] or "").lower():
                   continue
               yt = is_youtube_url(row["url"]) or is_youtube_url(row["feedurl"])
+              yt_short = is_youtube_short_url(row["url"])
               if yt_only and not yt:
                   continue
               if no_yt and yt:
+                  continue
+              if no_shorts and yt_short:
                   continue
               item = {
                   "id": row["id"],
@@ -810,9 +869,11 @@
                   "published_local": format_ts(row["pubDate"]),
                   "unread": bool(row["unread"]),
                   "is_youtube": yt,
+                  "is_youtube_short": yt_short,
               }
               if include_snippet:
-                  item["snippet"] = strip_html(row["content"] or "")
+                  raw_body = row["content"] or row["enclosure_description"] or ""
+                  item["snippet"] = clean_youtube_text(raw_body) if yt else strip_html(raw_body)
               items.append(item)
               if len(items) >= limit:
                   break
@@ -824,7 +885,7 @@
                   print("No matching items.")
                   return 0
               for it in items:
-                  yt_tag = " [YT]" if it["is_youtube"] else ""
+                  yt_tag = " [YT Short]" if it["is_youtube_short"] else (" [YT]" if it["is_youtube"] else "")
                   tag_str = (" (" + " ".join("#" + t for t in it["tags"]) + ")") if it["tags"] else ""
                   print(f"[{it['published_local']}]{yt_tag} {it['feed_title']} — {it['title']}{tag_str} | {it['url']} (id:{it['id']})")
                   if include_snippet and it.get("snippet"):
@@ -841,7 +902,7 @@
           try:
               row = conn.execute(
                   """
-                  SELECT i.id, i.title, i.author, i.url, i.feedurl, i.pubDate, i.content, i.unread,
+                  SELECT i.id, i.title, i.author, i.url, i.feedurl, i.pubDate, i.content, i.enclosure_description, i.unread,
                          f.title AS db_feed_title
                   FROM rss_item i
                   LEFT JOIN rss_feed f ON i.feedurl = f.rssurl
@@ -854,6 +915,8 @@
           if row is None:
               print(f"Item {args.id} not found", file=sys.stderr)
               return 1
+          yt = is_youtube_url(row["url"]) or is_youtube_url(row["feedurl"])
+          raw_body = row["content"] or row["enclosure_description"] or ""
           payload = {
               "id": row["id"],
               "title": row["title"] or "(untitled)",
@@ -863,8 +926,9 @@
               "feed_title": row["db_feed_title"] or row["feedurl"],
               "published_local": format_ts(row["pubDate"]),
               "unread": bool(row["unread"]),
-              "is_youtube": is_youtube_url(row["url"]) or is_youtube_url(row["feedurl"]),
-              "content_text": strip_html(row["content"] or "", max_len=4000),
+              "is_youtube": yt,
+              "is_youtube_short": is_youtube_short_url(row["url"]),
+              "content_text": clean_youtube_text(raw_body, max_len=4000) if yt else strip_html(raw_body, max_len=4000),
           }
           if args.json:
               print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -879,6 +943,7 @@
           sub.add_argument("--since", help="Relative duration (24h, 7d) or YYYY-MM-DD")
           sub.add_argument("--youtube-only", action="store_true", help="Only return YouTube items")
           sub.add_argument("--no-youtube", action="store_true", help="Exclude YouTube items")
+          sub.add_argument("--no-shorts", action="store_true", help="Exclude YouTube Shorts (/shorts/)")
           sub.add_argument("--include-removed", action="store_true", help="Include items whose feeds were removed from urls")
           sub.add_argument("--limit", type=int, default=30, help="Maximum items to return (default 30)")
           sub.add_argument("--snippet", action="store_true", help="Include plain-text snippet (max 240 chars)")

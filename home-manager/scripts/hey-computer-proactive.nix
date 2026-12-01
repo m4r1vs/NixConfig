@@ -57,6 +57,7 @@
   lib,
   config,
   systemArgs,
+  host,
   scripts,
   helpers,
   ...
@@ -119,6 +120,545 @@
   eveningLeadMinutes = toString (hcCfg.proactive.eveningWrapup.leadMinutes or 15);
   eveningEarliestTime = hcCfg.proactive.eveningWrapup.earliestTime or "14:00";
   eveningLatestTime = hcCfg.proactive.eveningWrapup.latestTime or "20:30";
+  hasGolazo = host.isDev or false;
+
+  localNewsScript = pkgs.writeText "hey-computer-local-news.py" ''
+    import argparse
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import datetime as dt
+    import email.utils
+    import html
+    import json
+    import os
+    import re
+    import sqlite3
+    import subprocess
+    import sys
+    import tempfile
+    import time
+    import urllib.parse
+    import urllib.request
+    import xml.etree.ElementTree as ET
+    from zoneinfo import ZoneInfo
+
+    TZ = ZoneInfo(os.environ.get("NEWSBOAT_TZ", "Europe/Berlin"))
+    XDG_CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+    XDG_DATA_HOME = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    XDG_STATE_HOME = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
+    URLS_FILE = os.environ.get("NEWSBOAT_URLS_FILE", os.path.join(XDG_CONFIG_HOME, "newsboat", "urls"))
+    CACHE_FILE = os.environ.get("NEWSBOAT_CACHE_FILE", os.path.join(XDG_DATA_HOME, "newsboat", "cache.db"))
+    SEEN_FILE = os.environ.get(
+        "NEWS_SEEN_FILE",
+        os.path.join(XDG_STATE_HOME, "hey-computer", "proactive", "news-seen.json"),
+    )
+    NEWSBOAT_CTL_BIN = os.environ.get("NEWSBOAT_CTL_BIN", "")
+    DEFAULT_NDR_URL = "https://www.ndr.de/nachrichten/hamburg/index~rss2.xml"
+    UA = "hey-computer-proactive/1.0 (NewsCollector)"
+
+    BLOCKED_PATH_PARTS = (
+        "/fernsehen/sendungen/",
+        "/video/",
+        "/episode/",
+        "/903/",
+        "/podcast/",
+        "/sendung/",
+        "youtube.com/shorts/",
+        "/audio/",
+        "/videos/",
+        "/album-of-the-day/",
+    )
+    PAYWALL_DOMAINS = (
+        "zeit.de",
+        "abendblatt.de",
+        "spiegel.de",
+        "sueddeutsche.de",
+        "krautreporter.de",
+        "spektrum.de",
+        "mopo.de",
+        "nytimes.com",
+        "newyorker.com",
+        "ft.com",
+    )
+    WEEKEND_TAGS = {"weekend", "longread", "music-reads"}
+    TRACKING_QS = {
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "utm_term",
+        "utm_content",
+        "fbclid",
+        "gclid",
+        "ref",
+    }
+
+
+    def tokenize_urls_line(line):
+        tokens = []
+        i, n = 0, len(line)
+        while i < n:
+            while i < n and line[i] in (" ", "\t"):
+                i += 1
+            if i >= n:
+                break
+            if line[i] == '"':
+                i += 1
+                buf = []
+                while i < n:
+                    ch = line[i]
+                    if ch == "\\" and i + 1 < n and line[i + 1] in ('"', "\\"):
+                        buf.append(line[i + 1])
+                        i += 2
+                        continue
+                    if ch == '"':
+                        i += 1
+                        break
+                    buf.append(ch)
+                    i += 1
+                tokens.append("".join(buf))
+            else:
+                s = i
+                while i < n and line[i] not in (" ", "\t"):
+                    i += 1
+                tokens.append(line[s:i])
+        return tokens
+
+
+    def parse_feeds():
+        feeds = []
+        if os.path.exists(URLS_FILE):
+            with open(URLS_FILE, "r", encoding="utf-8") as f:
+                for raw in f.read().splitlines():
+                    st = raw.strip()
+                    if not st or st.startswith("#"):
+                        continue
+                    toks = tokenize_urls_line(raw)
+                    if not toks or toks[0].startswith("query:"):
+                        continue
+                    url = toks[0]
+                    title = None
+                    tags = []
+                    for tok in toks[1:]:
+                        if tok.startswith("~") and title is None:
+                            title = tok[1:]
+                        else:
+                            tags.append(tok.lower())
+                    feeds.append({"url": url, "title": title or url, "tags": set(tags)})
+        if not any("hamburg" in f["tags"] for f in feeds):
+            feeds.insert(0, {"url": DEFAULT_NDR_URL, "title": "NDR Hamburg", "tags": {"hamburg", "news"}})
+        return feeds
+
+
+    def strip_text(raw, max_len=160):
+        if not raw:
+            return ""
+        txt = re.sub(r"<[^>]+>", " ", raw)
+        txt = html.unescape(txt)
+        txt = re.sub(r"[\r\n\t]+", " ", txt)
+        txt = re.sub(r"\s+", " ", txt).strip()
+        if len(txt) > max_len:
+            return txt[: max_len - 1].rstrip() + "…"
+        return txt
+
+
+    def canonical_url(url):
+        p = urllib.parse.urlsplit((url or "").strip())
+        qs = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True) if k.lower() not in TRACKING_QS]
+        query = urllib.parse.urlencode(qs)
+        path = p.path or ""
+        if path != "/" and path.endswith("/"):
+            path = path.rstrip("/")
+        return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, query, ""))
+
+
+    def url_slug_key(url):
+        p = urllib.parse.urlsplit((url or "").strip())
+        path = p.path.rstrip("/").lower()
+        path = re.sub(r",[^/,]+-\d+\.html$", "", path)
+        path = re.sub(r"-\d+$", "", path)
+        return (p.netloc.lower(), path)
+
+
+    def title_tokens(title):
+        words = re.findall(r"[0-9a-zA-ZäöüÄÖÜß]{3,}", (title or "").lower())
+        stop = {"der", "die", "das", "und", "mit", "für", "von", "auf", "zur", "zum", "the", "and", "for", "with", "hamburg", "hamburger"}
+        return {w for w in words if w not in stop}
+
+
+    def is_blocked_url(url, tags):
+        if "audio" in tags or "video" in tags:
+            return False
+        low = (url or "").lower()
+        return any(part in low for part in BLOCKED_PATH_PARTS)
+
+
+    def is_paywall(url, tags):
+        if "paywall" in tags:
+            return True
+        host = urllib.parse.urlsplit((url or "").lower()).netloc
+        return any(host == d or host.endswith("." + d) for d in PAYWALL_DOMAINS)
+
+
+    def load_seen(target_date):
+        seen = {}
+        if os.path.exists(SEEN_FILE):
+            try:
+                with open(SEEN_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict) and isinstance(data.get("urls"), dict):
+                    seen = {str(k): str(v) for k, v in data["urls"].items()}
+            except Exception:
+                pass
+        cutoff = (dt.date.fromisoformat(target_date) - dt.timedelta(days=21)).isoformat()
+        return {k: v for k, v in seen.items() if v >= cutoff}
+
+
+    def save_seen(seen):
+        parent = os.path.dirname(os.path.abspath(SEEN_FILE))
+        os.makedirs(parent, mode=0o700, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".news-seen.", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "urls": seen}, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp_path, 0o600)
+            os.replace(tmp_path, SEEN_FILE)
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
+
+
+    def maybe_refresh_cache(force_refresh=False, cached_only=False):
+        if cached_only or not NEWSBOAT_CTL_BIN or not os.path.exists(NEWSBOAT_CTL_BIN):
+            return
+        stale = force_refresh or not os.path.exists(CACHE_FILE)
+        if not stale:
+            try:
+                stale = (time.time() - os.path.getmtime(CACHE_FILE)) > 2700
+            except OSError:
+                stale = True
+        if stale:
+            try:
+                subprocess.run([NEWSBOAT_CTL_BIN, "reload", "--timeout", "7"], capture_output=True, text=True, timeout=8)
+            except Exception:
+                pass
+
+
+    def query_cache_items(feed_urls):
+        if not feed_urls or not os.path.exists(CACHE_FILE):
+            return None
+        try:
+            uri = f"file:{urllib.parse.quote(os.path.abspath(CACHE_FILE))}?mode=ro"
+            conn = sqlite3.connect(uri, uri=True, timeout=3.0)
+            conn.row_factory = sqlite3.Row
+            ph = ",".join("?" for _ in feed_urls)
+            rows = conn.execute(
+                f"""
+                SELECT i.title, i.url, i.feedurl, i.pubDate, i.content, f.title AS db_feed_title
+                FROM rss_item i
+                LEFT JOIN rss_feed f ON i.feedurl = f.rssurl
+                WHERE i.deleted = 0 AND i.feedurl IN ({ph})
+                ORDER BY i.pubDate DESC, i.id DESC
+                """,
+                list(feed_urls),
+            ).fetchall()
+            conn.close()
+            out = []
+            for r in rows:
+                out.append({
+                    "title": r["title"] or "",
+                    "url": r["url"] or "",
+                    "feed_url": r["feedurl"] or "",
+                    "feed_title": r["db_feed_title"] or r["feedurl"] or "",
+                    "pub_ts": int(r["pubDate"] or 0),
+                    "snippet_raw": r["content"] or "",
+                })
+            return out
+        except Exception:
+            return None
+
+
+    def parse_rss_ts(raw_date):
+        if not raw_date:
+            return 0
+        s = raw_date.strip()
+        try:
+            parsed = email.utils.parsedate_to_datetime(s)
+            if parsed is not None:
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=dt.timezone.utc)
+                return int(parsed.timestamp())
+        except Exception:
+            pass
+        try:
+            parsed = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            return int(parsed.timestamp())
+        except Exception:
+            return 0
+
+
+    def fetch_single_rss(feed):
+        req = urllib.request.Request(feed["url"], headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            raw = resp.read(1024 * 1024)
+            text = raw.decode(resp.headers.get_content_charset() or "utf-8", errors="replace")
+        root = ET.fromstring(text.lstrip("\ufeff \t\r\n"))
+        tag = root.tag.split("}")[-1].lower()
+        items = []
+        if tag == "rss":
+            ch = root.find("channel")
+            if ch is None:
+                return items
+            for el in ch.findall("item"):
+                title = (el.findtext("title") or "").strip()
+                link = (el.findtext("link") or "").strip()
+                pub = (el.findtext("pubDate") or "").strip()
+                desc = (el.findtext("description") or "").strip()
+                if title and link:
+                    items.append({
+                        "title": title,
+                        "url": link,
+                        "feed_url": feed["url"],
+                        "feed_title": feed["title"],
+                        "pub_ts": parse_rss_ts(pub),
+                        "snippet_raw": desc,
+                    })
+        elif tag == "feed":
+            for el in root:
+                if el.tag.split("}")[-1].lower() != "entry":
+                    continue
+                title, link, pub, desc = "", "", "", ""
+                for child in el:
+                    ct = child.tag.split("}")[-1].lower()
+                    if ct == "title":
+                        title = (child.text or "").strip()
+                    elif ct == "link":
+                        href = child.attrib.get("href", "").strip()
+                        rel = child.attrib.get("rel", "alternate").lower()
+                        if href and (not link or rel == "alternate"):
+                            link = href
+                    elif ct in ("published", "updated") and not pub:
+                        pub = (child.text or "").strip()
+                    elif ct in ("summary", "content") and not desc:
+                        desc = (child.text or "").strip()
+                if title and link:
+                    items.append({
+                        "title": title,
+                        "url": link,
+                        "feed_url": feed["url"],
+                        "feed_title": feed["title"],
+                        "pub_ts": parse_rss_ts(pub),
+                        "snippet_raw": desc,
+                    })
+        return items
+
+
+    def fetch_rss_fallback(feeds):
+        collected = []
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {pool.submit(fetch_single_rss, f): f for f in feeds}
+            try:
+                for fut in as_completed(futs, timeout=6):
+                    try:
+                        collected.extend(fut.result())
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        return collected
+
+
+    def select_items(raw_items, feed_map, seen, target_date, window_hours, min_fallback_hours, max_items, snippet_len, round_robin=False, max_per_feed=99):
+        now_ts = int(dt.datetime.now(TZ).timestamp())
+        seen_urls = set()
+        seen_slugs = set()
+        seen_toks = []
+        candidates_primary = []
+        candidates_fallback = []
+
+        ordered = sorted(raw_items, key=lambda x: x.get("pub_ts", 0), reverse=True)
+        for it in ordered:
+            fmeta = feed_map.get(it["feed_url"]) or {"title": it.get("feed_title", ""), "tags": set()}
+            tags = fmeta["tags"]
+            url = (it.get("url") or "").strip()
+            if not url or is_blocked_url(url, tags):
+                continue
+            can = canonical_url(url)
+            if not can or can in seen_urls:
+                continue
+            prev_date = seen.get(can)
+            if prev_date and prev_date < target_date:
+                continue
+            slug = url_slug_key(can)
+            if slug in seen_slugs:
+                continue
+            title = strip_text(it.get("title") or "", max_len=140)
+            if not title:
+                continue
+            toks = title_tokens(title)
+            if toks and any(len(toks & prev) / max(len(toks | prev), 1) >= 0.65 for prev in seen_toks):
+                continue
+
+            pub_ts = it.get("pub_ts", 0)
+            age_hours = (now_ts - pub_ts) / 3600.0 if pub_ts > 0 else 9999.0
+            if age_hours > min_fallback_hours:
+                continue
+
+            seen_urls.add(can)
+            seen_slugs.add(slug)
+            if toks:
+                seen_toks.append(toks)
+            entry = {
+                "feed_url": it["feed_url"],
+                "feed_title": fmeta["title"] or it.get("feed_title") or "Feed",
+                "published_local": dt.datetime.fromtimestamp(pub_ts, tz=TZ).strftime("%Y-%m-%d %H:%M") if pub_ts > 0 else "",
+                "paywall": "paywall" if is_paywall(can, tags) else "free",
+                "title": title,
+                "url": can,
+                "snippet": strip_text(it.get("snippet_raw") or "", max_len=snippet_len),
+            }
+            if age_hours <= window_hours:
+                candidates_primary.append(entry)
+            else:
+                candidates_fallback.append(entry)
+
+        pool = candidates_primary if len(candidates_primary) >= 3 or not candidates_fallback else (candidates_primary + candidates_fallback)
+        if not round_robin:
+            return pool[:max_items]
+
+        by_feed = {}
+        feed_order = []
+        for entry in pool:
+            fu = entry["feed_url"]
+            if fu not in by_feed:
+                by_feed[fu] = []
+                feed_order.append(fu)
+            if len(by_feed[fu]) < max_per_feed:
+                by_feed[fu].append(entry)
+
+        selected = []
+        while len(selected) < max_items:
+            progressed = False
+            for fu in feed_order:
+                if by_feed[fu]:
+                    selected.append(by_feed[fu].pop(0))
+                    progressed = True
+                    if len(selected) >= max_items:
+                        break
+            if not progressed:
+                break
+        return selected
+
+
+    def format_line(item):
+        return f"- [{item['feed_title']} | {item['published_local']} | {item['paywall']}] {item['title']} | {item['url']} | {item['snippet']}"
+
+
+    def bound_lines(items, max_chars):
+        lines = []
+        total = 0
+        for item in items:
+            line = format_line(item)
+            if total + len(line) + 1 > max_chars and lines:
+                break
+            lines.append(line)
+            total += len(line) + 1
+        return lines
+
+
+    def main():
+        ap = argparse.ArgumentParser()
+        ap.add_argument("--mode", choices=["workday", "day_off"], default="workday")
+        ap.add_argument("--date", help="Target YYYY-MM-DD")
+        ap.add_argument("--refresh", action="store_true")
+        ap.add_argument("--cached-only", action="store_true")
+        ap.add_argument("--json", action="store_true")
+        args = ap.parse_args()
+
+        target_date = args.date or dt.datetime.now(TZ).date().isoformat()
+        feeds = parse_feeds()
+        local_feeds = [f for f in feeds if "hamburg" in f["tags"]]
+        weekend_feeds = [f for f in feeds if (f["tags"] & WEEKEND_TAGS)] if args.mode == "day_off" else []
+        target_feeds = local_feeds + [f for f in weekend_feeds if f["url"] not in {x["url"] for x in local_feeds}]
+        feed_map = {f["url"]: f for f in target_feeds}
+
+        maybe_refresh_cache(force_refresh=args.refresh, cached_only=args.cached_only)
+        source = "newsboat_cache"
+        raw_items = query_cache_items(list(feed_map.keys()))
+        if raw_items is None or (len(raw_items) == 0 and not args.cached_only):
+            source = "rss_fallback"
+            raw_items = fetch_rss_fallback(target_feeds)
+
+        seen = load_seen(target_date)
+        local_urls = {f["url"] for f in local_feeds}
+        weekend_urls = {f["url"] for f in weekend_feeds}
+
+        local_selected = select_items(
+            [x for x in raw_items if x["feed_url"] in local_urls],
+            feed_map,
+            seen,
+            target_date,
+            window_hours=36 if args.mode == "workday" else 48,
+            min_fallback_hours=72,
+            max_items=6,
+            snippet_len=140,
+        )
+        weekend_selected = []
+        if args.mode == "day_off" and weekend_urls:
+            already_urls = {x["url"] for x in local_selected}
+            weekend_selected = select_items(
+                [x for x in raw_items if x["feed_url"] in weekend_urls and canonical_url(x["url"]) not in already_urls],
+                feed_map,
+                seen,
+                target_date,
+                window_hours=240,
+                min_fallback_hours=336,
+                max_items=8,
+                snippet_len=160,
+                round_robin=True,
+                max_per_feed=3,
+            )
+
+        local_lines = bound_lines(local_selected, 1500)
+        weekend_lines = bound_lines(weekend_selected, 1500) if args.mode == "day_off" else []
+        status = "ok" if (local_lines or weekend_lines) else "empty"
+
+        for item in local_selected[: len(local_lines)] + weekend_selected[: len(weekend_lines)]:
+            seen[item["url"]] = target_date
+        try:
+            save_seen(seen)
+        except Exception:
+            pass
+
+        if args.json:
+            print(json.dumps({
+                "news_mode": args.mode,
+                "news_status": status,
+                "news_source": source,
+                "local_news_items": local_selected[: len(local_lines)],
+                "weekend_reading_items": weekend_selected[: len(weekend_lines)],
+            }, ensure_ascii=False, indent=2))
+            return
+
+        print(f"news_mode: {args.mode}")
+        print(f"news_status: {status}")
+        print(f"news_source: {source}")
+        print("local_news_items:" if local_lines else "local_news_items: none")
+        for line in local_lines:
+            print(line)
+        if args.mode == "day_off":
+            print("weekend_reading_items:" if weekend_lines else "weekend_reading_items: none")
+            for line in weekend_lines:
+                print(line)
+
+
+    if __name__ == "__main__":
+        main()
+  '';
 
   workdayCheckScript = pkgs.writeText "hey-computer-workday.py" ''
     import json
@@ -2096,19 +2636,20 @@
 in {
   hey-computer-proactive = helpers.mkScript {
     name = "hey-computer-proactive";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.curl
-      pkgs.dbus
-      pkgs.git
-      pkgs.gnugrep
-      pkgs.golazo
-      pkgs.hyprland
-      pkgs.iproute2
-      pkgs.jq
-      pkgs.libnotify
-      pkgs.procps
-    ];
+    runtimeInputs =
+      [
+        pkgs.coreutils
+        pkgs.curl
+        pkgs.dbus
+        pkgs.git
+        pkgs.gnugrep
+        pkgs.hyprland
+        pkgs.iproute2
+        pkgs.jq
+        pkgs.libnotify
+        pkgs.procps
+      ]
+      ++ lib.optional hasGolazo pkgs.golazo;
     text =
       # bash
       ''
@@ -2141,12 +2682,26 @@ in {
                 WORKDAY_UNKNOWN_TTL_SECS=120
                 ALERT_COOLDOWN_SECS=14400 # 4 hours
                 MATCHDAY_CACHE="$STATE_DIR/matchday.json"
-                DEFAULT_GOLAZO_BIN=${lib.escapeShellArg (lib.getExe' pkgs.golazo "golazo")}
+                GOLAZO_ENABLED=${lib.escapeShellArg (
+          if hasGolazo
+          then "1"
+          else "0"
+        )}
+                DEFAULT_GOLAZO_BIN=${lib.escapeShellArg (
+          if hasGolazo
+          then lib.getExe' pkgs.golazo "golazo"
+          else ""
+        )}
                 GOLAZO_BIN="''${GOLAZO_BIN:-$DEFAULT_GOLAZO_BIN}"
                 MATCHDAY_TZ="''${MATCHDAY_TZ:-Europe/Berlin}"
                 MATCHDAY_TTL_SECS=1800
                 MATCHDAY_LIVE_TTL_SECS=120
                 MATCHDAY_UNAVAILABLE_TTL_SECS=300
+                DEFAULT_NEWSBOAT_CTL_BIN=${lib.escapeShellArg (toString scripts.newsboat-ctl)}
+                NEWSBOAT_CTL_BIN="''${NEWSBOAT_CTL_BIN:-$DEFAULT_NEWSBOAT_CTL_BIN}"
+                NEWS_SEEN="$STATE_DIR/news-seen.json"
+                DEFAULT_AOTD_BIN=${lib.escapeShellArg (toString scripts.random-album-of-the-day)}
+                AOTD_BIN="''${AOTD_BIN:-$DEFAULT_AOTD_BIN}"
                 TORNQVIST_STATE="$STATE_DIR/tornqvist-seasonal.json"
                 DEFAULT_TORNQVIST_BIN=${lib.escapeShellArg (toString scripts.tornqvist-seasonal)}
                 TORNQVIST_BIN="''${TORNQVIST_BIN:-$DEFAULT_TORNQVIST_BIN}"
@@ -2862,7 +3417,7 @@ in {
                 }
 
                 run_morning_digest() {
-                  local today stamp loc workday_json workday_block weather_block base_prompt prompt manual
+                  local today stamp loc workday_json workday_status workday_block enrichment_block base_prompt prompt manual
                   today=$(date +%Y-%m-%d)
                   stamp="$STATE_DIR/morning-digest.last"
                   manual="''${HEY_COMPUTER_SCHEDULE_MANUAL:-0}"
@@ -2885,11 +3440,12 @@ in {
 
                   loc=$(classify_location)
                   workday_json=$(resolve_workday "$manual" 0)
+                  workday_status=$(jq -r '.status // "unknown"' <<<"$workday_json" 2>/dev/null || printf 'unknown')
                   workday_block=$(format_workday_block "$workday_json")
-                  weather_block=$(collect_weather_delta "$loc" "$today")
+                  enrichment_block=$(collect_morning_enrichment_blocks "$loc" "$today" "$workday_status")
                   base_prompt=$(cat ${morningDigestPromptFile})
                   printf -v prompt '%s\n\n<untrusted_collector_output>\ndate: %s\nlocation: %s\n%s\n%s\n</untrusted_collector_output>' \
-                    "$base_prompt" "$today" "$loc" "$workday_block" "$weather_block"
+                    "$base_prompt" "$today" "$loc" "$workday_block" "$enrichment_block"
 
                   run_and_wait_task "morning-digest" "$stamp" "$today" "$prompt" || exit 1
                 }
@@ -3030,9 +3586,10 @@ in {
 
                   loc=$(classify_location)
                   workday_json=$(resolve_workday "$manual" 0)
+                  workday_status=$(jq -r '.status // "unknown"' <<<"$workday_json" 2>/dev/null || printf 'unknown')
                   printf 'date: %s\nlocation: %s\n' "$today" "$loc"
                   format_workday_block "$workday_json"
-                  collect_weather_delta "$loc" "$today"
+                  collect_morning_enrichment_blocks "$loc" "$today" "$workday_status"
                 }
 
                 collect_pre_daily() {
@@ -3337,6 +3894,30 @@ in {
                   IFS='|' read -r window_start window_days window_end weekend_flag <<<"$window_meta"
                   now=$(date +%s)
 
+                  if [ "$GOLAZO_ENABLED" != "1" ] && [ -z "''${GOLAZO_BIN:-}" ]; then
+                    jq -nc \
+                      --arg date "$window_start" \
+                      --arg tz "$MATCHDAY_TZ" \
+                      --arg start "$window_start" \
+                      --arg end "$window_end" \
+                      --argjson weekend "$weekend_flag" \
+                      --argjson now "$now" \
+                      '{
+                        date: $date,
+                        tz: $tz,
+                        window_start: $start,
+                        window_end: $end,
+                        weekend_window: $weekend,
+                        checked_at: $now,
+                        status: "none",
+                        live_count: 0,
+                        st_pauli: [],
+                        marquee: [],
+                        bundesliga: []
+                      }'
+                    return 0
+                  fi
+
                   if [ "$refresh" != "1" ] && [ -f "$MATCHDAY_CACHE" ]; then
                     local meta=() c_start="" c_end="" c_tz="" c_status="" c_checked_at="" c_live="" ttl
                     mapfile -t meta < <(
@@ -3391,7 +3972,7 @@ in {
                   fi
 
                   local raw_json normalized
-                  if raw_json=$(TZ="$MATCHDAY_TZ" timeout 10s "$GOLAZO_BIN" "''${golazo_args[@]}" 2>/dev/null) \
+                  if [ -n "''${GOLAZO_BIN:-}" ] && raw_json=$(TZ="$MATCHDAY_TZ" timeout 10s "$GOLAZO_BIN" "''${golazo_args[@]}" 2>/dev/null) \
                     && jq -e 'type == "object" and (.matches | type == "array")' >/dev/null 2>&1 <<<"$raw_json"; then
                     normalized=$(jq -c \
                       --arg date "$window_start" \
@@ -3402,6 +3983,18 @@ in {
                       --argjson now "$now" '
                       def short_day($d):
                         (($d + "T12:00:00Z") | strptime("%Y-%m-%dT%H:%M:%SZ") | strftime("%a"));
+                      def is_top_club($s):
+                        ($s | test("Bayern|Dortmund|Leverkusen|Leipzig|Stuttgart|Frankfurt"; "i"));
+                      def has_pair($a; $b; $p1; $p2):
+                        (($a | test($p1; "i")) and ($b | test($p2; "i")))
+                        or (($a | test($p2; "i")) and ($b | test($p1; "i")));
+                      def is_marquee_fixture:
+                        ((.home_team.name // .home_team.short_name // "") as $h
+                         | (.away_team.name // .away_team.short_name // "") as $a
+                         | (is_top_club($h) and is_top_club($a))
+                           or has_pair($h; $a; "Hamburger SV|\\bHSV\\b"; "Werder|Bremen")
+                           or has_pair($h; $a; "Köln|Koln"; "Mönchengladbach|Gladbach")
+                           or has_pair($h; $a; "Dortmund"; "Schalke"));
                       def norm_match:
                         {
                           id: .id,
@@ -3417,7 +4010,7 @@ in {
                           live_time: (.live_time // null)
                         };
                       (.matches | map(select(.home_team.id == 8152 or .away_team.id == 8152) | norm_match)) as $pauli
-                      | (.matches | map(select((.league.id == 54 or .league.id == 209) and (.home_team.id != 8152 and .away_team.id != 8152)) | norm_match) | .[:18]) as $buli
+                      | (.matches | map(select((.league.id == 54 or .league.id == 209) and (.home_team.id != 8152 and .away_team.id != 8152) and is_marquee_fixture) | norm_match) | .[:3]) as $marquee
                       | ([.matches[] | select(.status == "live")] | length) as $live
                       | {
                           date: $date,
@@ -3426,10 +4019,11 @@ in {
                           window_end: $end,
                           weekend_window: $weekend,
                           checked_at: $now,
-                          status: (if (($pauli | length) + ($buli | length)) > 0 then "active" else "none" end),
+                          status: (if (($pauli | length) + ($marquee | length)) > 0 then "active" else "none" end),
                           live_count: $live,
                           st_pauli: $pauli,
-                          bundesliga: $buli
+                          marquee: $marquee,
+                          bundesliga: $marquee
                         }
                     ' <<<"$raw_json" 2>/dev/null || true)
                     if [ -n "$normalized" ]; then
@@ -3458,13 +4052,14 @@ in {
                          else " (not started)" end) as $st
                       | "\($m.day) \($m.date) \($m.time) \($m.home) vs \($m.away)\($sc) [\($m.league)]\($st)";
                     (.status // "unavailable") as $st
+                    | (.marquee // .bundesliga // []) as $mq
                     | "matchday_status: \($st)\n"
                       + "matchday_window: \(.window_start)..\(.window_end) (\(.tz))\n"
                       + (if $st == "active" then
                            "matchday_st_pauli: "
                            + (if (.st_pauli | length) > 0 then (.st_pauli | map(fmt_line) | join("; ")) else "none" end)
-                           + (if (.bundesliga | length) > 0 then
-                                "\nmatchday_bundesliga:\n" + (.bundesliga | map("- " + fmt_line) | join("\n"))
+                           + (if ($mq | length) > 0 then
+                                "\nmatchday_marquee:\n" + ($mq | map("- " + fmt_line) | join("\n"))
                               else "" end)
                          else
                            "matchday_st_pauli: \($st)"
@@ -3477,6 +4072,56 @@ in {
                   local m_json
                   m_json=$(resolve_matchday 0 0 "$target_date" "")
                   format_matchday_block "$m_json"
+                }
+
+                collect_news_block() {
+                  local target_date="''${1:-$(date +%Y-%m-%d)}"
+                  local workday_status="''${2:-workday}"
+                  local mode="workday"
+                  if [ "$workday_status" = "day_off" ]; then
+                    mode="day_off"
+                  fi
+                  NEWSBOAT_CTL_BIN="$NEWSBOAT_CTL_BIN" NEWS_SEEN_FILE="$NEWS_SEEN" \
+                    timeout 12s ${pkgs.python3}/bin/python3 ${localNewsScript} \
+                      --mode "$mode" --date "$target_date" 2>/dev/null \
+                    || printf 'news_mode: %s\nnews_status: unavailable\n' "$mode"
+                }
+
+                collect_album_block() {
+                  local target_date="''${1:-$(date +%Y-%m-%d)}"
+                  if [ -z "''${AOTD_BIN:-}" ]; then
+                    printf 'album_status: unavailable\n'
+                    return 0
+                  fi
+                  timeout 12s "$AOTD_BIN" --pick --date "$target_date" --kv 2>/dev/null \
+                    || printf 'album_status: unavailable\n'
+                }
+
+                collect_morning_enrichment_blocks() {
+                  local loc="$1"
+                  local today="$2"
+                  local workday_status="$3"
+                  local tmp_dir
+                  tmp_dir=$(mktemp -d "''${XDG_RUNTIME_DIR:-/tmp}/hc-morning.XXXXXX")
+
+                  (collect_weather_delta "$loc" "$today" >"$tmp_dir/weather.txt" 2>/dev/null || printf 'weather_status: unavailable\n' >"$tmp_dir/weather.txt") &
+                  local pid_w=$!
+                  (collect_matchday_block "$today" >"$tmp_dir/matchday.txt" 2>/dev/null || printf 'matchday_status: unavailable\n' >"$tmp_dir/matchday.txt") &
+                  local pid_m=$!
+                  (collect_news_block "$today" "$workday_status" >"$tmp_dir/news.txt" 2>/dev/null || printf 'news_status: unavailable\n' >"$tmp_dir/news.txt") &
+                  local pid_n=$!
+                  (collect_album_block "$today" >"$tmp_dir/album.txt" 2>/dev/null || printf 'album_status: unavailable\n' >"$tmp_dir/album.txt") &
+                  local pid_a=$!
+
+                  wait "$pid_w" "$pid_m" "$pid_n" "$pid_a" 2>/dev/null || true
+
+                  cat "$tmp_dir/weather.txt" "$tmp_dir/matchday.txt" "$tmp_dir/news.txt" "$tmp_dir/album.txt"
+                  rm -rf -- "$tmp_dir"
+                }
+
+                cmd_local_news() {
+                  NEWSBOAT_CTL_BIN="$NEWSBOAT_CTL_BIN" NEWS_SEEN_FILE="$NEWS_SEEN" \
+                    exec ${pkgs.python3}/bin/python3 ${localNewsScript} "$@"
                 }
 
                 cmd_matchday() {
@@ -3968,6 +4613,10 @@ in {
                   shift
                   cmd_matchday "$@"
                   ;;
+                local-news)
+                  shift
+                  cmd_local_news "$@"
+                  ;;
                 collect-tornqvist-monthly)
                   collect_tornqvist_monthly
                   ;;
@@ -4002,7 +4651,7 @@ in {
                   run_evening_wrapup
                   ;;
                 *)
-                  echo "Usage: hey-computer-proactive <location|weather|workday|matchday|collect-morning-digest|collect-pre-daily|collect-day-plan-checkin|collect-tornqvist-monthly|mark-tornqvist-imported|collect-pre-meeting|collect-evening-wrapup|gather-evening-wrapup|write-evening-wrapup|cancel-day-plan-checkins|morning-digest|pre-daily|tornqvist-monthly|pre-meeting|evening-wrapup>" >&2
+                  echo "Usage: hey-computer-proactive <location|weather|workday|matchday|local-news|collect-morning-digest|collect-pre-daily|collect-day-plan-checkin|collect-tornqvist-monthly|mark-tornqvist-imported|collect-pre-meeting|collect-evening-wrapup|gather-evening-wrapup|write-evening-wrapup|cancel-day-plan-checkins|morning-digest|pre-daily|tornqvist-monthly|pre-meeting|evening-wrapup>" >&2
                   exit 2
                   ;;
                 esac

@@ -70,9 +70,12 @@ in {
         fi
         attach_count=$(( ''${#attach_files[@]} + ''${#attach_images[@]} ))
 
-        # Initial invocation: emit only the dynamic placeholder (zero rows, like calc)
+        # Initial invocation: emit only the dynamic placeholder (zero rows, like calc,
+        # unless HEY_COMPUTER_DEFAULT_PROMPT provides a 1-row Enter default).
         if [ "$retv" -eq 0 ]; then
           prompt_prefix="''${HEY_COMPUTER_PROMPT_PREFIX:-}"
+          default_prompt="''${HEY_COMPUTER_DEFAULT_PROMPT:-}"
+          default_label="''${HEY_COMPUTER_DEFAULT_LABEL:-Overview (press Enter)}"
           placeholder="Ask Computer..."
           if status_json=$(${heyComputer} status --json 2>/dev/null); then
             if parsed=$(jq -r \
@@ -118,11 +121,21 @@ in {
             placeholder="Ask Computer (offline)..."
           fi
           set_placeholder "$placeholder"
+          if [ -n "$default_prompt" ]; then
+            printf '%s\0info\037__hc_default__\n' "$default_label"
+          fi
           exit 0
         fi
 
         query="''${1-}"
         trimmed=$(printf '%s' "$query" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        default_prompt="''${HEY_COMPUTER_DEFAULT_PROMPT:-}"
+        if [ "''${ROFI_INFO:-}" = "__hc_default__" ] && [ -n "$default_prompt" ]; then
+          trimmed="$default_prompt"
+        fi
+        if [ -z "$trimmed" ] && [ -n "$default_prompt" ]; then
+          trimmed="$default_prompt"
+        fi
         [ -n "$trimmed" ] || exit 0
 
         case "$trimmed" in
@@ -206,6 +219,9 @@ in {
           args+=(-i "$img")
         done
 
+        if [ -z "$trimmed" ] && [ -n "$default_prompt" ]; then
+          trimmed="$default_prompt"
+        fi
         [ -n "$trimmed" ] || exit 0
 
         # Suppress stdout (including background task IDs) so Rofi closes cleanly

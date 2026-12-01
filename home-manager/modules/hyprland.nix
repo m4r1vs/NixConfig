@@ -735,7 +735,11 @@ in {
             (bindd "SUPER + c" "Query Wolfram|Alpha with ChatGPT fallback" (exec "${scripts.rofi-launch} calc"))
 
             (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')
-            (bindd "F8" "Launch Spotify if not running" (exec "pgrep spotify_player || ${lib.getExe pkgs.ghostty} --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player"))
+            (bindd "F8" "Launch Spotify if not running" (exec "${scripts.launch-once {
+              command = "${lib.getExe pkgs.ghostty} --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
+              grep = "ghostty\\.spotify_player";
+              useHypr = true;
+            }}"))
 
             (bindd "SUPER + F8" "Like current track on Spotify" (exec "${scripts.spotify-like}"))
             (bindd "SHIFT + F8" "Play a random album of the day" (exec "${scripts.random-album-of-the-day}"))
@@ -832,6 +836,7 @@ in {
             (bindd "SUPER + a" "Ask Computer" (exec "${scripts.rofi-launch} ask"))
             (bindd "SUPER + SHIFT + a" "Ask Computer History" (exec "${scripts.rofi-launch} history"))
             (bindd "SUPER + CTRL + a" "Ask Computer (Toggle Viewer)" toggleHeyComputerViewer)
+            (bindd "SUPER + SHIFT + F8" "Ask Computer about current Spotify track" (exec "${scripts.spotify-info}"))
           ]
           ++ [
             # Allow on lockscreen (locked) and allow repeat (repeating)

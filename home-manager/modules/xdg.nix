@@ -533,10 +533,19 @@ in {
         };
         random-album = {
           name = "Random Album of the Day";
-          genericName = "SUPER+Shift+F8";
+          genericName = "SHIFT+F8";
           comment = "Query bandcamp for a random daily album to play on Spotify";
           icon = "spotify-client";
           exec = "${scripts.random-album-of-the-day}";
+          type = "Application";
+          categories = ["Music" "X-Spotify"];
+        };
+        spotify-info = mkIf config.programs.configured.hey-computer.enable {
+          name = "Ask Computer: Spotify Info";
+          genericName = "SUPER+Shift+F8";
+          comment = "Ask Computer about the currently playing Spotify track, album, or artist";
+          icon = "spotify-client";
+          exec = "${scripts.spotify-info}";
           type = "Application";
           categories = ["Music" "X-Spotify"];
         };
