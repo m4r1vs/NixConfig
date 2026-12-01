@@ -87,6 +87,17 @@ in {
             '{text: $text, class: $class, tooltip: $tooltip}'
         }
 
+        thinking_tooltip() {
+          local profile="$1" bg_suffix="$2"
+          if [ "$profile" = "carbon" ]; then
+            printf 'Ask Computer: Diving deep into this rabbit hole...%s (click to cancel)' "$bg_suffix"
+          elif [ -n "$profile" ]; then
+            printf 'Ask Computer: thinking (%s)%s (click to cancel)' "$profile" "$bg_suffix"
+          else
+            printf 'Ask Computer: thinking%s (click to cancel)' "$bg_suffix"
+          fi
+        }
+
         case "''${1-}" in
         cancel)
           ${heyComputer} cancel >/dev/null 2>&1 || true
@@ -171,11 +182,7 @@ in {
             bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak")
             case "$state" in
             thinking)
-              profile_tag=""
-              if [ -n "$profile" ]; then
-                profile_tag=" ($profile)"
-              fi
-              emit "$(format_json " ''${frames[$frame_idx]} " "thinking" "Ask Computer: thinking''${profile_tag}''${bg_suffix} (click to cancel)")"
+              emit "$(format_json " ''${frames[$frame_idx]} " "thinking" "$(thinking_tooltip "$profile" "$bg_suffix")")"
               frame_idx=$(((frame_idx + 1) % ''${#frames[@]}))
               sleep_interruptible 0.18
               ;;
@@ -230,11 +237,7 @@ in {
           bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak")
           case "$state" in
           thinking)
-            profile_tag=""
-            if [ -n "$profile" ]; then
-              profile_tag=" ($profile)"
-            fi
-            format_json " 󱜙 " "thinking" "Ask Computer: thinking''${profile_tag}''${bg_suffix} (click to cancel)"
+            format_json " 󱜙 " "thinking" "$(thinking_tooltip "$profile" "$bg_suffix")"
             ;;
           speaking)
             format_json " 󰕾 " "speaking" "Ask Computer: speaking''${bg_suffix} (click to stop)"

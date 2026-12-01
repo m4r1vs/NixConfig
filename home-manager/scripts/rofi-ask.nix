@@ -4,6 +4,7 @@ Matches `rofi-calculator`'s minimalist single-bar layout (no initial rows).
 Supports composable prefixes in any order:
 - `! ` or `/new `     -> `ask --new` (fresh conversation)
 - `/deep ` or `/d `   -> `ask --profile deep`
+- `/carbon ` or `/c ` -> `ask --profile carbon`
 - `/fast `            -> `ask --profile fast`
 - `/bg ` or `/task `  -> `ask --background` (background lane)
 Special commands:
@@ -163,6 +164,14 @@ in {
           "/d "*)
             args+=(--profile deep)
             trimmed=''${trimmed#"/d "}
+            ;;
+          "/carbon "*)
+            args+=(--profile carbon)
+            trimmed=''${trimmed#"/carbon "}
+            ;;
+          "/c "*)
+            args+=(--profile carbon)
+            trimmed=''${trimmed#"/c "}
             ;;
           "/fast "*)
             args+=(--profile fast)

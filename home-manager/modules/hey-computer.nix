@@ -837,6 +837,14 @@ in {
             max_tool_calls = 200;
             thinking_label = "Pondering Hard…";
           };
+          carbon = {
+            model = "gemini-4-carbon";
+            thought_level = "high";
+            inactivity_timeout_secs = 240;
+            max_turn_secs = 1200;
+            max_tool_calls = 250;
+            thinking_label = "Diving deep into this rabbit hole...";
+          };
         };
         routing = {
           enabled = true;
