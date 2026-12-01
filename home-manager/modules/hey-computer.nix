@@ -949,11 +949,12 @@ in {
 
           ## Speech-recognition glossary
 
-          Requests often come from local Whisper STT in German or English. Expect mishearings of these technical terms and project names:
+          Requests often come from local Whisper STT in German or English. Expect mishearings of these technical terms, project names, and names:
 
           - **Hosts:** `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`
           - **Projects:** `hey-computer`, `npu-dictate`, `NixConfig`, `hyprland-which-key`, `hyprland-macos-zoom`, `stummumschalterung`, `slidecontrol`, `golazo`, `atai`, `TerraTracker`, `JosisArt`
           - **Tools & stack:** NixOS, `nix-darwin`, nixpkgs, Home Manager, Hyprland, `hyprctl`, Waybar, Rofi, Ghostty, Neovim, Yazi, Obsidian, Linear, GitLab, NetBird, `gcalcli`, Galaxy Buds, HVV, U-Bahn, S-Bahn, SEV, Deutschlandticket, FastFlowLM, Whisper, `agy` (Antigravity CLI), `swaync`, `cliphist`, `hyprsunset`, `hyprlock`, 1Password
+          - **People & terms:** `Lumms`
 
           ## Off-limits
 

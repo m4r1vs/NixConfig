@@ -9,6 +9,7 @@ Supports composable prefixes in any order:
 Special commands:
 - `/speak` or `/tts`  -> toggle spoken voice answers
 - `/distill`          -> run `hey-computer distill`
+- `/memory` or `/mem` -> open `hey-computer view --memory`
 */
 {
   pkgs,
@@ -27,6 +28,7 @@ in {
       pkgs.gnused
       pkgs.jq
       pkgs.procps
+      pkgs.systemd
     ];
     text =
       # bash
@@ -131,6 +133,11 @@ in {
         "/distill")
           nohup ${heyComputer} distill </dev/null >/dev/null 2>&1 &
           pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+          exit 0
+          ;;
+        "/memory" | "/mem")
+          nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
+            ${heyComputer} view --memory </dev/null >/dev/null 2>&1 &
           exit 0
           ;;
         esac
