@@ -97,13 +97,16 @@ in {
             "14=#24837b"
             "15=#e6e5df"
           ];
-          background = "${theme.backgroundColor}";
+          background = "${theme.backgroundColorDarker}";
           foreground = "#e6e5df";
           cursor-color = "#cecdc3";
           cursor-text = "#100f0f";
           selection-background = "#403e3c";
           selection-foreground = "${theme.secondaryColor.hex}";
-          background-opacity = 0.96;
+          background-opacity =
+            if isDarwin
+            then 0.92
+            else 0.96;
         };
         flexoki-light = {
           palette = [

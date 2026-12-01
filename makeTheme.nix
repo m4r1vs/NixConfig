@@ -40,6 +40,8 @@ in {
   backgroundColor = "#15130F";
   backgroundColorRGB = "21,19,15";
 
+  backgroundColorDarker = "#0f0a09";
+
   backgroundColorLight = "#FFF0D6";
   backgroundColorLightRGB = "255,240,214";
 
