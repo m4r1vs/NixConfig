@@ -183,7 +183,10 @@ in {
             exit 0
           }
           trap cleanup TERM INT HUP PIPE
-          trap 'if [ -n "$sleep_pid" ]; then kill "$sleep_pid" 2>/dev/null || true; fi' USR1
+          wake_dirty=1
+          wake_tick=0
+          cached_wake_suffix=""
+          trap 'wake_dirty=1; if [ -n "$sleep_pid" ]; then kill "$sleep_pid" 2>/dev/null || true; fi' USR1
 
           frames=("󰚩" "󱚝" "󱚟" "󱚡" "󱚣" "󱜙")
           frame_idx=0
@@ -205,7 +208,14 @@ in {
 
           while true; do
             IFS='|' read -r state agent profile bg_run bg_queue speak <<<"$(query_status)"
-            wake_suffix=$(query_wake_suffix)
+            if [ "$wake_dirty" = "1" ] || [ "$wake_tick" -ge 10 ]; then
+              cached_wake_suffix=$(query_wake_suffix)
+              wake_dirty=0
+              wake_tick=0
+            else
+              wake_tick=$((wake_tick + 1))
+            fi
+            wake_suffix="$cached_wake_suffix"
             bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak" "$wake_suffix")
             case "$state" in
             thinking)
