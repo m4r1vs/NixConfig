@@ -490,6 +490,14 @@ in {
                   type = "audio-in";
                   name = "cava";
                 }
+                {
+                  type = "audio-in";
+                  name = "hey-computer-wake";
+                }
+                {
+                  type = "audio-in";
+                  name = "hey_computer_aec.capture";
+                }
               ];
             };
 

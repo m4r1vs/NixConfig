@@ -340,6 +340,7 @@ in {
               aec.args = "analog_gain_control=0 digital_gain_control=0 noise_suppression=1 extended_filter=1 delay_agnostic=1"
               capture.props = {
                 node.name = "hey_computer_aec.capture"
+                application.name = "hey-computer-wake"
                 ${optionalString (cfg.wake.micNode != null) ''target.object = "${cfg.wake.micNode}"''}
                 node.passive = true
                 node.dont-reconnect = false
