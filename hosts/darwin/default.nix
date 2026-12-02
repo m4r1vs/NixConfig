@@ -74,6 +74,7 @@ in {
         "spotify" # Music streaming
         "steam" # Game Library
         "utm" # VMs
+        "zen" # Web browser
       ];
       masApps = {
         /*
