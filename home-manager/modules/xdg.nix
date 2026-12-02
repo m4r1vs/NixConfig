@@ -225,7 +225,11 @@ in {
         spotify_player = {
           name = "Spotify TUI";
           genericName = "Play Music in the Terminal!";
-          exec = "${lib.getExe pkgs.ghostty} --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
+          exec = "${scripts.launch-once {
+            command = "${pkgs.ghostty}/bin/ghostty --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
+            grep = "ghostty.spotify_player";
+            useHypr = true;
+          }}";
           icon = "spotify-client";
           type = "Application";
           categories = ["Music" "X-Spotify"];

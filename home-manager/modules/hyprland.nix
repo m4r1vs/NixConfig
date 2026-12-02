@@ -754,6 +754,7 @@ in {
             (bindd "F8" "Launch Spotify if not running" (exec "${scripts.launch-once {
               command = "${lib.getExe pkgs.ghostty} --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
               grep = "ghostty.spotify_player";
+              processGrep = "(--class=ghostty\\.spotify_player|(^|/)spotify_player$)";
               useHypr = true;
             }}"))
 

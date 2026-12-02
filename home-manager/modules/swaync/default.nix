@@ -50,11 +50,15 @@ in {
 
     holdExcludeApps = mkOption {
       type = types.listOf types.str;
-      default = ["^${systemArgs.hostname}$"];
+      default = [
+        "^${systemArgs.hostname}$"
+        "^spotify[-_]?player$"
+        "^spotify$"
+      ];
       description = ''
         Case-insensitive regexes matched against `app_name` or `desktop_entry`
         to exclude from holding (defaults to excluding host-origin
-        `nixos-notify` alerts such as screenshots and Wi-Fi warnings).
+        `nixos-notify` alerts and transient Spotify track notifications).
       '';
     };
   };
