@@ -4,11 +4,14 @@
   config,
   inputs,
   scripts,
+  pkgs,
+  systemArgs,
   ...
 }:
 with lib; let
   cfg = config.programs.configured.npu-dictate;
   inherit (host) isDarwin;
+  inherit (systemArgs) theme;
   toLua = generators.toLua {};
   exec = cmd: "hl.dsp.exec_cmd(${toLua cmd})";
 
@@ -123,6 +126,9 @@ in {
           then cfg.wake.micNode
           else "";
         overlay = true;
+        overlayDarkBg = theme.backgroundColor;
+        overlayLightBg = theme.backgroundColorLight;
+        overlayFontPath = "${pkgs.reforma-fonts}/share/fonts/opentype/Reforma 1969/Reforma1969-Gris.otf";
         followUpSecs = 5.0;
       };
       settings = {
