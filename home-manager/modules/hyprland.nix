@@ -738,7 +738,7 @@ in {
             (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')
             (bindd "F8" "Launch Spotify if not running" (exec "${scripts.launch-once {
               command = "${lib.getExe pkgs.ghostty} --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
-              grep = "ghostty\\.spotify_player";
+              grep = "ghostty.spotify_player";
               useHypr = true;
             }}"))
 
@@ -755,7 +755,7 @@ in {
             }}"))
             (bindd "F11" "Launch Neovim in Obsidian Vault" (exec "${scripts.launch-once {
               command = "${lib.getExe pkgs.ghostty} --class=ghostty.obsidian -e ${config.programs.neovim.finalPackage}/bin/nvim \"~/Documents/Marius\\\'\\\ Remote\\\ Vault\"";
-              grep = "ghostty\\\.obsidian";
+              grep = "ghostty.obsidian";
               useHypr = true;
             }}"))
             (bindd "SHIFT + F11" "Launch Obsidian if not launched" (exec "${scripts.launch-once {

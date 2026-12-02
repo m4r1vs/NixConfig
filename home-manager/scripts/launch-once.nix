@@ -14,7 +14,7 @@
         */
         if toggle
         then ''
-          CLIENT=$(${pkgs.hyprland}/bin/hyprctl clients -j | ${pkgs.jq}/bin/jq -r ".[] | select(.initialClass == \"${grep}\" or .initialTitle == \"${grep}\" or .class == \"${grep}\")")
+          CLIENT=$(${pkgs.hyprland}/bin/hyprctl clients -j | ${pkgs.jq}/bin/jq -r --arg g "${grep}" ".[] | select(.initialClass == \$g or .initialTitle == \$g or .class == \$g)")
           if [ -n "$CLIENT" ]; then
             ADDR=$(echo "$CLIENT" | ${pkgs.jq}/bin/jq -r ".address")
             WORKSPACE=$(echo "$CLIENT" | ${pkgs.jq}/bin/jq -r ".workspace.id")
@@ -32,7 +32,7 @@
           fi
         ''
         else ''
-          CLIENT=$(${pkgs.hyprland}/bin/hyprctl clients -j | ${pkgs.jq}/bin/jq -r ".[] | select(.initialClass == \"${grep}\" or .initialTitle == \"${grep}\" or .class == \"${grep}\")")
+          CLIENT=$(${pkgs.hyprland}/bin/hyprctl clients -j | ${pkgs.jq}/bin/jq -r --arg g "${grep}" ".[] | select(.initialClass == \$g or .initialTitle == \$g or .class == \$g)")
           if [ -n "$CLIENT" ]; then
             exit 0
           else
