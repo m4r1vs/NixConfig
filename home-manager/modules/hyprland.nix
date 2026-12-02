@@ -490,9 +490,11 @@ in {
             movefocus_cycles_fullscreen = false;
           };
           gestures = {
-            # Swipes skip empty workspaces. Hyprtasking switches both on while its
-            # overview is open, so there they step through every workspace
+            # Swipes skip empty workspaces and stop at the last occupied one.
+            # Hyprtasking turns all three on while its overview is open, so there
+            # swipes step through every workspace including empty ones.
             workspace_swipe_use_r = false;
+            workspace_swipe_create_new = false;
             workspace_swipe_forever = false;
           };
         };
