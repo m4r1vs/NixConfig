@@ -161,11 +161,16 @@
         "/episode/",
         "/903/",
         "/podcast/",
+        "/podcasts/",
         "/sendung/",
         "youtube.com/shorts/",
         "/audio/",
         "/videos/",
         "/album-of-the-day/",
+        "/crosswords/",
+        "/puzzles/",
+        "/live/",
+        "/briefing/",
     )
     PAYWALL_DOMAINS = (
         "zeit.de",
@@ -175,7 +180,6 @@
         "krautreporter.de",
         "spektrum.de",
         "mopo.de",
-        "nytimes.com",
         "newyorker.com",
         "ft.com",
     )
@@ -292,6 +296,8 @@
 
 
     def is_paywall(url, tags):
+        if "free" in tags or "subscribed" in tags:
+            return False
         if "paywall" in tags:
             return True
         host = urllib.parse.urlsplit((url or "").lower()).netloc
@@ -341,7 +347,7 @@
                 stale = True
         if stale:
             try:
-                subprocess.run([NEWSBOAT_CTL_BIN, "reload", "--timeout", "7"], capture_output=True, text=True, timeout=8)
+                subprocess.run([NEWSBOAT_CTL_BIN, "reload", "--timeout", "15"], capture_output=True, text=True, timeout=16)
             except Exception:
                 pass
 
@@ -472,7 +478,7 @@
         return collected
 
 
-    def select_items(raw_items, feed_map, seen, target_date, window_hours, min_fallback_hours, max_items, snippet_len, round_robin=False, max_per_feed=99):
+    def select_items(raw_items, feed_map, seen, target_date, window_hours, min_fallback_hours, max_items, snippet_len, round_robin=False, max_per_feed=99, ordered_feed_urls=None):
         now_ts = int(dt.datetime.now(TZ).timestamp())
         seen_urls = set()
         seen_slugs = set()
@@ -540,18 +546,48 @@
             if len(by_feed[fu]) < max_per_feed:
                 by_feed[fu].append(entry)
 
-        selected = []
-        while len(selected) < max_items:
-            progressed = False
-            for fu in feed_order:
-                if by_feed[fu]:
-                    selected.append(by_feed[fu].pop(0))
-                    progressed = True
-                    if len(selected) >= max_items:
-                        break
-            if not progressed:
-                break
-        return selected
+        if ordered_feed_urls:
+            preferred = [fu for fu in ordered_feed_urls if fu in by_feed]
+            seen_pref = set(preferred)
+            feed_order = preferred + [fu for fu in feed_order if fu not in seen_pref]
+
+        def take_rr(feeds_subset, limit):
+            out = []
+            while len(out) < limit:
+                progressed = False
+                for fu in feeds_subset:
+                    if by_feed.get(fu):
+                        out.append(by_feed[fu].pop(0))
+                        progressed = True
+                        if len(out) >= limit:
+                            break
+                if not progressed:
+                    break
+            return out
+
+        nyt_feeds = [fu for fu in feed_order if "nyt" in feed_map.get(fu, {}).get("tags", set())]
+        if nyt_feeds:
+            music_feeds = [
+                fu
+                for fu in feed_order
+                if fu not in nyt_feeds and "music-reads" in feed_map.get(fu, {}).get("tags", set())
+            ]
+            other_feeds = [
+                fu
+                for fu in feed_order
+                if fu not in nyt_feeds and fu not in music_feeds
+            ]
+            selected = (
+                take_rr(nyt_feeds, min(5, max_items))
+                + take_rr(other_feeds, min(1, max(0, max_items - 5)))
+                + take_rr(music_feeds, min(1, max(0, max_items - 6)))
+            )
+            if len(selected) < max_items:
+                selected.extend(
+                    take_rr(nyt_feeds + other_feeds + music_feeds, max_items - len(selected))
+                )
+            return selected
+        return take_rr(feed_order, max_items)
 
 
     def format_line(item):
@@ -621,10 +657,11 @@
                 snippet_len=160,
                 round_robin=True,
                 max_per_feed=3,
+                ordered_feed_urls=[f["url"] for f in weekend_feeds],
             )
 
         local_lines = bound_lines(local_selected, 1500)
-        weekend_lines = bound_lines(weekend_selected, 1500) if args.mode == "day_off" else []
+        weekend_lines = bound_lines(weekend_selected, 2800) if args.mode == "day_off" else []
         status = "ok" if (local_lines or weekend_lines) else "empty"
 
         for item in local_selected[: len(local_lines)] + weekend_selected[: len(weekend_lines)]:

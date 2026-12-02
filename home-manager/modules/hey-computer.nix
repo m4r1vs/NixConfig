@@ -628,8 +628,10 @@ with lib; let
 
     ## Chaining Workflows
 
+    - **Tag conventions in `~/.config/newsboat/urls`:** `hamburg` (`~NDR Hamburg`), `nyt` (NYT section feeds with `world`, `europe`, `tech`, `science`, `analysis`, `books`, `culture`, `opinion`, `food`), `cooking` / `recipes` (`~NYT Cooking`), `tech` (`~The Verge`, `~The Verge: Features`), `music` / `music-reads` / `youtube`, `weekend` / `longread`.
+    - **NYT & NYT Cooking (subscribed):** Marius has an active subscription to **The New York Times** and **NYT Cooking** — never attach a `(paywall)` badge to `nytimes.com` or `cooking.nytimes.com` links, and favor NYT when curating general reading digests. For NYT news/magazine essays, stick to RSS summaries and clickable links unless explicitly asked to open an article via `/browser` (unauthenticated `defuddle` cannot access Marius's subscriber session). For **`cooking.nytimes.com/recipes/...`** (`--tag cooking`), fetching the recipe URL returns embedded `application/ld+json` (`@type == "Recipe"` with `description`, `prepTime`, `cookTime`, `totalTime`, `recipeYield`, `recipeIngredient`, `recipeInstructions`) directly over HTTP.
     - **YouTube RSS feeds & entries (`is_youtube: true` / `[YT]`):** Subscribe smoothly with `@handle`, channel URL, or even a video/Shorts URL (`newsboat-ctl add "@theneedledrop" --tag music` auto-resolves `channel_id` and adds `youtube`). Use `--no-shorts` to skip `/shorts/`. `--snippet` automatically strips YouTube link boilerplate while keeping lead descriptions and review scores/`FAV TRACKS`; pass URLs to `yt-dlp --skip-download --write-auto-subs ...` → `$HEY_COMPUTER_ARTIFACTS_DIR/` only when a full spoken transcript is needed.
-    - **Article RSS entries:** When the RSS entry only contains a short excerpt and the user wants a full summary/deep read, hand the article URL directly to the `defuddle` skill (`defuddle parse "<url>" --md`) — except **Bandcamp Daily** URLs, where `defuddle` hits an anti-bot banner (use RSS blurbs or `random-album-of-the-day` metadata + clickable links instead).
+    - **Article RSS entries:** When an open-web RSS entry (e.g. **The Verge**) only contains a short excerpt and the user wants a full summary/deep read, hand the article URL directly to the `defuddle` skill (`defuddle parse "<url>" --md`) — except **Bandcamp Daily** URLs (anti-bot banner: use RSS blurbs or `random-album-of-the-day` metadata + clickable links) and subscriber **`nytimes.com`** articles.
     - **On-demand reading digest:** Run `newsboat-ctl reload`, then `newsboat-ctl unread --since 7d --limit 40 --no-shorts --snippet --json`, and cluster highlights by tag/topic with crisp 1-line takeaways, links, and separate long-reads vs `[YT]` videos.
   '';
 
@@ -1525,7 +1527,7 @@ in {
             // optionalAttrs (cfg.proactive.enable && cfg.proactive.newsboatReload.enable && hasNewsboat) {
               newsboat-reload = {
                 inherit (cfg.proactive.newsboatReload) schedule;
-                script = "${scripts.newsboat-ctl} reload --timeout 25 >/dev/null || true";
+                script = "${scripts.newsboat-ctl} reload --timeout 40 >/dev/null || true";
                 no_agent = true;
                 failure_deliver = "silent";
               };

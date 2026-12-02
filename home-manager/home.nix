@@ -80,6 +80,22 @@ in {
         enable = host.isGraphical;
         starterUrls = lib.mkIf host.isDev ''
           https://www.ndr.de/nachrichten/hamburg/index~rss2.xml "~NDR Hamburg" hamburg news
+          https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml "~NYT: Top Stories" nyt news
+          https://rss.nytimes.com/services/xml/rss/nyt/World.xml "~NYT: World" nyt news world
+          https://rss.nytimes.com/services/xml/rss/nyt/Magazine.xml "~NYT Magazine" nyt weekend longread
+          https://rss.nytimes.com/services/xml/rss/nyt/MostEmailed.xml "~NYT: Most Emailed" nyt weekend longread
+          https://rss.nytimes.com/services/xml/rss/nyt/Upshot.xml "~NYT: The Upshot" nyt analysis longread
+          https://rss.nytimes.com/services/xml/rss/nyt/Science.xml "~NYT: Science" nyt science longread
+          https://rss.nytimes.com/services/xml/rss/nyt/Books/Review.xml "~NYT: Book Review" nyt books longread
+          https://www.nytimes.com/svc/collections/v1/publish/https://www.nytimes.com/section/opinion/rss.xml "~NYT: Opinion" nyt opinion weekend
+          https://rss.nytimes.com/services/xml/rss/nyt/Europe.xml "~NYT: Europe" nyt news europe weekend
+          https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml "~NYT: Technology" nyt tech
+          https://rss.nytimes.com/services/xml/rss/nyt/Arts.xml "~NYT: Arts" nyt culture
+          https://rss.nytimes.com/services/xml/rss/nyt/MostViewed.xml "~NYT: Most Viewed" nyt news
+          https://rss.nytimes.com/services/xml/rss/nyt/DiningandWine.xml "~NYT: Food" nyt food
+          https://cooking.nytimes.com/next/api/v1/rss/recipes "~NYT Cooking" nyt cooking recipes
+          https://www.theverge.com/rss/index.xml "~The Verge" tech news
+          https://www.theverge.com/rss/features/index.xml "~The Verge: Features" tech longread weekend
           https://www.youtube.com/feeds/videos.xml?channel_id=UCt7fwAhXDy3oNFTAzF2o8Pw "~theneedledrop" youtube music fantano
           https://daily.bandcamp.com/feed "~Bandcamp Daily" music music-reads
           https://pitchfork.com/feed/feed-album-reviews/rss "~Pitchfork: Album Reviews" music
