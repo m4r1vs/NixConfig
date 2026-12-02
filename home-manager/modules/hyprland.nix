@@ -805,6 +805,12 @@ in {
             # bound to mousewheel left/right
             (bindd "CTRL + SHIFT + Left" "Previous workspace" ''hl.dsp.focus({ workspace = "m-1" })'')
             (bindd "CTRL + SHIFT + Right" "Next workspace" ''hl.dsp.focus({ workspace = "m+1" })'')
+
+            # Horizontal wheel (the Keychron M5's thumb wheel). Hyprland only matches
+            # wheel-sourced axis events here, so touchpad swipes keep scrolling sideways;
+            # binds:scroll_event_delay throttles it to one workspace per notch burst.
+            (bindd "mouse_left" "Previous workspace" ''hl.dsp.focus({ workspace = "m-1" })'')
+            (bindd "mouse_right" "Next workspace" ''hl.dsp.focus({ workspace = "m+1" })'')
           ]
           ++ (
             builtins.concatLists (builtins.genList (
