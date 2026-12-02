@@ -10,6 +10,27 @@
   hasHeyComputer =
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
+  # Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
+  # on a single line, so two quoted strings on one line swallow everything between them.
+  emojiThemeStr = lib.concatStringsSep "\n" [
+    ''window { fullscreen: true; padding: 0px; orientation: vertical; children: [ dummy-top, center-row, dummy-bottom ]; }''
+    ''dummy-top, dummy-bottom, dummy-left, dummy-right { expand: true; background-color: transparent; }''
+    ''center-row { orientation: horizontal; expand: false; background-color: transparent; children: [ dummy-left, mainbox, dummy-right ]; }''
+    ''mainbox { expand: false; width: 680px; children: [ inputbar, listview ]; }''
+    ''inputbar { padding: 10px 14px; margin: 0px; children: [ entry ]; }''
+    ''entry { padding: 0px; margin: 0px; }''
+    ''icon-current-entry { enabled: false; }''
+    ''listview { dynamic: false; columns: 10; lines: 7; layout: vertical; flow: horizontal; reverse: false; fixed-columns: true; fixed-lines: true; spacing: 4px; padding: 8px 10px 10px 10px; border: 0px; }''
+    ''element { orientation: vertical; padding: 6px; margin: 0px; }''
+    ''element-icon { enabled: false; }''
+    ''element-text { enabled: true; font: "Apple Color Emoji 26"; horizontal-align: 0.5; vertical-align: 0.5; padding: 0px; margin: 0px; }''
+  ];
+  emojiPlatformArgs =
+    if host.isDarwin
+    then "--clipboarder pbcopy --action copy"
+    else if host.isX11
+    then "--typer xdotool --clipboarder xclip --action clipboard"
+    else "--typer wtype --clipboarder wl-copy --action clipboard";
 in {
   rofi-launch =
     pkgs.writeShellScript "rofi-launch"
@@ -24,11 +45,13 @@ in {
           ${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"
           ;;
         emoji)
-          ${
-        if host.isDarwin
-        then ''${pkgs.rofimoji}/bin/rofimoji --selector-args="-theme-str \"listview{dynamic:true;columns:12;layout:vertical;flow:horizontal;reverse:false;lines:8;}element-text{enabled:false;}element-icon{size:50px;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 24;}\"" --use-icons --clipboarder pbcopy --skin-tone neutral --selector rofi --max-recent 0 --action copy''
-        else ''${pkgs.rofimoji}/bin/rofimoji --selector-args="-theme-str \"listview{dynamic:true;columns:12;layout:vertical;flow:horizontal;reverse:false;lines:8;}element-text{enabled:false;}element-icon{size:50px;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 24;}\"" --use-icons --typer wtype --clipboarder wl-copy --skin-tone neutral --selector rofi --max-recent 0 --action clipboard''
-      }
+          ${pkgs.rofimoji}/bin/rofimoji \
+            --selector-args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"} \
+            --hidden-descriptions \
+            ${emojiPlatformArgs} \
+            --skin-tone neutral \
+            --selector rofi \
+            --max-recent 0
           ;;
         calc)
           ${pkgs.rofi}/bin/rofi -modi calculator:${scripts.rofi-calculator} -show calculator -theme-str "entry {placeholder:\"Ask a Question...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
