@@ -94,8 +94,8 @@ in {
           per_monitor_dpi = false;
         };
 
-        nixpad = {
-          appname = "nixpad";
+        ${systemArgs.hostname} = {
+          appname = systemArgs.hostname;
           default_icon = "${pkgs.papirus-icon-theme}/share/icons/Papirus/48x48/apps/element4l.svg";
         };
 

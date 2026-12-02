@@ -55,6 +55,10 @@
         end tell
         EOF
       ''
+      else if host.isX11
+      then ''
+        ${pkgs.feh}/bin/feh --bg-fill "$WALLPAPER"
+      ''
       else ''
         ${lib.getExe pkgs.awww} img "$WALLPAPER" --transition-type none
       ''

@@ -22,15 +22,6 @@ in {
       vSync = true;
 
       settings = {
-        animation-clamping = true;
-        animation-dampening = 20;
-        animation-delta = 10;
-        animation-for-open-window = "zoom";
-        animation-for-transient-window = "slide-down";
-        animation-for-unmap-window = "slide-left";
-        animation-stiffness = 110;
-        animations = true;
-        animation-window-mass = 0.5;
         blur = {
           method = "dual_kawase";
           strength = 4;
@@ -47,11 +38,6 @@ in {
         detect-client-opacity = true;
         detect-rounded-corners = true;
         detect-transient = true;
-        transition-length = 250;
-        transition-pow-h = 0.1;
-        transition-pow-w = 0.1;
-        transition-pow-x = 0.1;
-        transition-pow-y = 0.1;
         rounded-corners-exclude = [
           "class_g = 'Dunst'"
         ];
@@ -63,7 +49,6 @@ in {
           "window_type = 'tooltip'"
         ];
         shadow-radius = 10;
-        size-transition = true;
       };
     };
   };

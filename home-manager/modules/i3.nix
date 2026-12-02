@@ -62,23 +62,23 @@ in {
             }
             {
               command = "${pkgs.writeShellScript "launch-polybar" ''
-                polybar-msg cmd quit
-                sleep 2
-                WLAN_INTERFACE=$(ip a | grep wlp | awk -F': ' '{ print $2 }')
-                if type "xrandr"; then
-                  for m in $(xrandr --query | grep " connected" | cut -d " " -f1); do
-                    MONITOR=$m polybar --reload clock &
-                    MONITOR=$m polybar --reload media &
-                    MONITOR=$m polybar --reload workspaces &
-                    MONITOR=$m polybar --reload sysinfo &
+                ${pkgs.polybar}/bin/polybar-msg cmd quit || true
+                ${pkgs.coreutils}/bin/sleep 2
+                export WLAN_INTERFACE="$(${pkgs.iproute2}/bin/ip -o link show | ${pkgs.gawk}/bin/awk -F': ' '$2 ~ /^wl/ { print $2; exit }')"
+                if [ -x "${pkgs.xrandr}/bin/xrandr" ]; then
+                  for m in $(${pkgs.xrandr}/bin/xrandr --query | ${pkgs.gnugrep}/bin/grep " connected" | ${pkgs.coreutils}/bin/cut -d " " -f1); do
+                    MONITOR=$m ${pkgs.polybar}/bin/polybar --reload clock &
+                    MONITOR=$m ${pkgs.polybar}/bin/polybar --reload media &
+                    MONITOR=$m ${pkgs.polybar}/bin/polybar --reload workspaces &
+                    MONITOR=$m ${pkgs.polybar}/bin/polybar --reload sysinfo &
                   done
                 else
-                  polybar --reload clock &
-                  polybar --reload media &
-                  polybar --reload workspaces &
-                  polybar --reload sysinfo &
+                  ${pkgs.polybar}/bin/polybar --reload clock &
+                  ${pkgs.polybar}/bin/polybar --reload media &
+                  ${pkgs.polybar}/bin/polybar --reload workspaces &
+                  ${pkgs.polybar}/bin/polybar --reload sysinfo &
                 fi
-                polybar --reload tray &
+                ${pkgs.polybar}/bin/polybar --reload tray &
               ''}";
               always = true;
               notification = false;
@@ -149,9 +149,7 @@ in {
             ${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"
           ''}";
 
-          "${mod}+m" = "exec --no-startup-id ${pkgs.writeShellScript "rofi-emoji" ''
-            ${pkgs.rofimoji}/bin/rofimoji --selector-args="-theme-str \"listview{dynamic:true;columns:12;layout:vertical;flow:horizontal;reverse:false;lines:10;}element-text{enabled:false;}element-icon{size:32px;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 24;}\"" --use-icons --skin-tone neutral --selector rofi --max-recent 0 --action clipboard
-          ''}";
+          "${mod}+m" = "exec --no-startup-id ${scripts.rofi-launch} emoji";
 
           "${mod}+Shift+v" = "exec --no-startup-id ${pkgs.writeShellScript "rofi-greenclip" ''
             ${pkgs.rofi}/bin/rofi -modi "clipboard:${pkgs.haskellPackages.greenclip}/bin/greenclip print" -show clipboard -run-command '{cmd}' -theme-str "entry{placeholder:\"Search your Clipboard...\";}element{children:[element-text,element-icon];}inputbar{padding: 0 0 0 0;}"
@@ -212,6 +210,17 @@ in {
           "${mod}+Shift+0" = "move container to workspace number 10";
 
           "${mod}+r" = "mode resize";
+
+          "XF86AudioRaiseVolume" = "exec --no-startup-id ${pkgs.pamixer}/bin/pamixer -i 5";
+          "XF86AudioLowerVolume" = "exec --no-startup-id ${pkgs.pamixer}/bin/pamixer -d 5";
+          "XF86AudioMute" = "exec --no-startup-id ${pkgs.pamixer}/bin/pamixer -t";
+          "XF86AudioMicMute" = "exec --no-startup-id ${pkgs.pamixer}/bin/pamixer --default-source -t";
+          "XF86AudioPlay" = "exec --no-startup-id ${pkgs.playerctl}/bin/playerctl play-pause";
+          "XF86AudioPause" = "exec --no-startup-id ${pkgs.playerctl}/bin/playerctl play-pause";
+          "XF86AudioNext" = "exec --no-startup-id ${pkgs.playerctl}/bin/playerctl next";
+          "XF86AudioPrev" = "exec --no-startup-id ${pkgs.playerctl}/bin/playerctl previous";
+          "XF86MonBrightnessUp" = "exec --no-startup-id ${pkgs.brightnessctl}/bin/brightnessctl set 5%+";
+          "XF86MonBrightnessDown" = "exec --no-startup-id ${pkgs.brightnessctl}/bin/brightnessctl set 5%-";
         };
       };
 

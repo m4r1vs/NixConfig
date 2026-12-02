@@ -36,6 +36,7 @@ in {
     };
     services = {
       greetd = {
+        useTextGreeter = true;
         enable = true;
         settings = {
           default_session = {
