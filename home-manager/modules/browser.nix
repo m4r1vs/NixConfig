@@ -76,6 +76,11 @@ with lib; let
   };
   names = attrNames browsers;
   withCommand = browser: browser // {command = concatStringsSep " " ([browser.exe] ++ browser.args);};
+  resolvedDefault = withCommand browsers.${cfg.default};
+  resolvedSide =
+    if cfg.side == null || cfg.side == cfg.default
+    then null
+    else withCommand browsers.${cfg.side};
 in {
   options.programs.configured.browser = {
     default = mkOption {
@@ -130,11 +135,9 @@ in {
       type = types.raw;
       readOnly = true;
       default = {
-        default = withCommand browsers.${cfg.default};
-        side =
-          if cfg.side == null || cfg.side == cfg.default
-          then null
-          else withCommand browsers.${cfg.side};
+        default = resolvedDefault;
+        side = resolvedSide;
+        all = [resolvedDefault] ++ optional (resolvedSide != null) resolvedSide;
         # The profile directory of each role; one profile serves both without a second one
         workProfile =
           if cfg.secondaryProfile && !systemArgs.useWorkProfileByDefault
