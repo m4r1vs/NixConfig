@@ -496,6 +496,10 @@ in {
                 }
                 {
                   type = "audio-in";
+                  name = "hey_computer_wake";
+                }
+                {
+                  type = "audio-in";
                   name = "hey_computer_aec.capture";
                 }
               ];
