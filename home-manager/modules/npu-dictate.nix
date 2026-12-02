@@ -71,6 +71,18 @@ in {
         of being typed. There is no way to type such a dictation literally.
       '';
     };
+    wake = {
+      enable = mkOption {
+        type = types.bool;
+        default = cfg.enable && !isDarwin && host.isDev && config.programs.configured.hey-computer.enable;
+        description = "Enable always-on wakeword detection with PipeWire WebRTC echo cancellation and natural follow-up conversation.";
+      };
+      micNode = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "PipeWire capture target.object pinned to the integrated laptop microphone for WebRTC echo cancellation.";
+      };
+    };
     voiceCommand = mkOption {
       type = types.raw;
       readOnly = true;
@@ -103,6 +115,16 @@ in {
       release as before.
       */
       live.enable = true;
+      wake = mkIf cfg.wake.enable {
+        enable = true;
+        device = "hey_computer_aec.source";
+        fallbackDevice =
+          if cfg.wake.micNode != null
+          then cfg.wake.micNode
+          else "";
+        overlay = true;
+        followUpSecs = 5.0;
+      };
       settings = {
         server = {
           # Named in the notification when the backend is down
@@ -163,6 +185,7 @@ in {
                   "Hay Computer"
                   "Hei Computer"
                   "Hej Computer"
+                  "Ey Computer"
                   "Pay Computer"
                   "Hi Computer"
                   "Hai Computer"
@@ -170,11 +193,24 @@ in {
                   "Hallo Computer"
                   "Moin Computer"
                   "Hey Komputer"
+                  "Ey Komputer"
                   "Hi Komputer"
                   "Hello Komputer"
                   "Hallo Komputer"
                   "Moin Komputer"
                   "Hey Computa"
+                  "Hey Puter"
+                  "Hallo Puter"
+                  "Moin Puter"
+                  "Ey Puter"
+                  "Ai Puter"
+                  "Hei Puter"
+                  "Hay Puter"
+                  "Hey Puder"
+                  "Hallo Puder"
+                  "Moin Puder"
+                  "Hey Putta"
+                  "Hallo Putta"
                 ];
                 run = [(getExe config.programs.hey-computer.package) "ask" "--voice"];
               };
@@ -289,10 +325,43 @@ in {
       };
     };
 
+    # PipeWire WebRTC echo-cancellation drop-in for always-on wakeword capture.
+    # priority.session = 500 keeps WirePlumber from promoting it to the global default mic.
+    xdg.configFile."pipewire/pipewire.conf.d/60-echo-cancel.conf" = mkIf cfg.wake.enable {
+      text = ''
+        context.modules = [
+          {
+            name = libpipewire-module-echo-cancel
+            args = {
+              library.name = aec/libspa-aec-webrtc
+              monitor.mode = true
+              audio.rate = 16000
+              audio.channels = 1
+              aec.args = "analog_gain_control=0 digital_gain_control=0 noise_suppression=1 extended_filter=1 delay_agnostic=1"
+              capture.props = {
+                node.name = "hey_computer_aec.capture"
+                ${optionalString (cfg.wake.micNode != null) ''target.object = "${cfg.wake.micNode}"''}
+                node.passive = true
+                node.dont-reconnect = false
+              }
+              source.props = {
+                node.name = "hey_computer_aec.source"
+                node.description = "Built-in Microphone (Echo-Cancelled)"
+                media.class = "Audio/Source"
+                priority.session = 500
+              }
+            }
+          }
+        ]
+      '';
+    };
+
     # Debug level logs every start/stop the daemon receives, including the ones
     # it ignores, which is what shows whether a key release ever reached it.
     systemd.user.services.npu-dictate = {
-      Unit.X-Restart-Triggers = ["${config.xdg.configFile."npu-dictate/config.toml".source}"];
+      Unit.X-Restart-Triggers =
+        ["${config.xdg.configFile."npu-dictate/config.toml".source}"]
+        ++ optional cfg.wake.enable "${config.xdg.configFile."pipewire/pipewire.conf.d/60-echo-cancel.conf".source}";
       Service.Environment = [
         "RUST_LOG=npu_dictate=debug,info"
       ];

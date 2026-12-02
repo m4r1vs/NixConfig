@@ -24,6 +24,19 @@ with lib; let
   geminiClass = "${browser.appClassPrefix}-gemini.google.com__-${browsers.personalProfile}";
   npuDictate = lib.getExe config.programs.npu-dictate.package;
   heyComputer = lib.getExe config.programs.hey-computer.package;
+  toggleWakeword = pkgs.writeShellScript "toggle-wakeword" ''
+    set -euo pipefail
+    ${npuDictate} wake toggle >/dev/null 2>&1 || true
+    state=$(${npuDictate} wake status 2>/dev/null || printf 'disabled')
+    case "$state" in
+      armed | listening | thinking | speaking | followup) label="ON" ;;
+      muted) label="MUTED" ;;
+      paused_mic_busy) label="PAUSED (mic busy)" ;;
+      *) label="OFF" ;;
+    esac
+    ${pkgs.libnotify}/bin/notify-send -e --app-name=hey-computer --urgency=low --expire-time=2000 "Ask Computer" "Wakeword: $label" || true
+    ${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+  '';
   # pamixer stops at 100% unless it is told to boost
   boost = cfg.maxVolume > 100;
   volumeUp = "${pkgs.pamixer}/bin/pamixer ${optionalString boost "--allow-boost --set-limit ${toString cfg.maxVolume} "}-i 5";
@@ -838,6 +851,9 @@ in {
             # Reuses the `binddrint "v"` release bind above so no second letter spawns `stop` on release;
             # `quiet-speech` stops any ongoing TTS playback immediately on key press.
             (bindd "SUPER + ALT + v" "Ask Computer (hold to talk)" (exec "${scripts.waybar-hey-computer} quiet-speech; ${npuDictate} start --to assistant"))
+          ]
+          ++ lib.optionals config.programs.configured.npu-dictate.wake.enable [
+            (bindd "SUPER + CTRL + v" "Toggle Ask Computer wakeword" (exec "${toggleWakeword}"))
           ]
           ++ lib.optionals config.programs.configured.hey-computer.enable [
             (bindd "SUPER + a" "Ask Computer" (exec "${scripts.rofi-launch} ask"))

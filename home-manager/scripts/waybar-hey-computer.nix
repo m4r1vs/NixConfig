@@ -22,7 +22,10 @@ speaking, and open rofi-ask when the follow-up window is open.
   helpers,
   ...
 }: let
-  heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
+  hmCfg = config.home-manager.users.${systemArgs.username};
+  heyComputer = lib.getExe hmCfg.programs.hey-computer.package;
+  wakeEnabled = hmCfg.programs.configured.npu-dictate.wake.enable or false;
+  npuDictate = lib.optionalString wakeEnabled (lib.getExe hmCfg.programs.npu-dictate.package);
 in {
   waybar-hey-computer = helpers.mkScript {
     name = "waybar-hey-computer";
@@ -67,8 +70,30 @@ in {
           printf '%s' "$state"
         }
 
+        query_wake_suffix() {
+          ${
+          if wakeEnabled
+          then ''
+            local wake_state
+            wake_state=$(${npuDictate} wake status 2>/dev/null || true)
+            case "$wake_state" in
+            armed | listening | thinking | speaking | followup)
+              printf ' • wake on'
+              ;;
+            muted)
+              printf ' • wake muted'
+              ;;
+            paused_mic_busy)
+              printf ' • wake paused'
+              ;;
+            esac
+          ''
+          else ":"
+        }
+        }
+
         format_bg_suffix() {
-          local bg_run="$1" bg_queue="$2" speak="$3" out=""
+          local bg_run="$1" bg_queue="$2" speak="$3" wake_suffix="$4" out=""
           if [ "$bg_run" -gt 0 ] && [ "$bg_queue" -gt 0 ]; then
             out=" • ''${bg_run} bg, ''${bg_queue} queued"
           elif [ "$bg_run" -gt 0 ]; then
@@ -79,6 +104,7 @@ in {
           if [ "$speak" = "1" ]; then
             out="''${out} • speak on"
           fi
+          out="''${out}''${wake_suffix}"
           printf '%s' "$out"
         }
 
@@ -179,7 +205,8 @@ in {
 
           while true; do
             IFS='|' read -r state agent profile bg_run bg_queue speak <<<"$(query_status)"
-            bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak")
+            wake_suffix=$(query_wake_suffix)
+            bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak" "$wake_suffix")
             case "$state" in
             thinking)
               emit "$(format_json " ''${frames[$frame_idx]} " "thinking" "$(thinking_tooltip "$profile" "$bg_suffix")")"
@@ -221,7 +248,9 @@ in {
                 ;;
               *)
                 if [ "$speak" = "1" ]; then
-                  emit "$(format_json "  " "idle" "Ask Computer: spoken answers ON (middle-click to mute)")"
+                  emit "$(format_json "  " "idle" "Ask Computer: spoken answers ON''${wake_suffix} (middle-click to mute)")"
+                elif [ -n "$wake_suffix" ]; then
+                  emit "$(format_json "  " "idle" "Ask Computer''${wake_suffix}")"
                 else
                   emit '{"text":"  ","class":"idle","tooltip":""}'
                 fi
@@ -234,7 +263,8 @@ in {
           ;;
         *)
           IFS='|' read -r state agent profile bg_run bg_queue speak <<<"$(query_status)"
-          bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak")
+          wake_suffix=$(query_wake_suffix)
+          bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak" "$wake_suffix")
           case "$state" in
           thinking)
             format_json " 󱜙 " "thinking" "$(thinking_tooltip "$profile" "$bg_suffix")"
@@ -268,7 +298,9 @@ in {
               ;;
             *)
               if [ "$speak" = "1" ]; then
-                format_json "  " "idle" "Ask Computer: spoken answers ON (middle-click to mute)"
+                format_json "  " "idle" "Ask Computer: spoken answers ON''${wake_suffix} (middle-click to mute)"
+              elif [ -n "$wake_suffix" ]; then
+                format_json "  " "idle" "Ask Computer''${wake_suffix}"
               else
                 echo '{"text":"  ","class":"idle","tooltip":""}'
               fi

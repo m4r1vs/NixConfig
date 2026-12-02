@@ -1081,14 +1081,14 @@ in {
         default = true;
         description = ''
           Configure local EN/DE Piper streaming TTS (`programs.hey-computer.speak`),
-          starting muted by default (`defaultOn = false`) and toggleable via Waybar
-          middle-click, Rofi `/speak`, or voice command.
+          enabled by default for voice requests (`defaultOn = true`, `voiceOnly = true`)
+          and toggleable via Waybar middle-click, Rofi `/speak`, or voice command.
         '';
       };
 
       defaultOn = mkOption {
         type = types.bool;
-        default = false;
+        default = true;
         description = "Initial spoken-answer state before runtime `hey-computer speak toggle`.";
       };
     };
@@ -1303,7 +1303,7 @@ in {
         enable = true;
         defaultOn = cfg.speak.defaultOn;
         voiceOnly = true;
-        mediaDuck = "pause";
+        mediaDuck = "lower";
         defaultVoices = true;
       };
       defuddle.enable = true;

@@ -207,7 +207,10 @@ in {
   };
 
   home-manager.users.${systemArgs.username} = {
-    programs.configured.hyprlock.scaling = 1.25;
+    programs.configured = {
+      hyprlock.scaling = 1.25;
+      npu-dictate.wake.micNode = "alsa_input.pci-0000_65_00.6.analog-stereo";
+    };
   };
 
   age.secrets = let

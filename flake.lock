@@ -340,11 +340,11 @@
         "obsidian-skills": "obsidian-skills"
       },
       "locked": {
-        "lastModified": 1796224609,
-        "narHash": "sha256-wBkCOZtY1PE/EVmgiYpvaEyHkbCiMNvJvPG1vMjffzA=",
+        "lastModified": 1796228112,
+        "narHash": "sha256-WJeR5NE3uV2s/d9E9ElY9Fr1gjMvNdhDd84pKUPbJyM=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "191c34213cbc15e0152171463ae7776fbba07710",
+        "rev": "185832579298489c159b4d067e3bc9380aa91236",
         "type": "github"
       },
       "original": {
@@ -804,11 +804,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795343941,
-        "narHash": "sha256-UATvTtGgwaB4Op+WXRajmIGCoPijHaeoskTgS2pp/Wk=",
+        "lastModified": 1796228157,
+        "narHash": "sha256-scdeiqbmtkFuJkoRKl43qj/pF3T0MOORxmhQG0FEV+o=",
         "owner": "m4r1vs",
         "repo": "npu-dictate",
-        "rev": "5c433eec98bd418ac5b93a22d1247ac79b5e5fe5",
+        "rev": "0f642f8b4f1949708d893601ca411d48d7f93200",
         "type": "gitlab"
       },
       "original": {
