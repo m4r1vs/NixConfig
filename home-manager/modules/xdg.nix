@@ -99,7 +99,10 @@ in {
     xdg.configFile."xdg-desktop-portal-termfilechooser/config".text = ''
       [filechooser]
       cmd=${scripts.term-file-chooser}
+      create_help_file=0
       default_dir=$HOME
+      open_mode=suggested
+      save_mode=suggested
       env=TERMCMD=${pkgs.ghostty}/bin/ghostty
     '';
     home.file = {

@@ -76,7 +76,10 @@ in {
             }
             {
               on = "l";
-              run = "plugin smart-enter";
+              run =
+                if isDesktop
+                then "plugin term-file-chooser smart-l"
+                else "plugin smart-enter";
               desc = "Enter the child directory, or open the file";
             }
             {
@@ -105,6 +108,18 @@ in {
               desc = "Show mounted drives";
             }
           ]
+          ++ (optionals isDesktop [
+            {
+              on = "<C-s>";
+              run = "plugin term-file-chooser save";
+              desc = "Save file / confirm directory in portal chooser";
+            }
+            {
+              on = "<Enter>";
+              run = "plugin term-file-chooser enter";
+              desc = "Open / enter or save in portal chooser";
+            }
+          ])
           ++ (optionals isDarwin [
             {
               on = "Y";
@@ -231,15 +246,15 @@ in {
           }
         ];
       };
-      initLua =
-        if hasHeyComputer
-        then
-          builtins.readFile ./init.lua
-          + ''
-
-            ya.emit("plugin", { "hc-context", "register" })
-          ''
-        else ./init.lua;
+      initLua = concatStringsSep "\n" (
+        [(builtins.readFile ./init.lua)]
+        ++ optional hasHeyComputer ''
+          ya.emit("plugin", { "hc-context", "register" })
+        ''
+        ++ optional isDesktop ''
+          require("term-file-chooser"):setup()
+        ''
+      );
       flavors = {
         dark = inputs.dark-yazi;
         light = inputs.light-yazi;
@@ -265,6 +280,9 @@ in {
         }
         // (optionalAttrs hasHeyComputer {
           hc-context = hcContextPlugin;
+        })
+        // (optionalAttrs isDesktop {
+          term-file-chooser = ./plugins/term-file-chooser;
         })
         // (optionalAttrs isDarwin {
           clippy = pkgs.stdenv.mkDerivation {
