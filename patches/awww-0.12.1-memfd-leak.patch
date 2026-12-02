@@ -1,0 +1,20 @@
+Backport of LGFae/awww a6f8bff7f7 "Fix memfd leak on output teardown in
+WallpaperCell::Drop" (unreleased after v0.12.1). Without drop_in_place every
+removed output leaks its wl_shm pool memfd (one full-resolution frame).
+
+diff --git a/daemon/src/wallpaper/cell.rs b/daemon/src/wallpaper/cell.rs
+index 692f2ee..d7dc1b6 100644
+--- a/daemon/src/wallpaper/cell.rs
++++ b/daemon/src/wallpaper/cell.rs
+@@ -102,7 +102,10 @@ impl Drop for WallpaperCell {
+         if clones > 0 {
+             unsafe { clones_ptr.write(clones - 1) };
+         } else {
+-            unsafe { std::alloc::dealloc(self.0.cast(), Self::LAYOUT) };
++            unsafe { 
++                std::ptr::drop_in_place(self.0);
++                std::alloc::dealloc(self.0.cast(), Self::LAYOUT);
++            };
+         }
+     }
+ }
