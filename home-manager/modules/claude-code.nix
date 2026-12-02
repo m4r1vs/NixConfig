@@ -21,6 +21,16 @@ in {
           # Memory
 
           Never add built-in Claude Code local memory (`~/.claude/projects/*/memory/` / `MEMORY.md`) on your own. If you truly believe saving something to Claude's local memory is valuable, ask for confirmation first.
+
+          # Architectural & Design Decisions
+
+          Do not silently commit to non-trivial structural decisions when multiple valid designs exist or requirements are underspecified. Pause and propose concise options with trade-offs before implementing when choosing:
+
+          - **Data structures & state ownership:** core in-memory representations, domain models, caching/indexing strategies, and where mutable state lives.
+          - **Schemas & persistence:** database tables/migrations, wire/config file formats, and serialization contracts.
+          - **Boundaries & abstractions:** public APIs, module splits, new dependencies, or concurrency/error-handling models.
+
+          Proceed directly on local, easily reversible implementation details (helpers, formatting, straightforward bug fixes, or patterns already established in the codebase).
         ''
         + optionalString hasHeyComputer ''
 
