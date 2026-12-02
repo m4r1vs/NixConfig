@@ -13,6 +13,28 @@ with lib; let
       yabai -m window --focus mouse 2>/dev/null || true
     fi
   '';
+  resetWindowSize = pkgs.writeShellScript "reset_window_size" ''
+    set -- $(
+      yabai -m query --displays --window |
+        ${pkgs.jq}/bin/jq -r '.frame | "\(.x | round) \(.y | round) \(.w | round) \(.h | round)"'
+    )
+    [ "$#" -eq 4 ] || exit 1
+    dx=$1 dy=$2 dw=$3 dh=$4
+
+    x=$((dx + 70))
+    y=$((dy + 90))
+
+    if [ "$dw" -le 1800 ]; then
+      w=1200
+      h=1020
+    else
+      # Match Slack's 1907x1236 on 2560x1440, scaling proportionally on other larger monitors
+      w=$(((dw * 1907 + 1280) / 2560))
+      h=$(((dh * 1236 + 720) / 1440))
+    fi
+
+    yabai -m window --move "abs:$x:$y" && yabai -m window --resize "abs:$w:$h"
+  '';
 in {
   options.services.configured.yabai = {
     enable = mkEnableOption "Enable the Yabai tiling WM for MacOS";
@@ -199,7 +221,7 @@ in {
         lcmd + ctrl - k : yabai -m window --resize top:0:-20 || yabai -m window --resize bottom:0:-20
         lcmd + ctrl - l : yabai -m window --resize right:20:0 || yabai -m window --resize left:20:0
 
-        lcmd + ctrl - w : yabai -m window --move abs:70:90 && yabai -m window --resize abs:1200:1020
+        lcmd + ctrl - w : ${resetWindowSize}
 
         lcmd + shift - h : yabai -m window --warp west \
           || yabai -m window --display west && yabai -m display --focus west
