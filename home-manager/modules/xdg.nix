@@ -245,6 +245,18 @@ in {
           categories = ["Music" "X-Spotify"];
           noDisplay = false;
         };
+        spotify-album-playlist = mkIf (config.programs.configured.spotify-player.enable && host.isDev) {
+          name = "Create Playlist from Album of current Track";
+          genericName = "Spotify";
+          comment = "Create a new Spotify playlist containing all tracks from the currently playing track's album";
+          icon = "spotify-client";
+          exec = "${scripts.spotify-album-playlist}";
+          type = "Application";
+          categories = ["Music" "X-Spotify"];
+          settings = {
+            Keywords = "spotify;playlist;album;track;music;create;";
+          };
+        };
         nvim = {
           name = "NeoVim";
           genericName = "New Improved Vim - Text Editor";
