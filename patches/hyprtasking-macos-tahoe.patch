@@ -1,11 +1,12 @@
 diff -ruN a/src/globals.hpp b/src/globals.hpp
 --- a/src/globals.hpp	2026-11-23 15:46:23.514361538 +0100
 +++ b/src/globals.hpp	2026-11-23 15:46:23.522694698 +0100
-@@ -20,8 +20,13 @@
+@@ -20,8 +20,14 @@
  inline CFunctionHook* blur_optimizations_hook = nullptr;
  inline CFunctionHook* should_render_window_hook = nullptr;
  inline CFunctionHook* is_solitary_blocked_hook = nullptr;
 +inline CFunctionHook* workspace_swipe_update_hook = nullptr;
++inline CFunctionHook* workspace_swipe_end_hook = nullptr;
  typedef uint32_t (*origIsSolitaryBlocked)(void*, bool);
  inline void* render_window = nullptr;
 +inline void* render_background = nullptr;
@@ -450,7 +451,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
  void HTLayoutLinear::render() {
      HTLayoutBase::render();
      CScopeGuard x([this] { post_render(); });
-@@ -328,55 +490,240 @@
+@@ -328,55 +490,241 @@
      g_pHyprRenderer->damageMonitor(monitor);
      g_pHyprRenderer->m_renderData.pMonitor->m_blurFBShouldRender = true;
  
@@ -570,7 +571,6 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +    // so they are always visible rather than popping in only once a 3-finger swipe starts.
 +    if (apply_zoom && big_ws != nullptr && !big_ws->m_isSpecialWorkspace) {
 +        static auto PWORKSPACEGAP = CConfigValue<Config::INTEGER>("general:gaps_workspaces");
-+        static auto PSWIPEUSER = CConfigValue<Config::INTEGER>("gestures:workspace_swipe_use_r");
 +        const std::string anim_style = big_ws->m_renderOffset->getStyle();
 +        const bool vert_anims =
 +            anim_style == "slidevert" || anim_style.starts_with("slidefadevert");
@@ -578,7 +578,9 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +
 +        if (!vert_anims && x_distance > 0.f) {
 +            const Vector2D big_offset = big_ws->m_renderOffset->value();
-+            const bool use_r = *PSWIPEUSER != 0;
++            // Only reached while the overview is open, where swipes step through empty
++            // workspaces as well (see hook_workspace_swipe_update)
++            const bool use_r = true;
 +
 +            std::vector<PHLWORKSPACE> native_workspaces;
 +            for (const PHLWORKSPACE& ws : g_pCompositor->getWorkspacesCopy()) {
@@ -733,7 +735,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
      rendering_standard_ws = false;
  
      CBox view_box = {
-@@ -385,59 +732,126 @@
+@@ -385,59 +733,126 @@
      };
  
      CRectPassElement::SRectData data;
@@ -947,7 +949,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
  #include <hyprland/src/Compositor.hpp>
  #include <hyprland/src/SharedDefs.hpp>
-@@ -470,6 +477,82 @@
+@@ -470,6 +477,101 @@
      return (*(origIsSolitaryBlocked)is_solitary_blocked_hook->m_original)(thisptr, full);
  }
  
@@ -985,19 +987,28 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +    ScopedConfigBoolOverride& operator=(const ScopedConfigBoolOverride&) = delete;
 +};
 +
++static bool overview_open_under_cursor() {
++    if (ht_manager == nullptr || !Config::mgr())
++        return false;
++    const PHTVIEW cursor_view = ht_manager->get_view_from_cursor();
++    return cursor_view != nullptr && cursor_view->active && !cursor_view->closing;
++}
++
++// While the overview is open, swipes step through every numbered workspace (the r
++// prefix), empty ones included; outside it they keep the configured behaviour.
++// Hyprland reads workspace_swipe_use_r in both update() and end(), so both are hooked
 +static void hook_workspace_swipe_update(void* thisptr, double delta) {
 +    bool forever_active = false;
 +    std::optional<ScopedConfigBoolOverride> forever_override;
 +    std::optional<ScopedConfigBoolOverride> dir_lock_override;
++    std::optional<ScopedConfigBoolOverride> use_r_override;
 +
-+    if (ht_manager != nullptr && Config::mgr()
-+        && HTConfig::value<Config::INTEGER>("gestures:workspace_swipe_forever")) {
-+        const PHTVIEW cursor_view = ht_manager->get_view_from_cursor();
-+        if (cursor_view != nullptr && cursor_view->active && !cursor_view->closing) {
-+            forever_active = true;
-+            forever_override.emplace("gestures:workspace_swipe_forever", true);
-+            dir_lock_override.emplace("gestures:workspace_swipe_direction_lock", false);
-+        }
++    if (HTConfig::value<Config::INTEGER>("gestures:workspace_swipe_forever")
++        && overview_open_under_cursor()) {
++        forever_active = true;
++        forever_override.emplace("gestures:workspace_swipe_forever", true);
++        dir_lock_override.emplace("gestures:workspace_swipe_direction_lock", false);
++        use_r_override.emplace("gestures:workspace_swipe_use_r", true);
 +    }
 +
 +    ((workspace_swipe_update_t)(workspace_swipe_update_hook->m_original))(thisptr, delta);
@@ -1027,10 +1038,20 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +    }
 +}
 +
++static void hook_workspace_swipe_end(void* thisptr) {
++    std::optional<ScopedConfigBoolOverride> use_r_override;
++
++    if (HTConfig::value<Config::INTEGER>("gestures:workspace_swipe_forever")
++        && overview_open_under_cursor())
++        use_r_override.emplace("gestures:workspace_swipe_use_r", true);
++
++    ((workspace_swipe_end_t)(workspace_swipe_end_hook->m_original))(thisptr);
++}
++
  static void on_mouse_button(IPointer::SButtonEvent e, Event::SCallbackInfo& info) {
      if (ht_manager == nullptr)
          return;
-@@ -519,7 +602,184 @@
+@@ -519,7 +621,184 @@
  static void on_swipe_end(IPointer::SSwipeEndEvent e, Event::SCallbackInfo& info) {
      if (ht_manager == nullptr)
          return;
@@ -1216,7 +1237,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  }
  
  static void cancel_event(Event::SCallbackInfo& info) {
-@@ -580,6 +840,7 @@
+@@ -580,6 +859,7 @@
      }
  
      ht_manager->refresh_all_grid_caches();
@@ -1224,7 +1245,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  }
  
  static void init_functions() {
-@@ -669,6 +930,38 @@
+@@ -669,6 +949,38 @@
          fail_exit("No renderWindow");
      render_window = FNS3[0].address;
  
@@ -1263,7 +1284,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
      static auto FNS4 = HyprlandAPI::findFunctionsByName(PHANDLE, "isSolitaryBlocked");
      if (FNS4.empty())
          fail_exit("No isSolitaryBlocked");
-@@ -678,6 +971,20 @@
+@@ -678,6 +990,34 @@
      Log::logger->log(LOG, "[Hyprtasking] Attempting hook {}", FNS4[0].signature);
      success = is_solitary_blocked_hook->hook() && success;
  
@@ -1281,10 +1302,24 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +    Log::logger->log(LOG, "[Hyprtasking] Attempting hook {}", FNS_WS_SWIPE[0].signature);
 +    success = workspace_swipe_update_hook->hook() && success;
 +
++    static auto FNS_WS_SWIPE_END = HyprlandAPI::findFunctionsByName(
++        PHANDLE,
++        "_ZN29CUnifiedWorkspaceSwipeGesture3endEv"
++    );
++    if (FNS_WS_SWIPE_END.empty())
++        fail_exit("No CUnifiedWorkspaceSwipeGesture::end");
++    workspace_swipe_end_hook = HyprlandAPI::createFunctionHook(
++        PHANDLE,
++        FNS_WS_SWIPE_END[0].address,
++        (void*)hook_workspace_swipe_end
++    );
++    Log::logger->log(LOG, "[Hyprtasking] Attempting hook {}", FNS_WS_SWIPE_END[0].signature);
++    success = workspace_swipe_end_hook->hook() && success;
++
      if (!success)
          fail_exit("Failed initializing hooks");
  }
-@@ -686,6 +993,7 @@
+@@ -686,6 +1026,7 @@
      static auto P1 = Event::bus()->m_events.input.mouse.button.listen(on_mouse_button);
      static auto P2 = Event::bus()->m_events.input.mouse.move.listen(on_mouse_move);
      static auto P3 = Event::bus()->m_events.input.mouse.axis.listen(on_mouse_axis);
@@ -1292,7 +1327,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
      // TODO: support touch
      static auto P4 = Event::bus()->m_events.input.touch.down.listen([&] (ITouch::SDownEvent e, Event::SCallbackInfo i) { cancel_event(i); } );
-@@ -762,6 +1070,7 @@
+@@ -762,6 +1103,7 @@
      addConfigValue(CIntValue, "gestures:open_fingers", "open fingers", 4);
      addConfigValue(CFloatValue, "gestures:open_distance", "open distance", 300.0);
      addConfigValue(CIntValue, "gestures:open_positive", "open positive", 1);
@@ -1300,7 +1335,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
      // grid specific
      addConfigValue(CIntValue, "grid:rows", "rows", 3);
-@@ -776,6 +1085,10 @@
+@@ -776,6 +1118,10 @@
      addConfigValue(CFloatValue, "linear:height", "height", 300.f);
      addConfigValue(CFloatValue, "linear:scroll_speed", "scroll speed", 1.f);
      addConfigValue(CIntValue, "linear:top", "top", 0);
@@ -1311,7 +1346,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
      // HyprlandAPI::reloadConfig();
  }
-@@ -799,6 +1112,7 @@
+@@ -799,6 +1145,7 @@
      register_callbacks();
      init_functions();
      register_monitors();
@@ -1319,7 +1354,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
      Log::logger->log(LOG, "[Hyprtasking] Plugin initialized");
  
-@@ -806,6 +1120,8 @@
+@@ -806,6 +1153,8 @@
  }
  
  APICALL EXPORT void PLUGIN_EXIT() {
@@ -1443,7 +1478,7 @@ diff -ruN a/src/overview.hpp b/src/overview.hpp
 diff -ruN a/src/types.hpp b/src/types.hpp
 --- a/src/types.hpp	2026-11-23 15:46:23.514791890 +0100
 +++ b/src/types.hpp	2026-11-23 15:46:23.528484969 +0100
-@@ -27,4 +27,22 @@
+@@ -27,4 +27,23 @@
      bool standalone
  );
  
@@ -1464,5 +1499,6 @@ diff -ruN a/src/types.hpp b/src/types.hpp
 +);
 +
 +typedef void (*workspace_swipe_update_t)(void* thisptr, double delta);
++typedef void (*workspace_swipe_end_t)(void* thisptr);
 +
  typedef long VIEWID;

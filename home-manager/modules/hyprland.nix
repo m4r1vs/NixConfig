@@ -477,8 +477,9 @@ in {
             movefocus_cycles_fullscreen = false;
           };
           gestures = {
-            workspace_swipe_use_r = true;
-            # Enabled conditionally while Hyprtasking overview is open
+            # Swipes skip empty workspaces. Hyprtasking switches both on while its
+            # overview is open, so there they step through every workspace
+            workspace_swipe_use_r = false;
             workspace_swipe_forever = false;
           };
         };
