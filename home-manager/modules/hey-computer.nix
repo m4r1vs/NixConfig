@@ -29,6 +29,7 @@ with lib; let
   hasOpenhue = config.programs.configured.openhue.enable;
   hasGalaxyBuds = config.programs.configured.galaxy-buds.enable;
   hasKdeConnect = config.services.configured.kdeconnect.enable;
+  hasMemoryWatch = config.services.configured.memory-watch.enable;
   hasGolazo = host.isDev;
   hasNewsboat = config.programs.configured.newsboat.enable;
   hasSpotifyPlayer = config.programs.configured.spotify-player.enable;
@@ -353,6 +354,9 @@ with lib; let
     // optionalAttrs hasKdeConnect {
       phone = phoneScript;
     }
+    // optionalAttrs hasMemoryWatch {
+      inherit (scripts) memory-watch;
+    }
     // optionalAttrs hasNewsboat {
       inherit (scripts) newsboat-ctl;
     }
@@ -373,7 +377,7 @@ with lib; let
   desktopScriptsSkill = pkgs.writeTextDir "desktop-scripts/SKILL.md" ''
     ---
     name: desktop-scripts
-    description: Runs the user's own tested desktop, launcher, workspace, theme, power, night-light, VPN${optionalString hasKdeConnect ", phone (KDE Connect)"}, and Spotify scripts. Always prefer these commands over improvising raw hyprctl, curl, or system calls whenever they cover the request.
+    description: Runs the user's own tested desktop, launcher, workspace, theme, power, night-light${optionalString hasMemoryWatch ", memory/OOM diagnostics"}, VPN${optionalString hasKdeConnect ", phone (KDE Connect)"}, and Spotify scripts. Always prefer these commands over improvising raw hyprctl, curl, or system calls whenever they cover the request.
     ---
 
     # User Desktop Scripts
@@ -440,6 +444,10 @@ with lib; let
     ${optionalString hasNetbird ''
       netbird-vpn toggle             # connect or disconnect work NetBird VPN
       netbird-vpn down               # disconnect NetBird VPN''}
+    ${optionalString hasMemoryWatch ''
+      memory-watch status [--json]   # RAM/swap/zswap/PSI pressure, severity, and top 5 RSS process groups
+      memory-watch top [N]           # top N memory hogs grouped by command/app (default 10)
+      memory-watch events [--since "24 hours ago"] [--json]  # recent earlyoom kills & pressure incidents''}
     ${optionalString host.isDev ''
         open-linear-ticket [key]       # open a Linear issue key (argument or clipboard) in browser''}
     ${optionalString hasKdeConnect ''
@@ -1590,7 +1598,8 @@ in {
           - Default location and timezone: ${weatherLocation}, Germany (CET/CEST).
           - Default browser: ${browser.title} (work profile `${browserCfg.resolved.workProfile}`, personal profile `${browserCfg.resolved.personalProfile}`). Prefer `open-browser work|personal [url]`, `voice-command browser`, or `voice-command site <domain>` rather than spawning a browser directly as a child of your shell.
           - Preferred stack & apps: NixOS on desktop, macOS via `nix-darwin` on MacBook, Neovim for editing, Obsidian for notes/journaling, Spotify for music, Google Maps for navigation, Google Workspace (Drive, Docs, Sheets) for documents, and Google Calendar for scheduling.
-          - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`${optionalString config.programs.configured.yazi.enable ", `open-yazi`"}${optionalString hasKdeConnect ", `phone`"}, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.
+          - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`${optionalString config.programs.configured.yazi.enable ", `open-yazi`"}${optionalString hasKdeConnect ", `phone`"}${optionalString hasMemoryWatch ", `memory-watch`"}, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.${optionalString hasMemoryWatch ''
+              - Use `memory-watch` (`memory-watch status`, `memory-watch top`, `memory-watch events`) from `desktop-scripts` whenever the user asks about RAM/swap usage, memory pressure, slowdowns, or whether `earlyoom` killed anything — prefer it over improvising `ps`/`free`/`journalctl`.''}
           - Use the `desktop-context` skill (`desktop-context selection|clipboard|capture|copy|paste`) whenever the user refers to their selection, clipboard, screen, or asks to copy or paste a result; inspect captured PNG paths directly with `read_file`.
           - Prefer the `defuddle` skill (`defuddle parse "<url>" --md`) for reading web pages and articles cleanly; reserve `agy`'s built-in `/browser` subagent (`nodejs`/`npx` are on PATH; attaches to local Chromium/Chrome v144+ when `chrome://inspect/#remote-debugging` is enabled) for interactive tasks or JS-only pages where `defuddle` extracts empty.${optionalString hasGolazo ''
               - Use the `golazo` skill (`golazo matchday`, `golazo table`) for football/soccer fixtures, live scores, recent results, and standings instead of web search.''}${optionalString hasNewsboat ''

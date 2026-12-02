@@ -31,6 +31,7 @@ in {
     configured = {
       darkman.enable = host.isDesktop;
       kdeconnect.enable = host.isDesktop;
+      memory-watch.enable = host.isDesktop;
       auto-power-management.enable = host.hasPowerProfiles;
       auto-upgrade.enable = host.isDesktop;
     };

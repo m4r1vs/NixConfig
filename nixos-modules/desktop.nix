@@ -9,6 +9,24 @@ with lib; let
   cfg = config.configured.desktop;
   inherit (config.configured.host) isX86;
   rootIsBtrfs = (config.fileSystems."/".fsType or "") == "btrfs";
+  # Invoked by earlyoom (-N) only once after a process is actually killed, never on
+  # SIGTERM timeout failures. Uses full store paths for compatibility with earlyoom's
+  # DynamicUser=true / ProtectSystem=strict / RestrictAddressFamilies=AF_UNIX sandbox.
+  earlyoomKillHook = pkgs.writeShellScript "earlyoom-kill-hook" ''
+    set -euo pipefail
+    pid="''${EARLYOOM_PID:-unknown}"
+    uid="''${EARLYOOM_UID:-unknown}"
+    name="''${EARLYOOM_NAME:-unknown}"
+    cmdline="''${EARLYOOM_CMDLINE:-}"
+    cmdline="''${cmdline//$'\n'/ }"
+    cmdline="''${cmdline//$'\r'/ }"
+    ${pkgs.util-linux}/bin/logger -t earlyoom-kill \
+      "pid=$pid uid=$uid name=$name cmdline=$cmdline" || true
+    ${pkgs.dbus}/bin/dbus-send --system --type=signal \
+      / net.nuetzlich.SystemNotifications.Notify \
+      string:"earlyoom" \
+      string:"Killed $name (PID $pid) to recover memory" || true
+  '';
 in {
   options.configured.desktop = {
     enable = mkEnableOption "Enable a Desktop Environment";
@@ -338,9 +356,25 @@ in {
         limit = mkDefault "250M";
       };
 
+      # Deliver earlyoom killHook (and smartd) system-bus notifications to all desktops
+      systembus-notify.enable = true;
+
       earlyoom = {
         enable = true;
-        enableNotifications = true;
+        enableNotifications = false;
+        freeMemThreshold = 7;
+        freeMemKillThreshold = 5;
+        freeSwapThreshold = 10;
+        freeSwapKillThreshold = 5;
+        reportInterval = 3600;
+        extraArgs = [
+          "-g"
+          "--prefer"
+          "(^|/)(nix|nix-build|cc1plus|cc1|ld|lld|rustc|cargo|node|vite|webpack|esbuild|java|python3|chrome|brave|helium|electron)$"
+          "--avoid"
+          "(^|/)(Hyprland|swaync|waybar|systemd|dbus-broker|pipewire|wireplumber|sshd|ghostty|tmux|hey-computer|systembus-notify)$"
+        ];
+        killHook = earlyoomKillHook;
       };
 
       udev.extraRules = ''
