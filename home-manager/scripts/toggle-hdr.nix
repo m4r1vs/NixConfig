@@ -26,23 +26,27 @@ in {
           fi
         fi
 
-        preset=$(
+        monitor_info=$(
           hyprctl monitors -j 2>/dev/null \
             | jq -r --arg desc "${monitorDesc}" '
                 [.[] | select(.description == $desc and (.disabled | not))]
-                | if length > 0 then (.[0].colorManagementPreset // "srgb") else empty end
+                | if length > 0 then "\(.[0].colorManagementPreset // "srgb")\t\(.[0].transform // 0)" else empty end
               ' \
             || true
         )
 
-        if [ -z "$preset" ]; then
+        if [ -z "$monitor_info" ]; then
           ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-hdr "HDR Display not connected"
           exit 0
         fi
 
+        IFS=$'\t' read -r preset transform <<< "$monitor_info"
+
         case "$preset" in
           hdr | hdredid)
-            hyprctl eval 'hl.monitor({ ${monitorBase}, mode = "${sdrMode}", cm = "srgb" })' >/dev/null
+            lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "srgb", transform = %d })' \
+              '${monitorBase}' "${sdrMode}" "$transform")
+            hyprctl eval "$lua_cmd" >/dev/null
             ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-hdr "HDR Disabled" "Switched LG 27GM950B-B to SDR"
             # Wait briefly for the monitor to exit HDR mode before syncing SDR brightness via DDC/CI
             (
@@ -51,7 +55,9 @@ in {
             ) >/dev/null 2>&1 &
             ;;
           *)
-            hyprctl eval 'hl.monitor({ ${monitorBase}, mode = "${hdrMode}", cm = "hdr" })' >/dev/null
+            lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "hdr", transform = %d })' \
+              '${monitorBase}' "${hdrMode}" "$transform")
+            hyprctl eval "$lua_cmd" >/dev/null
             ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-hdr "HDR Enabled" "Switched LG 27GM950B-B to HDR (60Hz)"
             ;;
         esac

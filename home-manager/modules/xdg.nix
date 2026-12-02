@@ -594,6 +594,18 @@ in {
             Keywords = "p3;dp3;dcip3;srgb;sdr;gamut;wide;display;monitor;lg;color;ultragear;";
           };
         };
+        toggle-orientation = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
+          name = "Toggle Display Orientation";
+          genericName = "Switch LG 27GM950B-B between horizontal and portrait";
+          comment = "Toggle horizontal and portrait orientation on the external LG 27GM950B-B display";
+          icon = "video-display";
+          exec = "${scripts.toggle-orientation}";
+          type = "Application";
+          categories = ["Settings" "Utility"];
+          settings = {
+            Keywords = "rotate;orientation;portrait;landscape;horizontal;vertical;pivot;display;monitor;lg;ultragear;";
+          };
+        };
         manage-lights = mkIf config.programs.configured.openhue.enable {
           name = "Manage Lights";
           genericName = "Philips Hue Rooms & Scenes";
