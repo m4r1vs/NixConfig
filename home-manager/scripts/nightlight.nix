@@ -19,7 +19,6 @@ in {
       # bash
       ''
         STATE_FILE="''${XDG_RUNTIME_DIR:-/tmp}/nightlight-state"
-        LAST_FILE="''${XDG_RUNTIME_DIR:-/tmp}/nightlight-last"
 
         LAT="${toString cfg.latitude}"
         LNG="${toString cfg.longitude}"
@@ -126,33 +125,6 @@ in {
           fi
         }
 
-        apply_ctm() {
-          local temp="$1"
-          local gamma="$2"
-          local force="''${3:-0}"
-          local sig="''${temp}:''${gamma}"
-
-          if [ "$force" != "1" ] && [ -r "$LAST_FILE" ] && [ "$(cat "$LAST_FILE")" = "$sig" ]; then
-            return 0
-          fi
-
-          if [ "$temp" -ge "$DAY_TEMP" ] && [ "$gamma" -ge 100 ]; then
-            hyprctl hyprsunset identity >/dev/null
-          else
-            if [ "$temp" -ge "$DAY_TEMP" ]; then
-              hyprctl hyprsunset identity >/dev/null
-            else
-              hyprctl hyprsunset temperature "$temp" >/dev/null
-            fi
-            hyprctl hyprsunset gamma "$gamma" >/dev/null
-          fi
-          printf '%s\n' "$sig" > "$LAST_FILE"
-        }
-
-        notify() {
-          ${scripts.nixos-notify} -u low -e -t 2400 -h string:synchronous:nightlight "$1" "$2"
-        }
-
         current_gamma() {
           local g
           g=$(hyprctl hyprsunset gamma 2>/dev/null | python3 -c 'import re,sys; m=re.search(r"([0-9]+(?:\.[0-9]+)?)", sys.stdin.read()); print(int(round(float(m.group(1)))) if m else 100)' 2>/dev/null || echo 100)
@@ -160,9 +132,53 @@ in {
         }
 
         current_temp() {
-          local t
-          t=$(hyprctl hyprsunset temperature 2>/dev/null | python3 -c 'import re,sys; m=re.search(r"([0-9]+)", sys.stdin.read()); print(int(m.group(1)) if m else 6500)' 2>/dev/null || echo 6500)
+          local raw t
+          raw=$(hyprctl hyprsunset temperature 2>/dev/null || true)
+          if [[ "''${raw,,}" == *identity* ]]; then
+            echo "$DAY_TEMP"
+            return 0
+          fi
+          t=$(python3 -c 'import re,sys; m=re.search(r"([0-9]+)", sys.argv[2]); print(int(m.group(1)) if m else sys.argv[1])' "$DAY_TEMP" "$raw" 2>/dev/null || echo "$DAY_TEMP")
           echo "$t"
+        }
+
+        apply_ctm() {
+          local temp="$1"
+          local gamma="$2"
+          local force="''${3:-0}"
+          local target_temp="$temp"
+          if [ "$target_temp" -ge "$DAY_TEMP" ]; then
+            target_temp="$DAY_TEMP"
+          fi
+
+          local cur_t="" cur_g=""
+          if [ "$force" != "1" ]; then
+            cur_t=$(current_temp)
+            cur_g=$(current_gamma)
+            if [ "$cur_t" = "$target_temp" ] && [ "$cur_g" = "$gamma" ]; then
+              return 0
+            fi
+          fi
+
+          local reset_identity=0
+          if [ "$force" = "1" ] || [ "$cur_t" != "$target_temp" ]; then
+            if [ "$target_temp" -ge "$DAY_TEMP" ]; then
+              hyprctl hyprsunset identity >/dev/null
+              reset_identity=1
+            else
+              hyprctl hyprsunset temperature "$target_temp" >/dev/null
+            fi
+          fi
+
+          if [ "$force" = "1" ] || [ "$cur_g" != "$gamma" ] || { [ "$reset_identity" = "1" ] && [ "$gamma" -lt 100 ]; }; then
+            if [ "$reset_identity" != "1" ] || [ "$gamma" -lt 100 ]; then
+              hyprctl hyprsunset gamma "$gamma" >/dev/null
+            fi
+          fi
+        }
+
+        notify() {
+          ${scripts.nixos-notify} -u low -e -t 2400 -h string:synchronous:nightlight "$1" "$2"
         }
 
         ensure_hypr_env

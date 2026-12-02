@@ -52,14 +52,11 @@ in {
     services.hyprsunset = {
       enable = true;
       package = pkgs.hyprsunset;
+      # Start at neutral identity without any scheduled `profile` blocks so
+      # hyprsunset never overrides nightlight at 00:00 (or any clock boundary).
+      extraArgs = ["--identity"];
       settings = {
         max-gamma = 100;
-        profile = [
-          {
-            time = "00:00";
-            identity = true;
-          }
-        ];
       };
     };
 
@@ -69,13 +66,13 @@ in {
         ConditionEnvironment = "WAYLAND_DISPLAY";
         After = ["hyprsunset.service"];
         Requires = ["hyprsunset.service"];
-        PartOf = [config.wayland.systemd.target];
+        PartOf = [config.wayland.systemd.target "hyprsunset.service"];
       };
       Service = {
         Type = "oneshot";
         ExecStart = "${scripts.nightlight} sync";
       };
-      Install.WantedBy = [config.wayland.systemd.target];
+      Install.WantedBy = [config.wayland.systemd.target "hyprsunset.service"];
     };
 
     systemd.user.timers.hyprsunset-solar = {
