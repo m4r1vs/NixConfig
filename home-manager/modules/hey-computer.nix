@@ -1421,7 +1421,8 @@ in {
         agent = {
           model = "gemini-4-hydrogen";
           thought_level = "low";
-          inactivity_timeout_secs = 60;
+          inactivity_timeout_secs = 0;
+          max_turn_secs = 0;
         };
         # Automated work (scheduled jobs, notification and messenger
         # enrichment, phone self-chat, distill) runs on a Gemini API key, never
@@ -1434,18 +1435,22 @@ in {
           fast = {
             model = "gemini-4-hydrogen";
             thought_level = "low";
-            max_turn_secs = 300;
+            inactivity_timeout_secs = 60;
+            max_turn_secs = 180;
             max_tool_calls = 30;
             mcp_servers = fastMcpServers;
           };
           notify-triage = {
             model = "gemini-3.8-flash";
             thought_level = "low";
+            inactivity_timeout_secs = 15;
+            max_turn_secs = 15;
             mcp_servers = [];
           };
           notify-enrich = {
             model = "gemini-4-hydrogen";
             thought_level = "medium";
+            inactivity_timeout_secs = 25;
             max_turn_secs = 25;
             max_tool_calls = 6;
             mcp_servers = optional googleWorkspace.enable "google-workspace";
@@ -1453,16 +1458,16 @@ in {
           deep = {
             model = "gemini-4-neon";
             thought_level = "high";
-            inactivity_timeout_secs = 180;
-            max_turn_secs = 900;
+            inactivity_timeout_secs = 0;
+            max_turn_secs = 0;
             max_tool_calls = 200;
             thinking_label = "Pondering Hard…";
           };
           carbon = {
             model = "gemini-4-carbon";
             thought_level = "high";
-            inactivity_timeout_secs = 240;
-            max_turn_secs = 1200;
+            inactivity_timeout_secs = 0;
+            max_turn_secs = 0;
             max_tool_calls = 250;
             thinking_label = "Diving deep into this rabbit hole...";
           };
@@ -1485,7 +1490,7 @@ in {
           enabled = true;
           profile = "fast";
           max_concurrent = 4;
-          max_turn_secs = 120;
+          max_turn_secs = 0;
           max_tool_calls = 30;
         };
         scheduler = {
