@@ -1346,6 +1346,12 @@ in {
         ++ optional hasGolazo pkgs.golazo
         ++ optional hasNewsboat pkgs.newsboat
         ++ optional hasSpotifyPlayer pkgs.spotify-player
+        ++ optionals (config.programs.configured.claude-code.enable && config.programs.claude-code.package != null) [
+          config.programs.claude-code.finalPackage
+        ]
+        ++ optionals (config.programs.configured.antigravity-cli.enable && config.programs.antigravity-cli.package != null) [
+          config.programs.antigravity-cli.package
+        ]
         ++ (with pkgs; [
           hyprland
           pamixer
@@ -1353,6 +1359,7 @@ in {
           wl-clipboard
           gcalcli
           nodejs
+          tmux
         ]);
       skills.extra =
         [
@@ -1392,6 +1399,24 @@ in {
           ;
       };
       messengerBridge = mkIf (cfg.messengerBridge != {}) cfg.messengerBridge;
+      projects = {
+        enable = true;
+        vaultDir = "Projects";
+        memoryMaxChars = 6000;
+        doneVisibleDays = 30;
+      };
+      caller = {
+        maxConcurrent = 4;
+        maxQueued = 32;
+        profile = "fast";
+      };
+      coding = {
+        enable = true;
+        defaultCli = "agy";
+        workCli = "claude";
+        maxConcurrent = 4;
+        claudePermissionMode = "auto";
+      };
       settings = {
         agent = {
           model = "gemini-4-hydrogen";
@@ -1593,6 +1618,12 @@ in {
           - **Calendar routing for Day Plan blocks:**${optionalString workEnabled " Work focus blocks go on `${workGoogleEmail}` marked **busy (`opaque`)** with a `Focus: ` prefix, staying strictly inside today's `work_windows` (from `hey-computer-proactive workday` / collector output);"} personal blocks go on `${personalGoogleEmail}`. Tag created blocks with `[hey-computer:day-plan:YYYY-MM-DD:<id>]` in the description for idempotent updates and mid-day moves.
           - **Reply drafting (strictly read-only):** Reply nudges and `Draft Reply` actions are **strictly read-only** — draft concise replies in chat matching the thread's language (DE/EN) and **never auto-send** WhatsApp, Signal, Slack, or email messages without explicit user instruction.
           - **Check-in pre-collector:** When activating a plan with progress check-ins, always register dated one-shot jobs (`--schedule "at YYYY-MM-DD HH:MM"`, never bare `at HH:MM`) gated with `--script "hey-computer-proactive collect-day-plan-checkin <slot>"` and `--suppress-token HEARTBEAT_OK` so locked/offline sessions, live meetings (ignoring `Arbeit` and `Focus:` blocks), and already-completed plans defer or skip at 0 tokens.
+
+          ## Projects & Coding Orchestration
+
+          - **Keep project state up to date:** Whenever decisions, plans, investigation reports, side-effects, or progress happen on a project, update both its per-project `memory.md` and its Obsidian hub note + linked sub-pages inside the project's folder.
+          - **Keep Obsidian hub notes concise:** Place detailed plans, specs, and reports in separate pages inside the project's Obsidian directory and link to them from the main project hub page.
+          - **Coding CLI defaults & repo workflows:** Default coding CLI is `agy` globally and `claude` for work projects (decided at project creation in private project config). Never force worktree isolation — always respect each project's `workflow_instructions` and repo `CLAUDE.md` / `AGENTS.md`.
 
           ## Speech-recognition glossary
 

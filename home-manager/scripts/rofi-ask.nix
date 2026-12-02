@@ -59,6 +59,7 @@ in {
 
         retv="''${ROFI_RETV:-0}"
         reply_to="''${HEY_COMPUTER_REPLY_TO:-}"
+        project="''${HEY_COMPUTER_PROJECT:-}"
 
         attach_files=()
         attach_images=()
@@ -77,10 +78,14 @@ in {
           default_prompt="''${HEY_COMPUTER_DEFAULT_PROMPT:-}"
           default_label="''${HEY_COMPUTER_DEFAULT_LABEL:-Overview (press Enter)}"
           placeholder="Ask Computer..."
+          if [ -n "$project" ]; then
+            placeholder="Ask Computer [''${project}]..."
+          fi
           if status_json=$(${heyComputer} status --json 2>/dev/null); then
             if parsed=$(jq -r \
               --arg prompt_prefix "$prompt_prefix" \
               --arg reply_to "$reply_to" \
+              --arg project "$project" \
               --argjson attach_count "$attach_count" '
               (if (.background_running // 0) > 0 and (.background_queued // 0) > 0 then
                   " [\(.background_running) bg, \(.background_queued) queued]"
@@ -97,6 +102,14 @@ in {
                   end
                 elif $reply_to != "" then
                   "Reply to #\($reply_to)\($bg)..."
+                elif $project != "" then
+                  if $attach_count == 1 then
+                    "Ask Computer [\($project)] about 1 attachment\($bg)..."
+                  elif $attach_count > 1 then
+                    "Ask Computer [\($project)] about \($attach_count) attachments\($bg)..."
+                  else
+                    "Ask Computer [\($project)]\($bg)..."
+                  end
                 elif $attach_count == 1 then
                   "Ask Computer about 1 attachment\($bg)..."
                 elif $attach_count > 1 then
@@ -118,7 +131,11 @@ in {
               placeholder="$parsed"
             fi
           else
-            placeholder="Ask Computer (offline)..."
+            if [ -n "$project" ]; then
+              placeholder="Ask Computer [''${project}] (offline)..."
+            else
+              placeholder="Ask Computer (offline)..."
+            fi
           fi
           set_placeholder "$placeholder"
           if [ -n "$default_prompt" ]; then
@@ -205,6 +222,9 @@ in {
           trimmed=$(printf '%s' "$trimmed" | sed 's/^[[:space:]]*//')
         done
 
+        if [ -n "$project" ]; then
+          args+=(--project "$project")
+        fi
         if [ -n "$reply_to" ] && [ "$explicit_new" -eq 0 ]; then
           args+=(--reply-to "$reply_to")
         fi

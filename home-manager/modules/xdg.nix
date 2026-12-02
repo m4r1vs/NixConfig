@@ -660,6 +660,30 @@ in {
             Keywords = "ai;assistant;ask;computer;hey-computer;schedule;schedules;morning;brief;digest;cron;reminders;";
           };
         };
+        rofi-ask-projects = mkIf config.programs.configured.hey-computer.enable {
+          name = "Ask Computer Projects";
+          genericName = "Scoped Projects & Memory";
+          comment = "Browse Ask Computer projects, open project workspace, or ask in project scope";
+          icon = "folder-bookmark";
+          exec = "${scripts.rofi-launch} projects";
+          type = "Application";
+          categories = ["Utility" "Development"];
+          settings = {
+            Keywords = "ai;assistant;ask;computer;hey-computer;projects;repos;workspace;memory;";
+          };
+        };
+        rofi-ask-coding-history = mkIf config.programs.configured.hey-computer.enable {
+          name = "Ask Computer Coding History";
+          genericName = "Claude Code & Antigravity Sessions";
+          comment = "Jump into live or recent Claude Code and Antigravity CLI sessions";
+          icon = "utilities-terminal";
+          exec = "${scripts.rofi-launch} coding-history";
+          type = "Application";
+          categories = ["Utility" "Development"];
+          settings = {
+            Keywords = "ai;assistant;ask;computer;hey-computer;coding;claude;agy;antigravity;sessions;tmux;history;agents;";
+          };
+        };
       };
       portal = {
         enable = true;

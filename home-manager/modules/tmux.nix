@@ -10,6 +10,7 @@ with lib; let
   cfg = config.programs.configured.tmux;
   inherit (host) isDarwin;
   hasHeyComputer = (!isDarwin) && config.programs.configured.hey-computer.enable;
+  heyComputer = lib.getExe config.programs.hey-computer.package;
   tmuxAskPane = pkgs.writeShellScript "tmux-ask-pane" ''
     set -euo pipefail
 
@@ -46,6 +47,56 @@ with lib; let
     HEY_COMPUTER_ATTACH_FILE="''${tmp}"$'\n' \
       HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about tmux pane..." \
       ${scripts.rofi-launch} ask
+  '';
+  tmuxHandbackPane = pkgs.writeShellScript "tmux-handback-pane" ''
+    set -euo pipefail
+
+    pane_id="''${1:-}"
+    if [ -z "$pane_id" ]; then
+      pane_id=$(${pkgs.tmux}/bin/tmux display-message -p '#{pane_id}' 2>/dev/null || true)
+    fi
+    if [ -z "$pane_id" ]; then
+      ${pkgs.tmux}/bin/tmux display-message "hey-computer: could not determine active tmux pane" 2>/dev/null || true
+      exit 0
+    fi
+
+    runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
+    if [ -z "''${WAYLAND_DISPLAY:-}" ] || [ ! -S "$runtime_dir/$WAYLAND_DISPLAY" ]; then
+      for sock in "$runtime_dir"/wayland-*; do
+        if [ -S "$sock" ]; then
+          export WAYLAND_DISPLAY="''${sock##*/}"
+          break
+        fi
+      done
+    fi
+
+    if output=$(${heyComputer} coding handback --pane "$pane_id" 2>&1); then
+      first_line="''${output%%$'\n'*}"
+      first_line="''${first_line//$'\r'/}"
+      if [ -n "$first_line" ]; then
+        ${pkgs.tmux}/bin/tmux display-message "hey-computer: handed back ($first_line)" 2>/dev/null || true
+      else
+        ${pkgs.tmux}/bin/tmux display-message "hey-computer: handed pane $pane_id back to orchestrator" 2>/dev/null || true
+      fi
+    else
+      err_line=""
+      while IFS= read -r line; do
+        line="''${line//$'\r'/}"
+        line="''${line#"''${line%%[![:space:]]*}"}"
+        if [ -n "$line" ]; then
+          err_line="$line"
+          break
+        fi
+      done <<<"$output"
+
+      if [[ "$output" == *"could not resolve managed coding session id"* ]]; then
+        ${pkgs.tmux}/bin/tmux display-message "hey-computer: pane $pane_id is not a handed-off coding session" 2>/dev/null || true
+      elif [ -n "$err_line" ]; then
+        ${pkgs.tmux}/bin/tmux display-message "hey-computer handback failed: $err_line" 2>/dev/null || true
+      else
+        ${pkgs.tmux}/bin/tmux display-message "hey-computer: pane $pane_id is not a handed-off coding session" 2>/dev/null || true
+      fi
+    fi
   '';
   mkTmuxWindowStatusFormat = {
     shellIconMap,
@@ -253,6 +304,7 @@ in {
           bind-key Enter split-window
           ${lib.optionalString hasHeyComputer ''
             bind-key a run-shell -b '${tmuxAskPane} "#{pane_id}"'
+            bind-key H run-shell -b "${tmuxHandbackPane} '#{pane_id}'"
           ''}
 
           # If getting strings cut in left status or right

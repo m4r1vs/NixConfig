@@ -271,7 +271,9 @@ in {
               | (.id | tostring) as $id
               | (.status // "running") as $st
               | (.profile // "") as $prof
+              | (.project_slug // "") as $proj
               | (if ($prof | length) > 0 then " · \($prof)" else "" end) as $prof_tag
+              | (if ($proj | length) > 0 then "[\($proj)] " else "" end) as $proj_badge
               | trunc(.title // .request_preview // .request // "(untitled)"; 64) as $title
               | clean(.request // .title // "") as $full_req
               | (
@@ -282,11 +284,11 @@ in {
                   end
                 ) as $el
               | (if ($el | length) > 0 then " \($el)" else "" end) as $el_tag
-              | "active task background \($st) \($prof) #\($id) \($full_req)" as $meta
+              | "active task background \($st) \($prof) \($proj) #\($id) \($full_req)" as $meta
               | if $st == "queued" then
-                  "󰔟  [queued\($prof_tag)] #\($id): \($title)  (Enter actions · Alt+x cancel)\u0000info\u001ftask:\($id)\u001fmeta\u001f\($meta)"
+                  "󰔟  [queued\($prof_tag)] \($proj_badge)#\($id): \($title)  (Enter actions · Alt+x cancel)\u0000info\u001ftask:\($id)\u001fmeta\u001f\($meta)"
                 else
-                  "󱚣  [running\($el_tag)\($prof_tag)] #\($id): \($title)  (Enter actions · Alt+x cancel)\u0000info\u001ftask:\($id)\u001fmeta\u001f\($meta)"
+                  "󱚣  [running\($el_tag)\($prof_tag)] \($proj_badge)#\($id): \($title)  (Enter actions · Alt+x cancel)\u0000info\u001ftask:\($id)\u001fmeta\u001f\($meta)"
                 end
             ' "$state_file" 2>/dev/null || true
           fi
@@ -315,6 +317,8 @@ in {
               | (.status // "completed") as $status
               | (.schedule_name // "") as $sched
               | (.profile // "") as $prof
+              | (.project_slug // "") as $proj
+              | (if ($proj | length) > 0 then "[\($proj)] " else "" end) as $proj_badge
               | (.updated_at_ms // .finished_at_ms // .created_at_ms // 0) as $ts
               | (
                   if (.relative_time // "") != "" then .relative_time
@@ -363,8 +367,8 @@ in {
                   end
                 ) as $tail
               | (if ($rel | length) > 0 then "\($rel) · " else "" end) as $time_prefix
-              | clean("#\($id) \($origin) \($lane) \($prof) \($status) \($sched) \($date) \(.title // .request // "") \($raw_prev)") as $meta
-              | "\($icon)  \($time_prefix)\($title)\($tail)\($turn_badge)\u0000info\u001fchat:\($id)\u001fmeta\u001f\($meta)"
+              | clean("#\($id) \($origin) \($lane) \($prof) \($status) \($sched) \($proj) \($date) \(.title // .request // "") \($raw_prev)") as $meta
+              | "\($icon)  \($time_prefix)\($proj_badge)\($title)\($tail)\($turn_badge)\u0000info\u001fchat:\($id)\u001fmeta\u001f\($meta)"
             ' "$state_file" 2>/dev/null || true
           elif [ "$active_count" -eq 0 ] && [ -z "$search_query" ]; then
             printf '󰚩  Ask Computer…  (no conversations yet)\000info\037open-ask\n'
