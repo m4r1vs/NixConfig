@@ -762,24 +762,14 @@ in {
             (bindd "SHIFT + F8" "Play a random album of the day" (exec "${scripts.random-album-of-the-day}"))
 
             (bindd "F7" "Wireless virtual Screen" (exec "${scripts.wireless-screen}"))
-
+          ]
+          ++ lib.optionals (host.isDev && systemArgs ? obsidianVault && systemArgs.obsidianVault != null) [
             (bindd "F11" "Toggle Obsidian Neovim Workspace" ''hl.dsp.workspace.toggle_special("obsidian_nvim")'')
-            (bindd "F11" "Launch Obsidian if not launched" (exec "${scripts.launch-once {
-              command = "${pkgs.obsidian}/bin/obsidian";
-              grep = "initialTitle:.*Obsidian.*";
-              useHypr = true;
-            }}"))
             (bindd "F11" "Launch Neovim in Obsidian Vault" (exec "${scripts.launch-once {
-              command = "${lib.getExe pkgs.ghostty} --class=ghostty.obsidian -e ${config.programs.neovim.finalPackage}/bin/nvim \"~/Documents/Marius\\\'\\\ Remote\\\ Vault\"";
+              command = "${lib.getExe pkgs.ghostty} --class=ghostty.obsidian -e ${config.programs.neovim.finalPackage}/bin/nvim ${lib.escapeShellArg "${config.home.homeDirectory}/Documents/${systemArgs.obsidianVault}"}";
               grep = "ghostty.obsidian";
               useHypr = true;
             }}"))
-            (bindd "SHIFT + F11" "Launch Obsidian if not launched" (exec "${scripts.launch-once {
-              command = "${pkgs.obsidian}/bin/obsidian";
-              grep = "initialClass: obsidian";
-              useHypr = true;
-            }}"))
-            (bindd "SHIFT + F11" "Toggle Obsidian Workspace" ''hl.dsp.workspace.toggle_special("obsidian")'')
           ]
           ++ lib.optionals (sideBrowser != null) [
             (bindd "F12" "Toggle ${sideBrowser.title} Workspace" ''hl.dsp.workspace.toggle_special("${sideBrowser.name}")'')
@@ -792,7 +782,7 @@ in {
           ++ [
             (bindd "SUPER + SHIFT + Return" "SSH Session Selection" (exec "${scripts.rofi-launch} ssh"))
           ]
-          ++ lib.optionals host.isDev [
+          ++ lib.optionals (systemArgs ? gitlab) [
             (bindd "SUPER + SHIFT + G" "GitLab MR search" (exec "${scripts.rofi-launch} gitlab"))
           ]
           ++ [

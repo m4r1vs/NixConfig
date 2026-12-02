@@ -48,7 +48,6 @@ in {
         # Install on MacOS only:
         (writeShellScriptBin "open-linear-ticket" ''exec ${scripts.open-linear-ticket} "$@"'')
         (writeShellScriptBin "random-album-of-the-day" ''exec ${scripts.random-album-of-the-day} "$@"'')
-        (writeShellScriptBin "random-wallpaper" ''exec ${(scripts.random-wallpaper ./wallpaper)} "$@"'')
         (writeShellScriptBin "spotify-like" ''exec ${scripts.spotify-like} "$@"'')
         clippy-darwin # cli to copy/paste files (used by yazi plugin)
         comma # run programs not installed but in nixpkgs
@@ -94,7 +93,6 @@ in {
             # Install on Wayland only
             hyprcursor # fancy cursor
             hyprpicker # color picker
-            hyprshot # screenshot tool
             hyprutils # hyprland stuff
             nwg-displays # monitor manager
           ]

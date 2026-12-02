@@ -74,13 +74,9 @@ in {
             yabai -m rule --add app="^TV$" title="^.{3,}$" manage=off # match any Apple TV Window with more than 2 letters (should apply to the popout player)
             yabai -m rule --add app="^Gemini$" title="^Gemini Mini Chat.*$" manage=off # Gemini App mini chat
             yabai -m rule --add title="^General$" manage=off # most of apple settings windows are named "General"
-            yabai -m rule --add app="^Arc$" title="^Marius$" manage=off # match arc settings
-            yabai -m rule --add app="^Arc$" title="^$" manage=off # match arc settings
 
             yabai -m rule --add title="^scratchpad_yazi$" scratchpad=yazi grid=11:11:1:1:9:9
             yabai -m rule --add title="^scratchpad_spotify$" scratchpad=spotify grid=11:11:2:1:7:9
-            yabai -m rule --add title="^scratchpad_tmux$" scratchpad=tmux grid=11:11:1:1:9:9
-            yabai -m rule --add title="^scratchpad_k9s$" scratchpad=k9s grid=11:11:1:1:9:9
 
             yabai -m space 1 --label Internet
             yabai -m space 2 --label Terminal
@@ -126,7 +122,6 @@ in {
     home-manager.users.${systemArgs.username}.home.file = {
       ".config/skhd/skhdrc".text = ''
         .blacklist [
-          "vmware fusion"
           "digital color meter"
         ]
 
@@ -136,7 +131,6 @@ in {
         lcmd + shift - e : open ~/Desktop
 
         lcmd + shift - w : rofi-launch wallpaper
-        lcmd + shift - g : rofi-launch gitlab
         lcmd + shift - x : open-linear-ticket
 
         lcmd - q : yabai -m window --close
@@ -243,15 +237,6 @@ in {
         shift + fn - right | lcmd - right
         shift + fn - left | lcmd - left
 
-        # lcmd - 1 : yabai -m space --focus 1 && ${focusUnderCursor}
-        # lcmd - 2 : yabai -m space --focus 2 && ${focusUnderCursor}
-        # lcmd - 3 : yabai -m space --focus 3 && ${focusUnderCursor}
-        # lcmd - 4 : yabai -m space --focus 4 && ${focusUnderCursor}
-        # lcmd - 5 : yabai -m space --focus 5 && ${focusUnderCursor}
-        # lcmd - 6 : yabai -m space --focus 6 && ${focusUnderCursor}
-        # lcmd - 7 : yabai -m space --focus 7 && ${focusUnderCursor}
-        # lcmd - 8 : yabai -m space --focus 8 && ${focusUnderCursor}
-        # lcmd - 9 : yabai -m space --focus 9 && ${focusUnderCursor}
         lcmd - 0 : yabai -m space --focus "$(yabai -m query --spaces | jq '(map(select(."has-focus" or .focused == 1))[0].index) as $i | if $i < 10 and length > 9 then 10 elif $i >= 10 and $i < length then $i + 1 else 9 end')" && ${focusUnderCursor}
 
         lcmd + shift - 1 : yabai -m window --space 1 && yabai -m space --focus 1 && ${focusUnderCursor}

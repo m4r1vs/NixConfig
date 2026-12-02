@@ -166,7 +166,7 @@ in {
           type = "Application";
           categories = ["Utility"];
         };
-        golazo = {
+        golazo = mkIf host.isDev {
           name = "Golazo";
           genericName = "Soccer Scores";
           comment = "Keep track of soccer matches";
@@ -208,7 +208,7 @@ in {
           type = "Application";
           categories = ["Utility"];
         };
-        astroterm = {
+        astroterm = mkIf host.isDev {
           name = "Astroterm";
           genericName = "Star Map";
           icon = "kstars";
@@ -639,7 +639,7 @@ in {
         };
         rofi-wifi = {
           name = "Wi-Fi Manager";
-          genericName = "SUPER+Shift+W";
+          genericName = "Manage Wi-Fi networks";
           comment = "Manage Wi-Fi connections";
           icon = "fern-wifi-cracker";
           exec = "${scripts.rofi-launch} wifi";
