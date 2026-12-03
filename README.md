@@ -5,20 +5,20 @@ My multiplatform configuration focused on software development.
 ## Bootstrapping
 
 Two definitions in `./bootstrap/`: One for graphical environments (Laptop, Desktop, etc.) and one for headless setups.
-The ISO can be built using `nix build .\#bootstrap_local_x86_64` or `nix build. #bootstrap_remote_arm64`.
+The ISO can be built using `nix build .#packages.x86_64-linux.bootstrap_local_x86_64` or `nix build .#packages.aarch64-linux.bootstrap_remote_arm64`.
 SSH should work out of the box for both setups with my SSH key already marked as trusted.
 
 Use the `help` script in PATH for a refresher on the installation commands.
 
 ## Rebuilding
 
-A bash script `rebuild` is in PATH that automatically runs `sudo nixos-rebuild switch` or `sudo darwin-rebuild switch` depending on the host.
-It also checks which specialization is active and switches to that one.
+A bash script `rebuild` is in PATH that runs `nh os switch` or `nh darwin switch` depending on the host.
+On NixOS it also checks which specialisation is active and switches to that one.
 
 ## Global Arguments
 
 The argument `systemArgs` is passed down to all modules both in home-manager, nixos and nix-darwin setups.
-It contains global varibales such as username, git e-mail and
+It contains global variables such as username, git e-mail and
 default theming colors. The variables can be set globally or per-host in `flake.nix`.
 
 ## Hosts in other repositories
@@ -48,13 +48,15 @@ There is also a concept of primary and secondary color. These are defined per-wa
 
 ## Server
 
-Server modules (Kubernetes, Minecraft Server, GitLab, GitLab Runners, Bind DNS, etc.) are defined in `./nixos-modules/server/`.
-There are also slim Kubernetes-focused hosts `kubenix` that are synced to my ArgoCD App of Apps in [argo-apps](https://github.com/m4r1vs/argo-apps).
+Server modules (Minecraft Server, GitLab Runners, Bind DNS, ACME, binary cache) are defined in `./nixos-modules/server/`.
+There are also slim Kubernetes-focused hosts `kubenix` (`./hosts/kubenix/`) that are synced to my ArgoCD App of Apps in [argo-apps](https://github.com/m4r1vs/argo-apps).
 
 ## Secure Boot
 
-Run to enable auto-unlock of the LUKS encrypted partition when secure-boot is enabled:
+`configured.limine.secureboot` also turns on TPM auto-unlock of the LUKS root volume (`nixos-modules/tpm-unlock/`).
+Before switching it on, read the host's pins with `./read-tpm-unlock-values.sh` and set `configured.tpmUnlock`; the order of the steps matters, see `TPM_HARDENINGS.md`.
+Then enrol the TPM:
 
 ```text
-sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=0,7 /dev/sda2
+sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=0+7 /dev/disk/by-partlabel/luks
 ```

@@ -4,8 +4,10 @@ How well the TPM-based disk unlock of these hosts holds up, what could be added 
 PIN, and what was ruled out. Written on 2026-11-20 against the versions this flake pins:
 systemd 260.5, Limine 12.5.2, NixOS 26.05.
 
-Nothing here is deployed, and nothing was tested on a real boot. Every claim carries one of these
-labels:
+Nothing here was deployed at the time, and nothing was tested on a real boot. Since then
+`nixos-modules/tpm-unlock/default.nix` implements the recommendation below, and worknix sets its
+pins (taken on 2026-11-21). The labels describe the state on 2026-11-20. Every claim carries one of
+these labels:
 
 - **read**: taken from the source or documentation of the pinned version
 - **evaluated**: from `nix eval` or from inspecting worknix without root
@@ -129,7 +131,7 @@ What follows from that:
 
 ### Configuration
 
-`nixos-modules/tpm-unlock.nix` does both pins. In a host's NixOS configuration (for yannix:
+`nixos-modules/tpm-unlock/default.nix` does both pins. In a host's NixOS configuration (for yannix:
 `host/default.nix` in its own repository):
 
 ```nix
@@ -144,6 +146,9 @@ configured.tpmUnlock = {
 - `configured.tpmUnlock.enable` follows `configured.limine.secureboot` and adds
   `tpm2-device=auto`. It warns while either value is missing.
 - `resumeOffset` adds `resume=/dev/mapper/cryptroot resume_offset=<offset>`.
+- With `volumeKeyId` set, the initrd also gets a systemd patched with `fixate-header-check.patch`,
+  which additionally requires exactly one encrypted segment (GHSA-xp8r-3hv2-5qp5: the pin checks
+  only the key, not the LUKS2 header).
 
 On worknix this evaluates to
 `cryptroot /dev/disk/by-partlabel/luks - tpm2-device=auto,fixate-volume-key=<pin>,discard,no-read-workqueue,no-write-workqueue`
@@ -176,6 +181,9 @@ rm "$XDG_RUNTIME_DIR/luks-header.img"
 
 Nothing is opened by this: without root there is no device-mapper access. The header backup is
 worth keeping off the machine in any case.
+
+`read-tpm-unlock-values.sh` in the repository root does these steps, reads the swapfile's resume
+offset as well, and writes both to `tpm-unlock-values-<hostname>.nix` in the current directory.
 
 ### Order of the steps
 
@@ -223,7 +231,8 @@ cost is a prompt at every boot.
   machine that was off. The pin does nothing against those.
 - **The lock screen as the only barrier** for anyone at the keyboard, with the machine fully up
   (network, sshd) before anyone has authenticated. The Hyprland autologin session locks itself
-  with hyprlock at once and ends if hyprlock dies; i3 and gamescope start at tuigreet. (read)
+  with hyprlock at once and ends if hyprlock dies; later sessions (after a logout or crash) start
+  at tuigreet. (read)
 
 ## Tested in a VM
 
@@ -242,4 +251,3 @@ The pin was computed outside the VM with the formula above and matched what syst
 
 - A boot with the pin on a real machine.
 - Hibernation and resume with `resume=` and `resume_offset=` pinned.
-- Reading the pin from a header copy with a typed passphrase instead of a key file.

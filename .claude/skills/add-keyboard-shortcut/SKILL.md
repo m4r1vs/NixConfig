@@ -58,6 +58,7 @@ Now edit `home-manager/modules/hyprland.nix` to add the keybind based on the use
 - Key combinations use `+` between modifiers and the key, with uppercase modifiers (`SUPER`, `SHIFT`, `CTRL`, `ALT`), e.g. `"SUPER + SHIFT + x"`.
 - Dispatchers use `hl.dsp.*` Lua expressions (e.g. `(exec "${scripts.my-script}")`, `''hl.dsp.window.close()''`, `''hl.dsp.focus({ direction = "l" })''`) or a Lua function (`function() ... end`) defined as a helper in the `let` block, like `moveOrTile` and `toggleFakeFullscreen`; functions must run dispatchers through `hl.dispatch(...)`.
 - Remember to always include a description.
+- Personal and dev binds (work tools, own scripts, habits like the Obsidian or Linear binds) go behind `host.isDev`, because downstream hosts of a non-developer use the same `hyprland.nix`. Put them in an `++ lib.optionals host.isDev [ ... ]` block in the `bind` list, like the `open-linear-ticket` bind; binds that need a host value use the matching condition (`systemArgs ? gitlab`, `host.isDev && systemArgs ? obsidianVault ...`).
 
 ## 4. Rebuild
 

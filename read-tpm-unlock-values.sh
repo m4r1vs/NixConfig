@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reads the per-host values for configured.tpmUnlock (nixos-modules/tpm-unlock.nix)
+# Reads the per-host values for configured.tpmUnlock (nixos-modules/tpm-unlock/default.nix)
 # and writes them to ./tpm-unlock-values-<hostname>.nix. See TPM_HARDENINGS.md.
 #
 # Run as your normal user in a terminal: it uses sudo twice (swapfile offset,

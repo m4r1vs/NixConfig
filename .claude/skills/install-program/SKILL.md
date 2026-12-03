@@ -37,17 +37,26 @@ in {
 }
 ```
 
-2. Go through the possible config with the user, educate them on the options and set them according to their needs.
+2. Enable it in `home-manager/home.nix` under `programs.configured` (e.g. `[package-name].enable = host.isDev;`). Modules are auto-imported but stay off until enabled there; key the condition off the `host` flags (`host.isDesktop`, `host.isGraphical`, `host.isDarwin`, ...).
+3. Go through the possible config with the user, educate them on the options and set them according to their needs.
 
 ### Not supported by home-manager
 
-1. Add the package to `home-manager/packages.nix` — if the package has GUI elements, it should be in graphical or nixos desktop only. Otherwise, every system.
+1. Add the package to the matching list in `home-manager/packages.nix` — if the package has GUI elements, it should be in graphical or nixos desktop only. Otherwise, every system.
+
+### Dev tools and personal habits go behind `host.isDev`
+
+Downstream hosts (a non-developer's laptop built from this flake, see CLAUDE.md) get everything that is not gated. Anything about development, work or the user's personal habits goes behind `host.isDev`: in `packages.nix` into one of the `host.isDev` lists, for a module as `enable = host.isDev` (or `host.isDev && host.isDesktop`, ...).
+
+### macOS GUI apps
+
+On darwin, GUI apps usually come from Homebrew rather than nixpkgs: add them to `homebrew.casks` (or `brews` for CLI tools only in Homebrew, `masApps` for App Store apps) in `hosts/darwin/default.nix`, or `hosts/darwin/nixbook/default.nix` for that machine only. Search the cask name with `brew search [package]`.
 
 ## Not in nixpkgs
 
 If the package does not exist in nixpkgs, search the web for "[Package Name] nixos". Some bleeding edge packages can be added through flake inputs.
-Educate the user on the risks and ask if they want to continue. If yes, add the flake input to `flake.nix` and run `nix flake update`.
-Then edit `nixpkgs.nix` to add the package in the "Own Packages/Not in nixpkgs" category.
+Educate the user on the risks and ask if they want to continue. If yes, add the flake input to `flake.nix` and run `nix flake lock` (it adds only the new input; `nix flake update` would bump every input). Later, update just that input with `nix flake update [input]`.
+Then edit `nixpkgs.nix` to add the package in the "Own packages / not in nixpkgs" section.
 
 ## Rebuilding
 

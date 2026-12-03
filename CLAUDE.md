@@ -6,26 +6,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Overview
 
-Multi-platform Nix flake configuring NixOS, nix-darwin, and WSL hosts with home-manager. Stable nixpkgs (`nixos-26.11`) is the base; selected packages come from unstable or overlays.
+Multi-platform Nix flake configuring NixOS, nix-darwin, and WSL hosts with home-manager. Stable nixpkgs (`nixos-26.11`) is the base; selected packages come from nixpkgs master or overlays.
 
 ## Commands
 
-- `rebuild` — script in PATH on every host; runs `sudo nixos-rebuild switch` or `sudo darwin-rebuild switch` for the current host and re-applies the active specialisation (read from `/etc/nixos_active_specialisation`).
+- `rebuild` — script in PATH on every host; runs `nh os switch` or `nh darwin switch` (asks before activating) on `configured.host.flakePath` for the current host, and on NixOS re-applies the active specialisation (read from `/etc/nixos_active_specialisation`).
 - `sudo nixos-rebuild switch --flake ~/NixConfig/#<host>` — manual equivalent.
 - `nixos-rebuild build --flake .#<host>` — build without switching (useful to verify a config change evaluates and compiles).
 - `nix build .#packages.x86_64-linux.bootstrap_local_x86_64` / `.#packages.aarch64-linux.bootstrap_remote_arm64` — build install ISOs.
-- `nix flake check` — runs the pre-commit hooks and `eval-hosts`, which evaluates every host of the current system (a host that stops evaluating fails the check). Works on Linux; from darwin use `nix build .#checks.aarch64-darwin.{eval-hosts,pre-commit-check}`, since falkenberg (`hosts/kubenix/kubernetes.nix`) needs an aarch64-linux build during evaluation.
+- `nix flake check` — runs the pre-commit hooks and `eval-hosts`, which evaluates every host of the current system (a host that stops evaluating fails the check). Works on Linux. From darwin, `nix build .#checks.aarch64-darwin.{eval-hosts,pre-commit-check}` covers nixbook and the hooks, and `nix build --dry-run .#checks.x86_64-linux.eval-hosts` evaluates the x86_64 hosts (worknix, nixpad, desknix, winix, the x86 ISO) and `examples/downstream`. The aarch64-linux hosts (virtnix, nixner, kubenix, the arm ISO) cannot be evaluated there, since falkenberg (`hosts/kubenix/kubernetes.nix`) needs an aarch64-linux build during evaluation.
 - Format Nix files with `alejandra` (the formatter used throughout this repo).
 
 ## Architecture
 
 ### systemArgs threading
 
-Every host in `flake.nix` defines a `systemArgs` attrset (username, git identity, hostname, `theme` from `makeTheme.nix`, platform, and for servers ipv4/domain). It is injected via `config._module.args` and is available as the `systemArgs` argument in **every** NixOS, darwin, and home-manager module.
+Every host in `flake.nix` defines a `systemArgs` attrset (username, git identity, hostname, `theme` from `makeTheme.nix`, `system`, and for servers ipv4/ipv6/domain). It is injected via `config._module.args` and is available as the `systemArgs` argument in **every** NixOS, darwin, and home-manager module.
 
 ### Host kind (`configured.host`)
 
-`hosts/host.nix` defines read-only `configured.host.*` flags derived from existing options: `kind` (desktop/server/wsl/iso/darwin; ISOs set it explicitly), `windowManager` (per specialisation), and `isDesktop`, `isServer`, `isWSL`, `isISO`, `isDarwin`, `isGraphical`, `isHeadless`, `isDev`, `isX86`, `hasPowerProfiles`, plus `flakePath` (the checkout used by nh/rebuild). `isDev` defaults to every graphical or WSL host and is the one flag a host may set (downstream hosts set it to false). Use these instead of recomputing platform checks. Home-manager modules and scripts get them as the `host` argument; NixOS/darwin modules read `config.configured.host`. Never derive them from `pkgs` (nixpkgs.nix reads them inside the overlay).
+`hosts/host.nix` defines read-only `configured.host.*` flags derived from existing options: `kind` (desktop/server/wsl/iso/darwin; ISOs set it explicitly), `windowManager` (`"hyprland"` or null, per specialisation), and `isDesktop`, `isServer`, `isWSL`, `isISO`, `isDarwin`, `isLinux`, `isGraphical`, `isHeadless`, `isDev`, `isX86`, `hasPowerProfiles`, `hasNpuServer`, plus `flakePath` (the checkout used by nh/rebuild). `isDev` defaults to every graphical or WSL host and is the one flag a host may set (downstream hosts set it to false). Use these instead of recomputing platform checks. Home-manager modules and scripts get them as the `host` argument; NixOS/darwin modules read `config.configured.host`. Never derive them from `pkgs` (nixpkgs.nix reads them inside the overlay).
 
 ### Auto-imported modules + `configured.*` enable options
 
@@ -44,6 +44,7 @@ Script files also receive `helpers` from `home-manager/scriptLib.nix`: prefer `h
 ### Hosts (`flake.nix` + `hosts/`)
 
 - `worknix`, `nixpad`, `desknix` — graphical x86 workstations (Hyprland).
+- `virtnix` — aarch64-linux Hyprland desktop running as a VM guest (virtio, plain ext4 root without LUKS); the x86-only hardware parts of `desktop.nix` (fwupd, Steam, libvirt, Bluetooth, …) stay off there.
 - `nixner` — aarch64 Hetzner server (comin GitOps, homepage, binary cache, DNS; server services live in `nixos-modules/server/`).
 - `kubenix` — Kubernetes node fleet, generated by `hosts/kubenix/default.nix`.
 - `winix` — NixOS on WSL. `nixbook` — macOS via nix-darwin (`hosts/darwin/`). `yannix` (the laptop of another user) lives in its own repository, see "Downstream hosts".
@@ -56,7 +57,7 @@ A host can live in its own repository that has this flake as its only input and 
 That makes these a public interface. Keep them working, or change `examples/downstream` and the downstream repository in the same go:
 
 - the arguments of `lib.mkHost` (`hostname`, `username`, `git`, `theme`, `system`, `modules`, `extraArgs`);
-- `configured.host.isDev`, `configured.i3.scaling`, `configured.laptop.{enable,chargeLimit}`, `configured.limine.secureboot`, `configured.tpmUnlock.{volumeKeyId,resumeOffset}`, the NixOS option `services.configured.auto-upgrade.flake` (the remote root builds upgrades from; while unset, the old passwordless sudo install path stays, with a warning);
+- `configured.host.isDev`, `configured.i3.scaling` and `configured.desktop.windowManagers.{i3,gamescope}.{enable,default}` (accepted and ignored since i3 and gamescope were removed), `configured.laptop.{enable,chargeLimit}`, `configured.limine.secureboot`, `configured.tpmUnlock.{volumeKeyId,resumeOffset}`, the NixOS option `services.configured.auto-upgrade.flake` (the remote root builds upgrades from; while unset, the old passwordless sudo install path stays, with a warning);
 - `programs.configured.browser.{default,side,secondaryProfile}`, `programs.configured.hyprland.{startupApps,umlautBinds,maxVolume,powerMenuExit}`, `programs.configured.hyprlock.scaling`, `services.configured.auto-upgrade.schedule`;
 - the shape of `wayland.windowManager.hyprland.settings` (`bind` entries with `_args`, `monitor`, `window_rule`, `workspace_rule`, `on`) and `programs.waybar.settings.mainBar`, which downstream hosts extend.
 
@@ -72,11 +73,11 @@ What every graphical machine gets lives in `nixos-modules/desktop.nix` (firmware
 
 ### Disk unlock
 
-`nixos-modules/tpm-unlock.nix` turns on TPM unlock of `cryptroot` wherever `configured.limine.secureboot` is set, and pins what the initrd trusts before the disk opens: the volume key (`configured.tpmUnlock.volumeKeyId`) and the hibernation resume location (`.resumeOffset`). Both are per-host values read on the machine itself; background and procedure in `TPM_HARDENINGS.md`. Its initrd runs a patched systemd (`fixate-header-check.patch`) so the pin also covers the LUKS2 header; the patch has to keep applying to the systemd nixpkgs ships.
+`nixos-modules/tpm-unlock/default.nix` turns on TPM unlock of `cryptroot` wherever `configured.limine.secureboot` is set, and pins what the initrd trusts before the disk opens: the volume key (`configured.tpmUnlock.volumeKeyId`) and the hibernation resume location (`.resumeOffset`). Both are per-host values read on the machine itself (`read-tpm-unlock-values.sh`); background and procedure in `TPM_HARDENINGS.md`. Its initrd runs a patched systemd (`fixate-header-check.patch`) so the pin also covers the LUKS2 header; the patch has to keep applying to the systemd nixpkgs ships.
 
 ### Desktop specialisations
 
-`nixos-modules/desktop.nix` defines `configured.desktop.windowManagers.{hyprland,i3,gamescope}` as NixOS specialisations with one marked default. The `rebuild` script keeps the active specialisation across rebuilds.
+Hyprland is the only NixOS window manager. `nixos-modules/desktop.nix` turns `configured.desktop.windowManagers.hyprland.enable` into the `Hyprland (Wayland)` specialisation (which writes `/etc/nixos_active_specialisation`), and with `.default` (on by default) the base system runs Hyprland as well. The `rebuild` script keeps the active specialisation across rebuilds. The former i3 and gamescope specialisations are gone (gamescope is now Hyprland Game Mode, `programs.configured.hyprland.gameMode`); their options only remain as no-ops for downstream hosts.
 
 ### Overlays and custom packages
 

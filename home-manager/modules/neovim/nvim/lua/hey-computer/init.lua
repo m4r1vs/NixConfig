@@ -1,4 +1,3 @@
--- TODO: Move this plugin into a standalone repository: nvim-hey-computer
 local M = {}
 
 local cli = require("hey-computer.cli")
