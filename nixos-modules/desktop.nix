@@ -387,6 +387,13 @@ in {
 
       # Replaced by earlyoom, which reacts faster on Hyprland without per-app cgroup scopes
       oomd.enable = false;
+
+      # Prevent boot-time Home Manager dconf activation from spawning gvfsd-fuse
+      # on a throwaway dbus-run-session without XDG_RUNTIME_DIR, which segfaults
+      # on bus teardown and leaves a stale ~/.gvfs FUSE mount (home-manager#10203).
+      services."home-manager-${systemArgs.username}" = mkIf config.configured.home-manager.enable {
+        environment.GIO_USE_VFS = "local";
+      };
     };
 
     security = {
