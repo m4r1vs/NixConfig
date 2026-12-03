@@ -676,7 +676,7 @@ in {
             output = "eDP-1"; # Internal
             mode = "2880x1800@120.00";
             position = "0x0";
-            scale = 1.25;
+            scale = 1.5;
           }
           {
             output = "Virtual-1"; # For Extending Screen wirelessly
@@ -691,13 +691,7 @@ in {
             scale = 1.5;
           }
           {
-            output = "desc:LG Electronics 27GL850 912NTVSCD959"; # External LG at home
-            mode = "2560x1440@144.00";
-            position = "auto-up";
-            scale = 1;
-          }
-          {
-            output = "desc:LG Electronics LG ULTRAGEAR+ 605NTLEM5160"; # External LG 27GM950B-B
+            output = "desc:LG Electronics LG ULTRAGEAR+ 605NTLEM5160"; # External LG at home
             mode = "5120x2880@144.05";
             position = "auto-up";
             scale = 2;
