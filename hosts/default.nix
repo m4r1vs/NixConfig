@@ -124,11 +124,25 @@ in {
         enableDefaultPackages = true;
         fontconfig = {
           defaultFonts = {
-            serif = ["Reforma 2018"];
-            sansSerif = ["SFProDisplay Nerd Font"];
+            serif = ["Reforma 1969"];
+            sansSerif = ["Reforma 2018"];
             monospace = ["JetBrainsMono Nerd Font Propo"];
             emoji = ["Apple Color Emoji"];
           };
+          # NixOS's defaultFonts has no system-ui key; keep UI chrome on SF Pro
+          # instead of falling back to Reforma 2018 via sans-serif.
+          localConf = ''
+            <?xml version="1.0"?>
+            <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+            <fontconfig>
+              <alias binding="same">
+                <family>system-ui</family>
+                <prefer>
+                  <family>SFProDisplay Nerd Font</family>
+                </prefer>
+              </alias>
+            </fontconfig>
+          '';
         };
         fontDir.enable = true;
       });

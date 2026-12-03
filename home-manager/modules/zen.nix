@@ -154,6 +154,14 @@ in {
             "zen.workspaces.continue-where-left-off" = true;
             "zen.urlbar.behavior" = "float";
             "signon.rememberSignons" = false;
+            "font.default.x-western" = "sans-serif";
+            "font.name.sans-serif.x-western" = "Reforma 2018";
+            "font.name.serif.x-western" = "Reforma 1969";
+            "font.name.monospace.x-western" = "JetBrainsMono Nerd Font Propo";
+            "font.default.x-unicode" = "sans-serif";
+            "font.name.sans-serif.x-unicode" = "Reforma 2018";
+            "font.name.serif.x-unicode" = "Reforma 1969";
+            "font.name.monospace.x-unicode" = "JetBrainsMono Nerd Font Propo";
           }
           // optionalAttrs host.isDesktop {
             # Route file pickers through xdg-desktop-portal-termfilechooser (Yazi)
@@ -171,6 +179,10 @@ in {
         # Setting --zen-themed-toolbar-bg-transparent supplies the frosted underlay
         # beneath #zen-browser-background while keeping space themes/textures intact.
         userChrome = optionalString host.isDesktop ''
+          :root {
+            font-family: "SFProDisplay Nerd Font", system-ui, sans-serif;
+          }
+
           #main-window[windowtype="navigator:browser"]:not([popup-window]) {
             --zen-themed-toolbar-bg-transparent: light-dark(
               rgba(${theme.backgroundColorLightRGB}, 0.72),
