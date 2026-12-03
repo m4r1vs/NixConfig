@@ -957,11 +957,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796318943,
-        "narHash": "sha256-PsmCQ4LfkZ/0YGVgwXPPol2DcUn+5qx1e/mT3yNMM4U=",
+        "lastModified": 1796319705,
+        "narHash": "sha256-4g3NmAHBNwO3cT5Or5NO9TxujF/7NdRihKzgZZk8y8E=",
         "owner": "m4r1vs",
         "repo": "spotify-player",
-        "rev": "1656a930e7c23a30a206bd9c62c9a4323c2ce74f",
+        "rev": "a92fe692038d1d24e723dddf3f5f53732160f34a",
         "type": "github"
       },
       "original": {
