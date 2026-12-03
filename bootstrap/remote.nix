@@ -46,10 +46,12 @@
 
         echo -e "$GREEN  Welcome to the NixISO installation process :)$RESET"
         echo ""
-        echo -e "   ''${BLUE}1.''${RESET} First, run$CYAN nmtui$RESET to connect to a network (if not using ETH)."
+        echo -e "   ''${BLUE}1.''${RESET} Wired networking comes up by itself via DHCP (there is no"
+        echo -e "      NetworkManager or Wi-Fi here); check it with$CYAN ip a$RESET."
         echo -e "   ''${BLUE}2.''${RESET} Then, use$CYAN lsblk$RESET to determine the disk setup"
         echo -e "      and write it into the $YELLOW disks.nix $RESET file for your host."
-        echo -e "   ''${BLUE}3.''${RESET} You can use$CYAN get_config$RESET to pull your config."
+        echo -e "   ''${BLUE}3.''${RESET} You can use$CYAN get_config$RESET to pull your config,"
+        echo -e "      then enter it with$CYAN cd NixConfig$RESET."
         echo -e "   ''${BLUE}4.''${RESET} Once that is done, run disko (don't forget to set your"
         echo -e "      LUKS password in$YELLOW /tmp/secret.key$RESET though)$RESET:"
         echo ""
@@ -83,8 +85,9 @@
         git add ./hardware-configuration.nix
       '')
       (pkgs.writeShellScriptBin "get_config" ''
-        git clone https://github.com/m4r1vs/nixos
-        cd nixos
+        git clone https://github.com/m4r1vs/NixConfig || exit
+        # A script can't change the caller's directory, so say where to go
+        echo "Cloned into ./NixConfig, continue with: cd NixConfig"
       '')
     ];
   };

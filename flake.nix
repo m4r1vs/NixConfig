@@ -434,10 +434,7 @@
               inputs.nix-index-database.nixosModules.nix-index
 
               {config._module.args = {inherit systemArgs self inputs;};}
-              {
-                services.configured.kmscon.autologin = inputs.nixpkgs.lib.mkForce false;
-                services.getty.autologinUser = systemArgs.username;
-              }
+              {services.getty.autologinUser = systemArgs.username;}
             ]
             ++ nixosModules;
         });
