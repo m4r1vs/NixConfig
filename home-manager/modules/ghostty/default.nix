@@ -50,7 +50,10 @@ in {
         class = "ghostty.default";
         mouse-hide-while-typing = true;
         window-padding-balance = true;
-        background-blur = mkIf isDarwin 35;
+        background-blur =
+          if isDarwin
+          then 35
+          else true;
         window-colorspace = mkIf isDarwin "display-p3";
         link-url = true;
         keybind =

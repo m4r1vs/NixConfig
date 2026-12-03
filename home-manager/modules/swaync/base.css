@@ -28,6 +28,7 @@ slider {
   border-radius: 6px 0 0 6px;
   margin: 18px 0 18px 18px;
   background-color: @background-clr;
+  backdrop-filter: blur(20px);
   color: @foreground-clr;
   padding: 0;
 }
@@ -178,6 +179,7 @@ slider {
   padding: 14px;
   border-radius: 6px;
   background-color: @background-clr;
+  backdrop-filter: blur(20px);
 }
 
 .control-center .widget-title > label {
@@ -207,6 +209,7 @@ slider {
   padding: 14px;
   border-radius: 6px;
   background-color: @background-clr;
+  backdrop-filter: blur(20px);
   margin: 0 18px 18px 18px;
   font-size: 1.1rem;
 }
@@ -232,6 +235,7 @@ slider {
     0 3px 6px rgba(0, 0, 0, 0.26),
     0 3px 6px rgba(0, 0, 0, 0.23);
   background: @background-clr;
+  backdrop-filter: blur(20px);
   margin: 5px 18px;
   padding: 7px 18px 7px 12px;
   border-radius: 6px;
@@ -242,6 +246,7 @@ slider {
     0 3px 6px rgba(0, 0, 0, 0.26),
     0 3px 6px rgba(0, 0, 0, 0.23);
   background: @background-clr;
+  backdrop-filter: blur(20px);
   margin: 5px 18px;
   padding: 7px 18px;
   border-radius: 6px;
@@ -272,6 +277,7 @@ slider {
   border-radius: 6px 0 0 6px;
   color: @foreground-clr;
   background-color: @background-clr;
+  backdrop-filter: blur(20px);
   margin: 5px 0px 5px 0;
 }
 
@@ -427,6 +433,7 @@ slider {
   margin-top: 5px;
   border-radius: 6px;
   background: @background-clr;
+  backdrop-filter: blur(20px);
 }
 
 .control-center-dnd:checked {
