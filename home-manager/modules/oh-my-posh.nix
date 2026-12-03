@@ -239,11 +239,67 @@ in {
         ];
 
         shell_integration = true;
-        enable_cursor_positioning = false; # Disable to allow immediate input after spawning terminal
+        # Cursor row 1 detection is handled in Zsh hooks below without \e[6n] / stty
+        # so immediate input after spawning a terminal is never swallowed or lagged.
+        enable_cursor_positioning = false;
         async = true;
         streaming = 60;
         version = 4;
       };
     };
+
+    programs.zsh.initContent = mkIf config.programs.zsh.enable (mkOrder 1200 ''
+      # Track whether the prompt sits at row 1 (fresh TTY, `clear`/`reset`, or Ctrl+L)
+      # and export POSH_CURSOR_LINE for oh-my-posh without blocking on \e[6n] / stty.
+      zmodload -F zsh/stat b:zstat 2>/dev/null
+      zmodload zsh/datetime 2>/dev/null
+
+      _omp_cursor_at_top=0
+      () {
+        local -a stat
+        if [[ -z ''${_OMP_TTY:-} || $_OMP_TTY != $TTY ]] &&
+          zstat -A stat +ctime -- "$TTY" 2>/dev/null &&
+          (( EPOCHREALTIME - stat[1] < 5 )); then
+          _omp_cursor_at_top=1
+        fi
+      }
+      typeset -gx _OMP_TTY=$TTY
+      _omp_cursor_last_cmd=""
+
+      _omp_cursor_preexec() {
+        _omp_cursor_last_cmd=$2
+      }
+
+      _omp_cursor_precmd() {
+        local last_status=$?
+        emulate -L zsh -o extendedglob
+
+        if (( _omp_cursor_at_top )); then
+          _omp_cursor_at_top=0
+          export POSH_CURSOR_LINE=1
+        elif (( last_status == 0 )) &&
+          [[ $_omp_cursor_last_cmd == [[:space:]]#(command[[:space:]]##)#(clear([[:space:]]##(-x|-T[[:space:]]#[[:graph:]]#))#|reset)[[:space:]]# ]]; then
+          export POSH_CURSOR_LINE=1
+        else
+          export POSH_CURSOR_LINE=2
+        fi
+        _omp_cursor_last_cmd=""
+      }
+
+      autoload -Uz add-zsh-hook
+      add-zsh-hook preexec _omp_cursor_preexec
+      precmd_functions=(_omp_cursor_precmd ''${precmd_functions[@]:#_omp_cursor_precmd})
+
+      _omp_clear_screen() {
+        export POSH_CURSOR_LINE=1
+        (( $+functions[_omp_cleanup_stream] )) && _omp_cleanup_stream
+        (( $+functions[_omp_serve_abort] )) && _omp_serve_abort
+        if (( $+functions[_omp_get_prompt] )); then
+          eval "$(_omp_get_prompt primary --eval)"
+        fi
+        zle .clear-screen
+      }
+      zle -N clear-screen _omp_clear_screen
+    '');
   };
 }
