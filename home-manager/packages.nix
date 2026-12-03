@@ -11,7 +11,6 @@ in {
   home.packages = with pkgs;
     lib.filter (lib.meta.availableOn stdenv.hostPlatform) ([
         # Install on every system:
-        (writeShellScriptBin "date-trivia" ''exec ${scripts.date-trivia} "$@"'')
         (writeShellScriptBin "ls-git" ''exec ${scripts.ls-git} "$@"'')
         (writeShellScriptBin "rebuild" ''exec ${scripts.rebuild} "$@"'')
         pastel # manipulate colors and palettes
@@ -73,7 +72,6 @@ in {
           gnome-font-viewer # View Fonts
           gnome-network-displays # airplay, chromecast, miracast
           gnome-weather # weather forecast
-          gradia # Screenshot annotation tool
           inkscape-with-extensions # maxxed out inkscape
           libnotify # send notifications from terminal
           loupe # Gnome Image Viewer

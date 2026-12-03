@@ -637,6 +637,18 @@ in {
             Keywords = "rotate;orientation;portrait;landscape;horizontal;vertical;pivot;display;monitor;lg;ultragear;";
           };
         };
+        wireless-screen = mkIf config.programs.configured.hyprland.enable {
+          name = "Toggle Wireless Screen";
+          genericName = "Virtual Display & Network Casting";
+          comment = "Create or remove a virtual Hyprland display and launch GNOME Network Displays";
+          icon = "video-display";
+          exec = "${scripts.wireless-screen}";
+          type = "Application";
+          categories = ["Settings" "Utility"];
+          settings = {
+            Keywords = "wireless;screen;display;virtual;cast;miracast;airplay;chromecast;headless;monitor;";
+          };
+        };
         manage-lights = mkIf config.programs.configured.openhue.enable {
           name = "Manage Lights";
           genericName = "Philips Hue Rooms & Scenes";

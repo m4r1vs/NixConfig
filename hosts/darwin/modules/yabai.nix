@@ -197,12 +197,6 @@ in {
         ctrl - f11 | f11
         ctrl - f12 | f12
 
-        lcmd - f1 : ${pkgs.ghostty}/bin/ghostty -e zsh -c "export TERM=xterm-256color; ssh -J 2niveri@rzssh1.informatik.uni-hamburg.de 2niveri@sppc13.informatik.uni-hamburg.de"
-        lcmd - f2 : ${pkgs.ghostty}/bin/ghostty -e ssh mn@nixner.niveri.dev
-        lcmd - f3 : ${pkgs.ghostty}/bin/ghostty -e ssh -p 422 mn@falkenberg.kubenix.niveri.dev
-        lcmd - f4 : ${pkgs.ghostty}/bin/ghostty -e ssh -p 422 mn@stadeln.kubenix.niveri.dev
-        lcmd - f5 : ${pkgs.ghostty}/bin/ghostty -e ssh -p 422 mn@ronhof.kubenix.niveri.dev
-
         lcmd - f6 : open -a ScreenSaverEngine
 
         lcmd - h: yabai -m window --focus west || yabai -m display --focus west

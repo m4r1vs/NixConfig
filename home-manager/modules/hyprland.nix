@@ -797,8 +797,6 @@ in {
 
             (bindd "SUPER + F8" "Like current track on Spotify" (exec "${scripts.spotify-like}"))
             (bindd "SHIFT + F8" "Play a random album of the day" (exec "${scripts.random-album-of-the-day}"))
-
-            (bindd "F7" "Wireless virtual Screen" (exec "${scripts.wireless-screen}"))
           ]
           ++ lib.optionals (host.isDev && systemArgs ? obsidianVault && systemArgs.obsidianVault != null) [
             (bindd "F11" "Toggle Obsidian Neovim Workspace" ''hl.dsp.workspace.toggle_special("obsidian_nvim")'')
