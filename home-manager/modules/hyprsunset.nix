@@ -64,7 +64,7 @@ in {
       Unit = {
         Description = "Apply solar-elevation color temperature to hyprsunset";
         ConditionEnvironment = "WAYLAND_DISPLAY";
-        After = ["hyprsunset.service"];
+        After = [config.wayland.systemd.target "hyprsunset.service"];
         Requires = ["hyprsunset.service"];
         PartOf = [config.wayland.systemd.target "hyprsunset.service"];
       };
