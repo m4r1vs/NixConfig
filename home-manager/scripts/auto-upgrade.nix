@@ -26,18 +26,54 @@ in {
         ];
         text = ''
           export PATH="/run/current-system/sw/bin:$PATH"
+
+          notify_failure() {
+            ${scripts.nixos-notify} -u critical -t 0 "$1" "$2"
+          }
+
+          LOCK_CHANGED=0
+          restore_lock() {
+            if [ "$LOCK_CHANGED" -eq 1 ]; then
+              git checkout -- flake.lock
+            fi
+          }
+
           cd ${flakeDir}
 
-          if ! git diff --quiet -- flake.lock; then
-            ${scripts.nixos-notify} -e "Flake Auto-Update Skipped" "flake.lock has uncommitted local changes."
+          # Compared against HEAD so a staged edit is caught as well: the lock
+          # commit below must only ever contain what nix flake update wrote.
+          if ! git diff --quiet HEAD -- flake.lock; then
+            notify_failure "Flake Auto-Update Skipped" "flake.lock has uncommitted local changes in ${host.flakePath}."
             exit 1
           fi
 
           OLD_HEAD=$(git rev-parse HEAD)
-          git pull --rebase
-          nix flake update
 
-          LOCK_CHANGED=0
+          # A checkout without an upstream branch has nothing to pull or to push to
+          HAS_UPSTREAM=0
+          if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+            HAS_UPSTREAM=1
+          fi
+
+          # --autostash: local edits to other tracked files must not stall the update
+          if [ "$HAS_UPSTREAM" -eq 1 ] && ! git pull --rebase --autostash; then
+            notify_failure "Flake Auto-Update Failed" "git pull --rebase failed in ${host.flakePath}."
+            exit 1
+          fi
+
+          # A local edit that clashes with the pulled commits is left as a conflict
+          # (and kept in git stash); building or committing on top of it is wrong.
+          if [ -n "$(git ls-files --unmerged)" ]; then
+            notify_failure "Flake Auto-Update Stopped" "Local edits in ${host.flakePath} conflict with the pulled changes. They are kept in git stash."
+            exit 1
+          fi
+
+          if ! nix flake update; then
+            git checkout -- flake.lock
+            notify_failure "Flake Auto-Update Failed" "nix flake update failed."
+            exit 1
+          fi
+
           if ! git diff --quiet -- flake.lock; then
             LOCK_CHANGED=1
           fi
@@ -52,19 +88,26 @@ in {
           fi
 
           if ! darwin-rebuild build --flake ${lib.escapeShellArg "${host.flakePath}#${systemArgs.hostname}"}; then
-            if [ "$LOCK_CHANGED" -eq 1 ]; then
-              git checkout -- flake.lock
-            fi
-            ${scripts.nixos-notify} -e "Flake Auto-Update Failed" "darwin-rebuild build failed for ${systemArgs.hostname}."
+            restore_lock
+            notify_failure "Flake Auto-Update Failed" "darwin-rebuild build failed for ${systemArgs.hostname}."
             exit 1
           fi
 
+          PUSH_FAILED=0
           if [ "$LOCK_CHANGED" -eq 1 ]; then
+            # --only: commit flake.lock alone, never other staged or local edits
             git commit --only -m "nix: auto-update" -- flake.lock
-            git push || true
+            if [ "$HAS_UPSTREAM" -eq 1 ] && ! git push; then
+              PUSH_FAILED=1
+            fi
           fi
 
-          ${scripts.nixos-notify} -e "Flake Update Available" "Flake inputs updated successfully and the build succeeded."
+          BODY="Flake inputs updated successfully and the build succeeded."
+          if [ "$PUSH_FAILED" -eq 1 ]; then
+            BODY="Flake inputs updated and the build succeeded (git push failed — push manually)."
+          fi
+
+          ${scripts.nixos-notify} -e "Flake Update Available" "$BODY"
         '';
       }
       else let
@@ -106,7 +149,9 @@ in {
           LOCK_CHANGED=0
           cd ${flakeDir}
 
-          if ! git diff --quiet -- flake.lock; then
+          # Compared against HEAD so a staged edit is caught as well: the lock
+          # commit below must only ever contain what nix flake update wrote.
+          if ! git diff --quiet HEAD -- flake.lock; then
             notify_failure \
               "NixOS Auto-Update Skipped" \
               "flake.lock has uncommitted local changes in ${host.flakePath}."
@@ -121,10 +166,20 @@ in {
             HAS_UPSTREAM=1
           fi
 
-          if [ "$HAS_UPSTREAM" -eq 1 ] && ! git pull --rebase; then
+          # --autostash: local edits to other tracked files must not stall the update
+          if [ "$HAS_UPSTREAM" -eq 1 ] && ! git pull --rebase --autostash; then
             notify_failure \
               "NixOS Auto-Update Failed" \
               "git pull --rebase failed in ${host.flakePath}."
+            exit 1
+          fi
+
+          # A local edit that clashes with the pulled commits is left as a conflict
+          # (and kept in git stash); building or committing on top of it is wrong.
+          if [ -n "$(git ls-files --unmerged)" ]; then
+            notify_failure \
+              "NixOS Auto-Update Stopped" \
+              "Local edits in ${host.flakePath} conflict with the pulled changes. They are kept in git stash."
             exit 1
           fi
 
