@@ -494,17 +494,13 @@
         command -v hey-computer 2>/dev/null || return 1
       }
 
+      ${helpers.keyringState}
+      # A keyring in an unknown state counts as unlocked
       session_unlocked() {
         if pgrep -x hyprlock >/dev/null 2>&1; then
           return 1
         fi
-        local reply
-        reply=$(dbus-send --print-reply --dest=org.freedesktop.secrets \
-          /org/freedesktop/secrets/aliases/default \
-          org.freedesktop.DBus.Properties.Get \
-          string:org.freedesktop.Secret.Collection \
-          string:Locked 2>/dev/null || true)
-        if grep -q "boolean true" <<<"$reply"; then
+        if [ "$(keyring_state)" = locked ]; then
           return 1
         fi
         return 0

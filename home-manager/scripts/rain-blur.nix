@@ -37,18 +37,7 @@ in {
         STALE_REFRESH_TTL=3600
         OFFLINE_FALLBACK_TTL=7200
 
-        ensure_hypr_env() {
-          ${lib.optionalString (host.windowManager == "hyprland") ''
-          if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-            local sig
-            sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' || true)
-            if [ -n "$sig" ]; then
-              export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-            fi
-          fi
-        ''}
-          :
-        }
+        ${lib.optionalString (host.windowManager == "hyprland") helpers.hyprEnv}
 
         current_powermode() {
           ${

@@ -42,32 +42,10 @@ in {
         state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-hc-projects-state.json"
         vault_name=${lib.escapeShellArg vaultName}
 
-        rasi_escape() {
-          printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-        }
-
-        set_placeholder() {
-          printf '\000theme\037entry { placeholder: "%s"; }\n' "$(rasi_escape "$1")"
-        }
-
-        wake_watcher() {
-          pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
-        }
-
-        notify_low() {
-          local summary="$1"
-          local body="$2"
-          ${scripts.nixos-notify} -u low -e -t 2500 -h string:synchronous:hey-computer-projects "$summary" "$body" || true
-        }
-
-        write_state() {
-          local payload="$1"
-          local tmp
-          tmp=$(mktemp "''${state_file}.XXXXXX")
-          chmod 600 "$tmp"
-          printf '%s\n' "$payload" >"$tmp"
-          mv -f "$tmp" "$state_file"
-        }
+        ${helpers.heyComputerMenu {
+          notify = scripts.nixos-notify;
+          tag = "hey-computer-projects";
+        }}
 
         fetch_state() {
           local raw=""
@@ -147,8 +125,7 @@ in {
           fi
 
           jq -r --arg view "$view" '
-            def clean($s): ($s // "" | gsub("[[:cntrl:]]+"; " ") | sub("^ +"; "") | sub(" +$"; ""));
-            def trunc($s; $n): clean($s) as $t | if ($t | length) > $n then ($t[0:$n] + "…") else $t end;
+            ${helpers.heyComputerJq}
             def status_rank($s):
               if $s == "active" then 0
               elif $s == "planning" then 1

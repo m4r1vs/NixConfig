@@ -4,8 +4,9 @@
   helpers,
   ...
 }: let
-  monitorDesc = "LG Electronics LG ULTRAGEAR+ 605NTLEM5160";
-  monitorBase = ''output = "desc:${monitorDesc}", mode = "5120x2880@144.05", position = "auto-up", scale = 2, bitdepth = 10, vrr = 1, sdrbrightness = 1.2, sdr_min_luminance = 0.005, sdr_max_luminance = 300'';
+  lg = helpers.lgUltragear;
+  monitorDesc = lg.description;
+  monitorBase = ''${lg.luaFields}, mode = "${lg.modes.sdr}"'';
   # LG 27GM950B-B OSD Game Mode (VCP 0x15):
   #   0x0f = sRGB, 0x19 = DCI-P3
   osdModeSrgb = "0x0f";
@@ -22,12 +23,8 @@ in {
     text =
       # bash
       ''
-        if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-          sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' || true)
-          if [ -n "$sig" ]; then
-            export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-          fi
-        fi
+        ${helpers.hyprEnv}
+        ensure_hypr_env
 
         monitor_info=$(
           hyprctl monitors -j 2>/dev/null \

@@ -39,32 +39,11 @@ in {
       ''
         state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-hc-schedules-state.json"
 
-        rasi_escape() {
-          printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-        }
-
-        set_placeholder() {
-          printf '\000theme\037entry { placeholder: "%s"; }\n' "$(rasi_escape "$1")"
-        }
-
-        wake_watcher() {
-          pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
-        }
-
-        notify_low() {
-          local summary="$1"
-          local body="$2"
-          ${scripts.nixos-notify} -u low -e -t 3000 -h string:synchronous:hey-computer-schedules "$summary" "$body" || true
-        }
-
-        write_state() {
-          local payload="$1"
-          local tmp
-          tmp=$(mktemp "''${state_file}.XXXXXX")
-          chmod 600 "$tmp"
-          printf '%s\n' "$payload" >"$tmp"
-          mv -f "$tmp" "$state_file"
-        }
+        ${helpers.heyComputerMenu {
+          notify = scripts.nixos-notify;
+          tag = "hey-computer-schedules";
+          timeout = 3000;
+        }}
 
         fetch_state() {
           local raw=""
@@ -81,30 +60,8 @@ in {
           local name="$1"
           if [ -f "$state_file" ]; then
             jq -r --arg name "$name" '
-              def title_case($s):
-                ($s | gsub("[-_]+"; " ") | split(" ")
-                 | map(if length > 0 then (.[0:1] | ascii_upcase) + .[1:] else "" end)
-                 | join(" "));
-              (.[] | select(.name == $name)
-               | if (.managed // false) == true then
-                   if .name == "morning-digest" then "Morning Brief"
-                   elif .name == "pre-daily" then "Pre-Daily Brief"
-                   elif .name == "pre-meeting" then "Pre-Meeting Dossier"
-                   elif .name == "evening-wrapup" then "Evening Wrap-Up"
-                   elif .name == "tornqvist-monthly" then "Törnqvist Coffee"
-                   elif .name == "weekly-distill" then "Weekly Distill"
-                   elif (.title // "") != "" then .title
-                   else title_case(.name)
-                   end
-                 elif (.title // "") != "" then .title
-                 elif .name == "morning-digest" then "Morning Brief"
-                 elif .name == "pre-daily" then "Pre-Daily Brief"
-                 elif .name == "pre-meeting" then "Pre-Meeting Dossier"
-                 elif .name == "evening-wrapup" then "Evening Wrap-Up"
-                 elif .name == "tornqvist-monthly" then "Törnqvist Coffee"
-                 elif .name == "weekly-distill" then "Weekly Distill"
-                 else title_case(.name)
-                 end)
+              ${helpers.heyComputerScheduleJq}
+              .[] | select(.name == $name) | schedule_title(.title)
             ' "$state_file" 2>/dev/null | head -n 1 || printf '%s' "$name"
           else
             printf '%s' "$name"
@@ -202,11 +159,8 @@ in {
           if [ "$count" -gt 0 ]; then
             set_placeholder "Scheduled Actions — Enter inspect · Alt+r run · Alt+p pause · Alt+m menu"
             jq -r '
-              def clean($s): ($s // "" | gsub("[[:cntrl:]]+"; " ") | sub("^ +"; "") | sub(" +$"; ""));
-              def title_case($s):
-                ($s | gsub("[-_]+"; " ") | split(" ")
-                 | map(if length > 0 then (.[0:1] | ascii_upcase) + .[1:] else "" end)
-                 | join(" "));
+              ${helpers.heyComputerJq}
+              ${helpers.heyComputerScheduleJq}
               def fmt_epoch($v):
                 if $v == null then ""
                 else
@@ -217,27 +171,7 @@ in {
 
               .[]
               | (.name // "") as $name
-              | (
-                  if ((.managed // false) == true) then
-                    if $name == "morning-digest" then "Morning Brief"
-                    elif $name == "pre-daily" then "Pre-Daily Brief"
-                    elif $name == "pre-meeting" then "Pre-Meeting Dossier"
-                    elif $name == "evening-wrapup" then "Evening Wrap-Up"
-                    elif $name == "tornqvist-monthly" then "Törnqvist Coffee"
-                    elif $name == "weekly-distill" then "Weekly Distill"
-                    elif (.title // "") != "" then clean(.title)
-                    else title_case($name)
-                    end
-                  elif (.title // "") != "" then clean(.title)
-                  elif $name == "morning-digest" then "Morning Brief"
-                  elif $name == "pre-daily" then "Pre-Daily Brief"
-                  elif $name == "pre-meeting" then "Pre-Meeting Dossier"
-                  elif $name == "evening-wrapup" then "Evening Wrap-Up"
-                  elif $name == "tornqvist-monthly" then "Törnqvist Coffee"
-                  elif $name == "weekly-distill" then "Weekly Distill"
-                  else title_case($name)
-                  end
-                ) as $title
+              | schedule_title(clean(.title)) as $title
               | ((.running // false) == true) as $running
               | (.enabled != false) as $enabled
               | ((.managed // false) == true) as $managed
@@ -249,12 +183,7 @@ in {
                   if $running then "󱚣"
                   elif ($fails > 0 or $last_st == "failed") then "󰅚"
                   elif ($enabled | not) then "󰏤"
-                  elif $name == "morning-digest" then "󰖨"
-                  elif $name == "pre-daily" then "󰃭"
-                  elif $name == "pre-meeting" then "󰃰"
-                  elif $name == "evening-wrapup" then "󰖚"
-                  elif $name == "tornqvist-monthly" then "󰅶"
-                  elif $name == "weekly-distill" then "󰧑"
+                  elif schedule_icon($name) != null then schedule_icon($name)
                   elif ($mode == "reminder" or .max_runs == 1 or ((.schedule_spec // "") | startswith("in ") or startswith("at "))) then "󰂚"
                   else "󰔟"
                   end

@@ -19,19 +19,27 @@ in {
         pkgs.procps
       ];
       text = ''
-        hour=$(date +%-H)
-
-        if (( hour >= 5 && hour < 13 )); then
-          GOODBYE_STRING="Goodbye  "
-        elif (( hour >= 13 && hour < 16 )); then
-          GOODBYE_STRING="Enjoy your Day  "
-        elif (( hour >= 16 && hour < 21 )); then
-          GOODBYE_STRING="Enjoy your Evening 󰖚 "
-        elif (( hour >= 21 || hour < 5 )); then
-          GOODBYE_STRING="Goodnight, Nightowl 󰖔 "
-        else
-          GOODBYE_STRING="Goodbye, Time-traveller  "
-        fi
+        ${helpers.timeGreeting {
+          slots = [
+            {
+              from = 5;
+              to = 13;
+              text = "Goodbye  ";
+            }
+            {
+              from = 13;
+              to = 16;
+              text = "Enjoy your Day  ";
+            }
+            {
+              from = 16;
+              to = 21;
+              text = "Enjoy your Evening 󰖚 ";
+            }
+          ];
+          night = "Goodnight, Nightowl 󰖔 ";
+        }}
+        GOODBYE_STRING=$(time_greeting)
 
         ${scripts.nixos-notify} -u low -e -t 10000 -h string:synchronous:startup-script "$GOODBYE_STRING" "I'm gracefully closing everything..." || true
 

@@ -1,4 +1,5 @@
 {
+  helpers,
   host,
   pkgs,
   lib,
@@ -246,7 +247,7 @@
         ''
           mkdir -p "$HOME/.theme/waybar"
           echo "@define-color primary-color $PRIMARY_COLOR_HEX;@define-color secondary-color $SECONDARY_COLOR_HEX;" > "$HOME/.theme/waybar/colors.css"
-          pkill -SIGUSR2 waybar
+          ${helpers.waybarSignal "SIGUSR2"}
 
           mkdir -p "$HOME/.theme/swaync"
           echo "@define-color primary-clr $PRIMARY_COLOR_HEX;@define-color secondary-clr $SECONDARY_COLOR_HEX;" > "$HOME/.theme/swaync/colors.css"

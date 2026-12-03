@@ -10,19 +10,22 @@
   hasHeyComputer =
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
+  # Hyprland: helpers.captureRegion (freeze, slurp, grim); macOS: screencapture
+  capturesRegion = !host.isDarwin && config.configured.hyprland.enable;
 in {
   ocr-screenshot = pkgs.writeShellScript "ocr-screenshot" ''
     WORK=$(mktemp -d "''${XDG_RUNTIME_DIR:-/tmp}/ocr.XXXXXX")
     chmod 700 "$WORK"
-    FREEZE_PID=""
-    cleanup_freeze() {
-      if [ -n "$FREEZE_PID" ]; then
-        kill "$FREEZE_PID" 2>/dev/null || true
-        wait "$FREEZE_PID" 2>/dev/null || true
-        FREEZE_PID=""
-      fi
+    ${
+      if capturesRegion
+      then ''
+        ${helpers.captureRegion}
+        trap 'cleanup_freeze; rm -rf "$WORK"' EXIT
+      ''
+      else ''
+        trap 'rm -rf "$WORK"' EXIT
+      ''
     }
-    trap 'cleanup_freeze; rm -rf "$WORK"' EXIT
     TMP_IMG="$WORK/ocr.png"
 
     if [ "''${1-}" = "sleep-because-rofi" ]; then
@@ -37,25 +40,15 @@ in {
           exit 0
         fi
       ''
-      else if config.configured.hyprland.enable
+      else if capturesRegion
       then ''
-        # Capture synchronously instead of hyprshot, which backgrounds grim and
-        # exits as soon as slurp closes (racing against 5K PNG writes).
-        ${pkgs.hyprpicker}/bin/hyprpicker -r -z -q >/dev/null 2>&1 &
-        FREEZE_PID=$!
-        sleep 0.15
-
-        if ! GEOM="$(${pkgs.slurp}/bin/slurp -d 2>/dev/null)" || [ -z "$GEOM" ]; then
-          cleanup_freeze
-          ${scripts.nixos-notify} -u low -e -h string:synchronous:ocr-cancelled "OCR Cancelled"
-          exit 0
-        fi
-
-        if ! ${pkgs.grim}/bin/grim -g "$GEOM" "$TMP_IMG"; then
-          cleanup_freeze
-          exit 1
-        fi
-        cleanup_freeze
+        capture_region "$TMP_IMG" || case $? in
+          1)
+            ${scripts.nixos-notify} -u low -e -h string:synchronous:ocr-cancelled "OCR Cancelled"
+            exit 0
+            ;;
+          *) exit 1 ;;
+        esac
       ''
       else ''
         echo "Unsupported Desktop Environment"

@@ -5,7 +5,7 @@
   ...
 }: let
   # LG 27GM950B-B (external display synced with laptop backlight in SDR mode)
-  lgMonitorDesc = "LG Electronics LG ULTRAGEAR+ 605NTLEM5160";
+  lgMonitorDesc = helpers.lgUltragear.description;
 in {
   sync-external-brightness = helpers.mkScript {
     name = "sync-external-brightness";
@@ -19,6 +19,7 @@ in {
     text =
       # bash
       ''
+        ${helpers.hyprEnv}
         debounce=false
         if [ "''${1:-}" = "--debounce" ]; then
           debounce=true
@@ -57,12 +58,7 @@ in {
         exec 9>"$lock_file"
         flock -n 9 || exit 0
 
-        if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-          sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' || true)
-          if [ -n "$sig" ]; then
-            export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-          fi
-        fi
+        ensure_hypr_env
 
         last_applied=""
         first=true

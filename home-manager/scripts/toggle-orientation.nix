@@ -4,10 +4,11 @@
   helpers,
   ...
 }: let
-  monitorDesc = "LG Electronics LG ULTRAGEAR+ 605NTLEM5160";
-  monitorBase = ''output = "desc:${monitorDesc}", position = "auto-up", scale = 2, bitdepth = 10, vrr = 1, sdrbrightness = 1.2, sdr_min_luminance = 0.005, sdr_max_luminance = 300'';
-  sdrMode = "5120x2880@144.05";
-  hdrMode = "5120x2880@60.02";
+  lg = helpers.lgUltragear;
+  monitorDesc = lg.description;
+  monitorBase = lg.luaFields;
+  sdrMode = lg.modes.sdr;
+  hdrMode = lg.modes.hdr;
 in {
   toggle-orientation = helpers.mkScript {
     name = "toggle-orientation";
@@ -19,12 +20,8 @@ in {
     text =
       # bash
       ''
-        if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-          sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' || true)
-          if [ -n "$sig" ]; then
-            export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-          fi
-        fi
+        ${helpers.hyprEnv}
+        ensure_hypr_env
 
         monitor_info=$(
           hyprctl monitors -j 2>/dev/null \

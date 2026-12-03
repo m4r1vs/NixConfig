@@ -36,6 +36,7 @@ with lib; let
     ${pkgs.libnotify}/bin/notify-send -e --app-name=hey-computer --urgency=low --expire-time=2000 "Ask Computer" "Wakeword: $label" || true
     ${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
   '';
+  lgUltragear = import ../lgUltragear.nix {inherit lib;};
   # pamixer stops at 100% unless it is told to boost
   boost = cfg.maxVolume > 100;
   volumeUp = "${pkgs.pamixer}/bin/pamixer ${optionalString boost "--allow-boost --set-limit ${toString cfg.maxVolume} "}-i 5";
@@ -690,18 +691,12 @@ in {
             position = "auto-up";
             scale = 1.5;
           }
-          {
-            output = "desc:LG Electronics LG ULTRAGEAR+ 605NTLEM5160"; # External LG at home
-            mode = "5120x2880@144.05";
-            position = "auto-up";
-            scale = 2;
-            bitdepth = 10;
-            cm = "srgb";
-            vrr = 1;
-            sdrbrightness = 1.2;
-            sdr_min_luminance = 0.005;
-            sdr_max_luminance = 300;
-          }
+          (lgUltragear.settings
+            // {
+              inherit (lgUltragear) output; # External LG at home (27GM950B-B)
+              mode = lgUltragear.modes.sdr;
+              cm = "srgb";
+            })
           {
             output = ""; # Everything Else Auto
             mode = "highres";

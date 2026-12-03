@@ -28,39 +28,8 @@
           ${scripts.nixos-notify} -u "$urgency" -e -t 4000 -i "$icon" -h string:synchronous:manage-lights "$summary" "$body"
         }
 
-        rasi_escape() {
-          printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-        }
-
-        set_placeholder() {
-          printf '\000theme\037entry { placeholder: "%s"; }\n' "$(rasi_escape "$1")"
-        }
-
-        # Match openhue/config.go resolution ($XDG_CONFIG_HOME/openhue/config.yaml or ~/.openhue/config.yaml)
-        find_config() {
-          if [ -n "''${XDG_CONFIG_HOME:-}" ] && [ -f "''${XDG_CONFIG_HOME}/openhue/config.yaml" ]; then
-            printf '%s' "''${XDG_CONFIG_HOME}/openhue/config.yaml"
-          elif [ -f "''${HOME}/.openhue/config.yaml" ]; then
-            printf '%s' "''${HOME}/.openhue/config.yaml"
-          elif [ -f "''${HOME}/.config/openhue/config.yaml" ]; then
-            printf '%s' "''${HOME}/.config/openhue/config.yaml"
-          fi
-        }
-
-        read_cfg_key() {
-          local file="$1"
-          local key="$2"
-          awk -F: -v k="$key" '
-            tolower($1) ~ "^[[:space:]]*" k "[[:space:]]*$" {
-              sub(/^[^:]*:[[:space:]]*/, "")
-              gsub(/^["\047]|["\047][[:space:]]*$/, "")
-              gsub(/[[:space:]]+$/, "")
-              print
-              exit
-            }
-          ' "$file"
-        }
-
+        ${helpers.rofiPlaceholder}
+        ${helpers.hueBridge {maxTime = 4;}}
         cfg_file=$(find_config)
         bridge=""
         api_key=""
@@ -68,35 +37,6 @@
           bridge=$(read_cfg_key "$cfg_file" "bridge")
           api_key=$(read_cfg_key "$cfg_file" "key")
         fi
-
-        bridge_put() {
-          local path="$1"
-          local body="$2"
-          [ -n "$bridge" ] && [ -n "$api_key" ] || return 1
-
-          local resp http_code json_body
-          resp=$(curl -sk --max-time 4 -w '\n%{http_code}' \
-            -X PUT \
-            -H "hue-application-key: ''${api_key}" \
-            -H "Content-Type: application/json" \
-            -d "$body" \
-            "https://''${bridge}/clip/v2/resource/''${path}" 2>/dev/null) || return 1
-
-          http_code=$(printf '%s\n' "$resp" | tail -n 1)
-          json_body=$(printf '%s\n' "$resp" | sed '$d')
-
-          case "$http_code" in
-            2??)
-              if [ -n "$json_body" ] && printf '%s' "$json_body" | jq -e '(.errors // []) | length > 0' >/dev/null 2>&1; then
-                return 1
-              fi
-              return 0
-              ;;
-            *)
-              return 1
-              ;;
-          esac
-        }
 
         fetch_state() {
           local tmp_dir rooms_out smart_out pid_rooms pid_smart rc_rooms
@@ -109,8 +49,7 @@
 
           pid_smart=""
           if [ -n "$bridge" ] && [ -n "$api_key" ]; then
-            curl -sk --max-time 4 -H "hue-application-key: ''${api_key}" \
-              "https://''${bridge}/clip/v2/resource/smart_scene" >"$smart_out" 2>/dev/null &
+            bridge_get "smart_scene" >"$smart_out" &
             pid_smart=$!
           else
             printf '{"data":[]}\n' >"$smart_out"

@@ -74,6 +74,340 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     if isDarwin
     then "/usr/bin/open"
     else "${pkgs.xdg-utils}/bin/xdg-open";
+
+  /*
+  Shell helpers for logic that several scripts share. Each one is a string
+  to interpolate into a script's text, in one of two shapes:
+  - a command (waybarSignal, wakeHeyComputerWatcher) that never fails, so it
+    is safe anywhere, including `sh -c` strings and strict scripts;
+  - a block of bash function definitions (hyprEnv, keyringState, …), to
+    interpolate once before the functions are called. Functions keep the
+    names the scripts already used.
+  Both work in strict mkScript scripts and in plain writeShellScript ones:
+  tools are absolute store paths (no runtimeInputs needed), a lookup that
+  finds nothing returns 0 (only functions documented to report a failure
+  return non-zero), and the attributes are lazy, so a script only pulls in
+  the packages of the helpers it uses (several are Linux-only).
+  */
+
+  /*
+  The next two find the running Hyprland for hyprctl, exporting
+  HYPRLAND_INSTANCE_SIGNATURE, and leave it as it was when none runs.
+  hyprEnv defines ensure_hypr_env, for scripts started outside the session
+  (systemd units, timers): only when the variable is unset, it takes the
+  first instance.
+  */
+  hyprEnv =
+    # bash
+    ''
+      ensure_hypr_env() {
+        if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+          local sig
+          sig=$(${pkgs.hyprland}/bin/hyprctl instances -j 2>/dev/null | ${pkgs.jq}/bin/jq -r '.[0].instance // empty' || true)
+          if [ -n "$sig" ]; then
+            export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+          fi
+        fi
+      }
+    '';
+
+  # Defines use_live_hyprland_instance, for long-running services whose
+  # signature may name a Hyprland that is gone: keeps it if that one still
+  # runs, else takes the one on WAYLAND_DISPLAY, else the first
+  hyprLiveInstance =
+    # bash
+    ''
+      use_live_hyprland_instance() {
+        local instances sig
+        instances=$(${pkgs.hyprland}/bin/hyprctl instances -j 2>/dev/null) || return 0
+        sig=$(${pkgs.jq}/bin/jq -r --arg sig "''${HYPRLAND_INSTANCE_SIGNATURE:-}" --arg wl "''${WAYLAND_DISPLAY:-}" \
+          '(map(select(.instance == $sig)) + map(select(.wl_socket == $wl)) + .)[0].instance // empty' <<<"$instances" 2>/dev/null || true)
+        if [ -n "$sig" ]; then
+          export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+        fi
+      }
+    '';
+
+  /*
+  Sends a signal to Waybar, e.g. "RTMIN+8" to refresh the custom module with
+  `signal = 8`, or "SIGUSR2" to reload its style. Waybar runs as `waybar` or,
+  wrapped, `.waybar-wrapped` (15 characters, the most a process name keeps);
+  matching the whole name spares waybar-mpris, which a signal it does not
+  handle would kill (and Waybar then restarts the media module).
+  */
+  waybarSignal = signal: "${pkgs.procps}/bin/pkill -${signal} -x 'waybar|\\.waybar-wrapped' || true";
+
+  # Wakes `waybar-hey-computer watch`, so the module shows a change at once
+  wakeHeyComputerWatcher = "${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true";
+
+  /*
+  Defines keyring_state, which prints whether the default Secret Service
+  collection is `unlocked`, `locked` or `unknown` (no reply, D-Bus error).
+  It always returns 0; each caller decides what `unknown` means.
+  */
+  keyringState =
+    # bash
+    ''
+      keyring_state() {
+        local reply
+        reply=$(${pkgs.dbus}/bin/dbus-send --print-reply --dest=org.freedesktop.secrets \
+          /org/freedesktop/secrets/aliases/default \
+          org.freedesktop.DBus.Properties.Get \
+          string:org.freedesktop.Secret.Collection \
+          string:Locked 2>/dev/null || true)
+        case "$reply" in
+          *"boolean false"*) printf 'unlocked\n' ;;
+          *"boolean true"*) printf 'locked\n' ;;
+          *) printf 'unknown\n' ;;
+        esac
+      }
+    '';
+
+  /*
+  Defines time_greeting, which prints the `text` of the first slot whose
+  hours [from, to) contain the current hour, and `night` outside all of them.
+  */
+  timeGreeting = {
+    slots,
+    night,
+  }:
+  # bash
+  ''
+    time_greeting() {
+      local hour
+      hour=$((10#$(${pkgs.coreutils}/bin/date +%H)))
+      ${lib.concatMapStringsSep "\n  " (slot: "if (( hour >= ${toString slot.from} && hour < ${toString slot.to} )); then printf '%s' ${lib.escapeShellArg slot.text}; return 0; fi") slots}
+      printf '%s' ${lib.escapeShellArg night}
+    }
+  '';
+
+  # Defines rasi_escape and set_placeholder, which sets the input placeholder
+  # of a rofi script mode
+  rofiPlaceholder =
+    # bash
+    ''
+      rasi_escape() {
+        printf '%s' "$1" | ${pkgs.gnused}/bin/sed 's/\\/\\\\/g; s/"/\\"/g'
+      }
+
+      set_placeholder() {
+        printf '\000theme\037entry { placeholder: "%s"; }\n' "$(rasi_escape "$1")"
+      }
+    '';
+
+  /*
+  What the hey-computer rofi menus share: rofiPlaceholder, plus wake_watcher,
+  notify_low SUMMARY BODY (a low-urgency toast through `notify`, replacing the
+  menu's previous one) and write_state JSON (atomically, to the script's
+  $state_file).
+  */
+  heyComputerMenu = {
+    notify,
+    tag,
+    timeout ? 2500,
+  }:
+    rofiPlaceholder
+    # bash
+    + ''
+
+      wake_watcher() {
+        ${wakeHeyComputerWatcher}
+      }
+
+      notify_low() {
+        local summary="$1"
+        local body="$2"
+        ${notify} -u low -e -t ${toString timeout} -h string:synchronous:${tag} "$summary" "$body" || true
+      }
+
+      write_state() {
+        local payload="$1"
+        local tmp
+        tmp=$(${pkgs.coreutils}/bin/mktemp "''${state_file}.XXXXXX")
+        ${pkgs.coreutils}/bin/chmod 600 "$tmp"
+        printf '%s\n' "$payload" >"$tmp"
+        ${pkgs.coreutils}/bin/mv -f "$tmp" "$state_file"
+      }
+    '';
+
+  /*
+  jq definitions for the hey-computer menus, to put at the start of a jq
+  program. Contains no single quotes, so it fits inside '…'.
+  */
+  heyComputerJq =
+    # jq
+    ''
+      def clean($s): ($s // "" | gsub("[[:cntrl:]]+"; " ") | sub("^ +"; "") | sub(" +$"; ""));
+      def trunc($s; $n): clean($s) as $t | if ($t | length) > $n then ($t[0:$n] + "…") else $t end;
+      def fmt_rel($ts_ms; $now_ms):
+        (($now_ms - $ts_ms) / 1000 | floor) as $d |
+        if $ts_ms <= 0 then ""
+        elif $d < 60 then "just now"
+        elif $d < 3600 then "\($d / 60 | floor)m ago"
+        elif $d < 86400 then "\($d / 3600 | floor)h ago"
+        elif $d < 172800 then "yesterday"
+        elif $d < 604800 then "\($d / 86400 | floor)d ago"
+        else (($ts_ms / 1000) | floor | strflocaltime("%b %d"))
+        end;
+    '';
+
+  # jq definitions for the schedules hey-computer runs, same rules as heyComputerJq
+  heyComputerScheduleJq =
+    # jq
+    ''
+      def title_case($s):
+        ($s | gsub("[-_]+"; " ") | split(" ")
+         | map(if length > 0 then (.[0:1] | ascii_upcase) + .[1:] else "" end)
+         | join(" "));
+      # Built-in schedules by name: their display title and icon, or null
+      def builtin_schedule_title($name):
+        {
+          "morning-digest": "Morning Brief",
+          "pre-daily": "Pre-Daily Brief",
+          "pre-meeting": "Pre-Meeting Dossier",
+          "evening-wrapup": "Evening Wrap-Up",
+          "tornqvist-monthly": "Törnqvist Coffee",
+          "weekly-distill": "Weekly Distill"
+        }[$name];
+      def schedule_icon($name):
+        {
+          "morning-digest": "󰖨",
+          "pre-daily": "󰃭",
+          "pre-meeting": "󰃰",
+          "evening-wrapup": "󰖚",
+          "tornqvist-monthly": "󰅶",
+          "weekly-distill": "󰧑"
+        }[$name];
+      # Title of the schedule `.`, given its own title as $title: a managed
+      # schedule prefers the built-in title, an agent-created one its own
+      def schedule_title($title):
+        (.name // "") as $name
+        | builtin_schedule_title($name) as $builtin
+        | if (.managed // false) == true then
+            ($builtin // (if (.title // "") != "" then $title else title_case($name) end))
+          elif (.title // "") != "" then $title
+          else ($builtin // title_case($name))
+          end;
+    '';
+
+  /*
+  Defines the Hue bridge helpers of openhue's config: find_config,
+  read_cfg_key FILE KEY, and, once the script has set $bridge and $api_key,
+  bridge_get PATH [CURL_ARGS…] and bridge_put PATH JSON (status 1 on any
+  error). The key reaches curl through a file descriptor, never its argv,
+  where `ps` would show it. -k because the bridge's certificate is self-signed.
+  */
+  hueBridge = {maxTime}:
+  # bash
+  ''
+    # Match openhue/config.go resolution ($XDG_CONFIG_HOME/openhue/config.yaml or ~/.openhue/config.yaml)
+    find_config() {
+      if [ -n "''${XDG_CONFIG_HOME:-}" ] && [ -f "''${XDG_CONFIG_HOME}/openhue/config.yaml" ]; then
+        printf '%s' "''${XDG_CONFIG_HOME}/openhue/config.yaml"
+      elif [ -f "''${HOME}/.openhue/config.yaml" ]; then
+        printf '%s' "''${HOME}/.openhue/config.yaml"
+      elif [ -f "''${HOME}/.config/openhue/config.yaml" ]; then
+        printf '%s' "''${HOME}/.config/openhue/config.yaml"
+      fi
+    }
+
+    read_cfg_key() {
+      local file="$1"
+      local key="$2"
+      ${pkgs.gawk}/bin/awk -F: -v k="$key" '
+        tolower($1) ~ "^[[:space:]]*" k "[[:space:]]*$" {
+          sub(/^[^:]*:[[:space:]]*/, "")
+          gsub(/^["\047]|["\047][[:space:]]*$/, "")
+          gsub(/[[:space:]]+$/, "")
+          print
+          exit
+        }
+      ' "$file"
+    }
+
+    # printf is a builtin, so the key is in no process's argv
+    hue_key_header() {
+      printf 'hue-application-key: %s\n' "$api_key"
+    }
+
+    bridge_get() {
+      local path="$1"
+      shift
+      ${pkgs.curl}/bin/curl -sk --max-time ${toString maxTime} "$@" \
+        -H @<(hue_key_header) \
+        "https://''${bridge}/clip/v2/resource/''${path}" 2>/dev/null
+    }
+
+    bridge_put() {
+      local path="$1"
+      local body="$2"
+      [ -n "$bridge" ] && [ -n "$api_key" ] || return 1
+
+      local resp http_code json_body
+      resp=$(${pkgs.curl}/bin/curl -sk --max-time ${toString maxTime} -w '\n%{http_code}' \
+        -X PUT \
+        -H @<(hue_key_header) \
+        -H "Content-Type: application/json" \
+        -d "$body" \
+        "https://''${bridge}/clip/v2/resource/''${path}" 2>/dev/null) || return 1
+
+      http_code=$(printf '%s\n' "$resp" | ${pkgs.coreutils}/bin/tail -n 1)
+      json_body=$(printf '%s\n' "$resp" | ${pkgs.gnused}/bin/sed '$d')
+
+      case "$http_code" in
+        2??)
+          if [ -n "$json_body" ] && printf '%s' "$json_body" | ${pkgs.jq}/bin/jq -e '(.errors // []) | length > 0' >/dev/null 2>&1; then
+            return 1
+          fi
+          return 0
+          ;;
+        *)
+          return 1
+          ;;
+      esac
+    }
+  '';
+
+  /*
+  Defines capture_region FILE: freezes the screen, lets the user select a
+  region with slurp and saves it to FILE with grim, synchronously (hyprshot
+  backgrounds grim and exits as soon as slurp closes, racing against 5K PNG
+  writes). Returns 1 if the selection was cancelled and 2 if grim failed. The
+  script should `trap cleanup_freeze EXIT`, so no frozen screen outlives it.
+  */
+  captureRegion =
+    # bash
+    ''
+      FREEZE_PID=""
+      cleanup_freeze() {
+        if [ -n "$FREEZE_PID" ]; then
+          kill "$FREEZE_PID" 2>/dev/null || true
+          wait "$FREEZE_PID" 2>/dev/null || true
+          FREEZE_PID=""
+        fi
+      }
+
+      capture_region() {
+        local geom
+        ${pkgs.hyprpicker}/bin/hyprpicker -r -z -q >/dev/null 2>&1 &
+        FREEZE_PID=$!
+        ${pkgs.coreutils}/bin/sleep 0.15
+
+        if ! geom="$(${pkgs.slurp}/bin/slurp -d 2>/dev/null)" || [ -z "$geom" ]; then
+          cleanup_freeze
+          return 1
+        fi
+        if ! ${pkgs.grim}/bin/grim -g "$geom" "$1"; then
+          cleanup_freeze
+          return 2
+        fi
+        cleanup_freeze
+      }
+    '';
+
+  lgUltragear = import ./lgUltragear.nix {inherit lib;};
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
+  inherit hyprEnv hyprLiveInstance waybarSignal wakeHeyComputerWatcher keyringState timeGreeting;
+  inherit rofiPlaceholder heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion lgUltragear;
 }

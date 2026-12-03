@@ -41,6 +41,8 @@ Every host in `flake.nix` defines a `systemArgs` attrset (username, git identity
 
 Script files also receive `helpers` from `home-manager/scriptLib.nix`: prefer `helpers.mkScript { name; text; runtimeInputs; }` for new scripts (strict bash + build-time shellcheck; `$out` is the script file, so `${scripts.x}` keeps working), `helpers.playSound "clipboard"` for system sounds and `helpers.clipboard.copy`/`.paste` for the session's clipboard. Older scripts still use `pkgs.writeShellScript`; migrate them one at a time.
 
+Logic that several scripts share lives in `helpers` as strings to interpolate into the script text: commands (`waybarSignal "RTMIN+8"`, `wakeHeyComputerWatcher`) or blocks of bash functions (`hyprEnv` → `ensure_hypr_env`, `hyprLiveInstance`, `keyringState`, `timeGreeting`, `rofiPlaceholder`, `heyComputerMenu`, `hueBridge`, `captureRegion`), plus the jq defs `heyComputerJq`/`heyComputerScheduleJq` and the LG monitor data `lgUltragear` (also read by `modules/hyprland.nix`). Reuse them instead of copying a block into another script; the comment above them in scriptLib.nix explains the conventions.
+
 ### Hosts (`flake.nix` + `hosts/`)
 
 - `worknix`, `nixpad`, `desknix` — graphical x86 workstations (Hyprland).

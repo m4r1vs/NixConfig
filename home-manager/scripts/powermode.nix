@@ -45,8 +45,9 @@ in {
 
         # Waybar's custom/powermode module refreshes on SIGRTMIN+11.
         refresh_waybar() {
-          pkill -RTMIN+11 -x '\.?waybar(-wrapped)?' || true
+          ${helpers.waybarSignal "RTMIN+11"}
         }
+        ${lib.optionalString (host.windowManager == "hyprland") helpers.hyprEnv}
 
         apply_cpufreq() {
           ${lib.optionalString hasCpufreqHelper ''
@@ -71,13 +72,9 @@ in {
         apply_hyprland() {
           ${lib.optionalString (host.windowManager == "hyprland") ''
           local mode="$1"
+          ensure_hypr_env
           if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-            local sig
-            sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' || true)
-            if [ -z "$sig" ]; then
-              return 0
-            fi
-            export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+            return 0
           fi
 
           local visuals="true"

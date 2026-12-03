@@ -27,31 +27,7 @@ credentials never enter the LLM's context.
           exit 1
         }
 
-        # Match openhue/config.go resolution ($XDG_CONFIG_HOME/openhue/config.yaml or ~/.openhue/config.yaml)
-        find_config() {
-          if [ -n "''${XDG_CONFIG_HOME:-}" ] && [ -f "''${XDG_CONFIG_HOME}/openhue/config.yaml" ]; then
-            printf '%s' "''${XDG_CONFIG_HOME}/openhue/config.yaml"
-          elif [ -f "''${HOME}/.openhue/config.yaml" ]; then
-            printf '%s' "''${HOME}/.openhue/config.yaml"
-          elif [ -f "''${HOME}/.config/openhue/config.yaml" ]; then
-            printf '%s' "''${HOME}/.config/openhue/config.yaml"
-          fi
-        }
-
-        read_cfg_key() {
-          local file="$1"
-          local key="$2"
-          awk -F: -v k="$key" '
-            tolower($1) ~ "^[[:space:]]*" k "[[:space:]]*$" {
-              sub(/^[^:]*:[[:space:]]*/, "")
-              gsub(/^["\047]|["\047][[:space:]]*$/, "")
-              gsub(/[[:space:]]+$/, "")
-              print
-              exit
-            }
-          ' "$file"
-        }
-
+        ${helpers.hueBridge {maxTime = 5;}}
         cfg_file=""
         cfg_file=$(find_config)
         [ -n "$cfg_file" ] || die "Hue Bridge is not configured (run openhue setup)."
@@ -61,40 +37,6 @@ credentials never enter the LLM's context.
         bridge=$(read_cfg_key "$cfg_file" "bridge")
         api_key=$(read_cfg_key "$cfg_file" "key")
         [ -n "$bridge" ] && [ -n "$api_key" ] || die "Incomplete openhue config at $cfg_file."
-
-        bridge_get() {
-          local path="$1"
-          curl -fsSk --max-time 5 \
-            -H "hue-application-key: ''${api_key}" \
-            "https://''${bridge}/clip/v2/resource/''${path}" 2>/dev/null
-        }
-
-        bridge_put() {
-          local path="$1"
-          local body="$2"
-          local resp http_code json_body
-          resp=$(curl -sk --max-time 5 -w '\n%{http_code}' \
-            -X PUT \
-            -H "hue-application-key: ''${api_key}" \
-            -H "Content-Type: application/json" \
-            -d "$body" \
-            "https://''${bridge}/clip/v2/resource/''${path}" 2>/dev/null) || return 1
-
-          http_code=$(printf '%s\n' "$resp" | tail -n 1)
-          json_body=$(printf '%s\n' "$resp" | sed '$d')
-
-          case "$http_code" in
-            2??)
-              if [ -n "$json_body" ] && printf '%s' "$json_body" | jq -e '(.errors // []) | length > 0' >/dev/null 2>&1; then
-                return 1
-              fi
-              return 0
-              ;;
-            *)
-              return 1
-              ;;
-          esac
-        }
 
         fetch_rooms() {
           timeout 6 openhue get rooms --json 2>/dev/null || die "Could not reach Hue Bridge."
@@ -107,7 +49,7 @@ credentials never enter the LLM's context.
           rooms_file="$tmp_dir/rooms.json"
           smart_file="$tmp_dir/smart.json"
           fetch_rooms > "$rooms_file"
-          bridge_get "smart_scene" > "$smart_file" || die "Could not fetch smart scenes from Hue Bridge."
+          bridge_get "smart_scene" -f > "$smart_file" || die "Could not fetch smart scenes from Hue Bridge."
           jq -rn --slurpfile rooms "$rooms_file" --slurpfile smart "$smart_file" '
             (($rooms[0] // []) | map({(.Id): .Name}) | add // {}) as $rmap |
             ($smart[0].data // [])
@@ -141,7 +83,7 @@ credentials never enter the LLM's context.
           room_name=$(jq -r '.Name' <<<"$room_info")
 
           local smart_json match smart_id smart_name
-          smart_json=$(bridge_get "smart_scene") || die "Could not fetch smart scenes from Hue Bridge."
+          smart_json=$(bridge_get "smart_scene" -f) || die "Could not fetch smart scenes from Hue Bridge."
           match=$(jq -rc --arg rid "$room_id" --arg sq "$scene_query" '
             [ (.data // [])[] | select((.group.rid // "") == $rid) ] as $list |
             if $sq == "" then

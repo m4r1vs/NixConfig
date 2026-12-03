@@ -697,6 +697,58 @@
         main()
   '';
 
+  /*
+  Google Workspace credentials of `email` from the google-workspace-mcp store,
+  refreshed (and written back with the script's own atomic JSON writer,
+  `writeJson`) when expired. Shared by the workday and check-in scripts.
+  */
+  loadValidCredsPy = writeJson: ''
+    def _load_valid_creds(store, email: str):
+        """(creds, None), or (None, "missing_credentials" | "api_error")."""
+        if not email:
+            return None, "missing_credentials"
+        try:
+            creds = store.get_credential(email)
+        except Exception:
+            return None, "missing_credentials"
+        if creds is None:
+            return None, "missing_credentials"
+        if not creds.valid:
+            if creds.expired and creds.refresh_token:
+                try:
+                    import requests
+                    from google.auth.transport.requests import Request as GoogleAuthRequest
+
+                    class _TimeoutSession(requests.Session):
+                        def __init__(self, timeout: float = 5.0) -> None:
+                            super().__init__()
+                            self._timeout = timeout
+
+                        def request(self, *args, **kwargs):
+                            kwargs.setdefault("timeout", self._timeout)
+                            return super().request(*args, **kwargs)
+
+                    creds.refresh(GoogleAuthRequest(session=_TimeoutSession(timeout=5.0)))
+                    creds_path = store._get_credential_path(email)
+                    ${writeJson}(
+                        creds_path,
+                        {
+                            "token": creds.token,
+                            "refresh_token": creds.refresh_token,
+                            "token_uri": creds.token_uri,
+                            "client_id": creds.client_id,
+                            "client_secret": creds.client_secret,
+                            "scopes": list(creds.scopes) if creds.scopes is not None else None,
+                            "expiry": creds.expiry.isoformat() if creds.expiry else None,
+                        },
+                    )
+                except Exception:
+                    return None, "api_error"
+            else:
+                return None, "missing_credentials"
+        return creds, None
+  '';
+
   workdayCheckScript = pkgs.writeText "hey-computer-workday.py" ''
     import json
     import logging
@@ -710,7 +762,6 @@
     from zoneinfo import ZoneInfo
 
     import requests
-    from google.auth.transport.requests import Request as GoogleAuthRequest
 
     logging.getLogger("auth").setLevel(logging.CRITICAL)
 
@@ -732,16 +783,6 @@
         r"sick(?:\s+day|\s+leave)?|feiertag|public\s+holiday|bank\s+holiday"
         r")\b)"
     )
-
-
-    class _TimeoutSession(requests.Session):
-        def __init__(self, timeout: float = 5.0) -> None:
-            super().__init__()
-            self._timeout = timeout
-
-        def request(self, *args, **kwargs):
-            kwargs.setdefault("timeout", self._timeout)
-            return super().request(*args, **kwargs)
 
 
     def get_local_tz():
@@ -1214,40 +1255,7 @@
         )
 
 
-    def _store_credentials_atomic(creds_path: str, creds) -> None:
-        creds_data = {
-            "token": creds.token,
-            "refresh_token": creds.refresh_token,
-            "token_uri": creds.token_uri,
-            "client_id": creds.client_id,
-            "client_secret": creds.client_secret,
-            "scopes": list(creds.scopes) if creds.scopes is not None else None,
-            "expiry": creds.expiry.isoformat() if creds.expiry else None,
-        }
-        write_json_atomic(creds_path, creds_data)
-
-
-    def _load_valid_creds(store, email: str):
-        if not email:
-            return None, "missing_credentials"
-        try:
-            creds = store.get_credential(email)
-        except Exception:
-            return None, "missing_credentials"
-        if creds is None:
-            return None, "missing_credentials"
-        if not creds.valid:
-            if creds.expired and creds.refresh_token:
-                try:
-                    creds.refresh(GoogleAuthRequest(session=_TimeoutSession(timeout=5.0)))
-                    creds_path = store._get_credential_path(email)
-                    _store_credentials_atomic(creds_path, creds)
-                except Exception:
-                    return None, "api_error"
-            else:
-                return None, "missing_credentials"
-        return creds, None
-
+    ${loadValidCredsPy "write_json_atomic"}
 
     def _fetch_calendar_events(creds, calendar_id: str, day_start: datetime, day_end: datetime) -> list[dict] | None:
         encoded_id = quote(calendar_id, safe="")
@@ -1634,50 +1642,7 @@
         }
 
 
-    def _load_valid_creds(store, email: str):
-        if not email:
-            return None
-        try:
-            creds = store.get_credential(email)
-        except Exception:
-            return None
-        if creds is None:
-            return None
-        if not creds.valid:
-            if creds.expired and creds.refresh_token:
-                try:
-                    import requests
-                    from google.auth.transport.requests import Request as GoogleAuthRequest
-
-                    class _TimeoutSession(requests.Session):
-                        def __init__(self, timeout: float = 5.0) -> None:
-                            super().__init__()
-                            self._timeout = timeout
-
-                        def request(self, *args, **kwargs):
-                            kwargs.setdefault("timeout", self._timeout)
-                            return super().request(*args, **kwargs)
-
-                    creds.refresh(GoogleAuthRequest(session=_TimeoutSession(timeout=5.0)))
-                    creds_path = store._get_credential_path(email)
-                    _write_json_atomic(
-                        creds_path,
-                        {
-                            "token": creds.token,
-                            "refresh_token": creds.refresh_token,
-                            "token_uri": creds.token_uri,
-                            "client_id": creds.client_id,
-                            "client_secret": creds.client_secret,
-                            "scopes": list(creds.scopes) if creds.scopes is not None else None,
-                            "expiry": creds.expiry.isoformat() if creds.expiry else None,
-                        },
-                    )
-                except Exception:
-                    return None
-            else:
-                return None
-        return creds
-
+    ${loadValidCredsPy "_write_json_atomic"}
 
     def _fetch_primary_events(creds, day_start: datetime, day_end: datetime) -> list[dict]:
         if creds is None:
@@ -1755,11 +1720,11 @@
                 day_end = day_start + timedelta(days=1)
                 if work_email:
                     work_events = _fetch_primary_events(
-                        _load_valid_creds(store, work_email), day_start, day_end
+                        _load_valid_creds(store, work_email)[0], day_start, day_end
                     )
                 if personal_email:
                     personal_events = _fetch_primary_events(
-                        _load_valid_creds(store, personal_email), day_start, day_end
+                        _load_valid_creds(store, personal_email)[0], day_start, day_end
                     )
             except Exception:
                 pass
@@ -2792,26 +2757,16 @@ in {
                   fi
                 }
 
+                ${helpers.keyringState}
+                # A keyring in an unknown state counts as locked
                 session_unlocked() {
                   if pgrep -x hyprlock >/dev/null 2>&1; then
                     return 1
                   fi
-                  dbus-send --print-reply --dest=org.freedesktop.secrets \
-                    /org/freedesktop/secrets/aliases/default \
-                    org.freedesktop.DBus.Properties.Get \
-                    string:org.freedesktop.Secret.Collection \
-                    string:Locked 2>/dev/null | grep -q "boolean false"
+                  [ "$(keyring_state)" = unlocked ]
                 }
 
-                use_live_hyprland_instance() {
-                  local instances sig
-                  instances=$(hyprctl instances -j 2>/dev/null) || return 0
-                  sig=$(jq -r --arg sig "''${HYPRLAND_INSTANCE_SIGNATURE:-}" --arg wl "''${WAYLAND_DISPLAY:-}" \
-                    '(map(select(.instance == $sig)) + map(select(.wl_socket == $wl)) + .)[0].instance // empty' <<<"$instances" 2>/dev/null || true)
-                  if [ -n "$sig" ]; then
-                    export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-                  fi
-                }
+                ${helpers.hyprLiveInstance}
 
                 network_online() {
                   ip -4 route show default 2>/dev/null | grep -q '^default ' \

@@ -28,18 +28,10 @@ in {
         MAX_ELEV="${toString cfg.maxElevation}"
         NIGHT_GAMMA="${toString cfg.nightGamma}"
 
-        # Ensure hyprctl can find the compositor when invoked from a systemd timer or sleep hook
-        ensure_hypr_env() {
-          if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-            local sig
-            sig=$(hyprctl instances -j 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["instance"] if d else "")' 2>/dev/null || true)
-            # An `if`, not `&&`: a missing instance must not make the function
-            # fail under errexit; callers handle it via wait_for_hyprsunset
-            if [ -n "$sig" ]; then
-              export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-            fi
-          fi
-        }
+        # ensure_hypr_env lets hyprctl find the compositor when invoked from a
+        # systemd timer or sleep hook. A missing instance does not make it fail;
+        # callers handle that via wait_for_hyprsunset
+        ${helpers.hyprEnv}
 
         wait_for_hyprsunset() {
           local tries=0

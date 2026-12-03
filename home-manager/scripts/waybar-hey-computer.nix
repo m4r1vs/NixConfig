@@ -39,7 +39,7 @@ in {
       # bash
       ''
         wake_watcher() {
-          pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+          ${helpers.wakeHeyComputerWatcher}
         }
 
         query_status() {

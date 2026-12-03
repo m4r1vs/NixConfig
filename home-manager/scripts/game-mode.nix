@@ -28,18 +28,9 @@ in {
       ''
         STATE_DIR="''${XDG_RUNTIME_DIR:-/tmp}/hypr-game-mode"
 
-        ensure_hypr_env() {
-          if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-            local sig
-            sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' || true)
-            if [ -n "$sig" ]; then
-              export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-            fi
-          fi
-        }
-
+        ${helpers.hyprEnv}
         refresh_waybar() {
-          pkill -RTMIN+12 -x '\.?waybar(-wrapped)?' || true
+          ${helpers.waybarSignal "RTMIN+12"}
         }
 
         launch_steam_big_picture() {

@@ -1,13 +1,13 @@
 {
   pkgs,
   scripts,
+  helpers,
   ...
 }: {
   caffeinate = pkgs.writeShellScript "caffeinate" ''
-    # Waybar's custom/caffeinate module refreshes on SIGRTMIN+8. waybar is
-    # wrapped (.waybar-wrapped), and a plain `pkill waybar` would also hit waybar-mpris.
+    # Waybar's custom/caffeinate module refreshes on SIGRTMIN+8
     refresh_waybar() {
-        ${pkgs.procps}/bin/pkill -RTMIN+8 -x '\.?waybar(-wrapped)?' || true
+        ${helpers.waybarSignal "RTMIN+8"}
     }
 
     list_inhibitors() {
@@ -24,7 +24,7 @@
         else
             # Signal waybar from inside the inhibited command, so the lock already exists
             ${pkgs.systemd}/bin/systemd-inhibit --who=Nixos-Caffeinate --why="Caffeinate active" --what=idle:sleep:handle-lid-switch \
-                ${pkgs.bash}/bin/sh -c "${pkgs.procps}/bin/pkill -RTMIN+8 -x '\.?waybar(-wrapped)?'; exec ${pkgs.coreutils}/bin/sleep infinity" &
+                ${pkgs.bash}/bin/sh -c "${helpers.waybarSignal "RTMIN+8"}; exec ${pkgs.coreutils}/bin/sleep infinity" &
             ${scripts.nixos-notify} -u low -e -t 3500 -h string:synchronous:caffeinate-script "Caffeinated" "No more falling asleep!!"
         fi
     else

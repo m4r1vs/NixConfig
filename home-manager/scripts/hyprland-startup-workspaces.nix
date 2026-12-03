@@ -4,6 +4,7 @@
   lib,
   systemArgs,
   config,
+  helpers,
   ...
 }: let
   toLua = lib.generators.toLua {};
@@ -39,26 +40,31 @@ in {
     ''
       export PATH=${lib.makeBinPath [pkgs.hyprland pkgs.gnugrep]}:$PATH
 
-      hour=$((10#$(${pkgs.coreutils}/bin/date +%H)))
-
-      if (( hour >= 5 && hour < 12 )); then
-        WELCOME_STRING="Good Morning  "
-      elif (( hour >= 12 && hour < 18 )); then
-        WELCOME_STRING="Good Afternoon  "
-      elif (( hour >= 18 && hour < 23 )); then
-        WELCOME_STRING="Good Evening 󰖚 "
-      elif (( hour >= 23 || hour < 5 )); then
-        WELCOME_STRING="Hello, Nightowl 󰖔 "
-      else
-        WELCOME_STRING="Hello, Time-traveller  "
-      fi
+      ${helpers.timeGreeting {
+        slots = [
+          {
+            from = 5;
+            to = 12;
+            text = "Good Morning  ";
+          }
+          {
+            from = 12;
+            to = 18;
+            text = "Good Afternoon  ";
+          }
+          {
+            from = 18;
+            to = 23;
+            text = "Good Evening 󰖚 ";
+          }
+        ];
+        night = "Hello, Nightowl 󰖔 ";
+      }}
+      ${helpers.keyringState}
+      WELCOME_STRING=$(time_greeting)
 
       # Wait until keyring is unlocked to avoid gnome-keyring popup
-      until ${pkgs.dbus}/bin/dbus-send --print-reply --dest=org.freedesktop.secrets \
-        /org/freedesktop/secrets/aliases/default \
-        org.freedesktop.DBus.Properties.Get \
-        string:org.freedesktop.Secret.Collection \
-        string:Locked 2>/dev/null | grep -q "boolean false"; do
+      until [ "$(keyring_state)" = unlocked ]; do
         if [ -z "''${asked_to_unlock-}" ]; then
           ${scripts.nixos-notify} -u low -i "${../../assets/nix-flake/at-door.svg}" -e -t 12000 -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..."
           asked_to_unlock=1

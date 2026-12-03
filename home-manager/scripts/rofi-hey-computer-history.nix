@@ -37,32 +37,10 @@ in {
       ''
         state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-hc-history-state.json"
 
-        rasi_escape() {
-          printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-        }
-
-        set_placeholder() {
-          printf '\000theme\037entry { placeholder: "%s"; }\n' "$(rasi_escape "$1")"
-        }
-
-        wake_watcher() {
-          pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
-        }
-
-        notify_low() {
-          local summary="$1"
-          local body="$2"
-          ${scripts.nixos-notify} -u low -e -t 2500 -h string:synchronous:hey-computer-history "$summary" "$body" || true
-        }
-
-        write_state() {
-          local payload="$1"
-          local tmp
-          tmp=$(mktemp "''${state_file}.XXXXXX")
-          chmod 600 "$tmp"
-          printf '%s\n' "$payload" >"$tmp"
-          mv -f "$tmp" "$state_file"
-        }
+        ${helpers.heyComputerMenu {
+          notify = scripts.nixos-notify;
+          tag = "hey-computer-history";
+        }}
 
         # Fetch history JSON (with fallback to `tasks list` for older binaries or empty state if DB does not exist yet).
         fetch_state() {
@@ -97,7 +75,7 @@ in {
             && printf '%s' "$fallback_raw" | jq -e 'type == "array"' >/dev/null 2>&1; then
             local normalized
             normalized=$(jq -c --argjson now_ms "$now_ms" --arg q "$query" '
-              def clean($s): ($s // "" | gsub("[[:cntrl:]]+"; " ") | sub("^ +"; "") | sub(" +$"; ""));
+              ${helpers.heyComputerJq}
               def matches($q):
                 if $q == "" then true
                 else ((.request // "") + " " + (.answer // "") | ascii_downcase | contains($q | ascii_downcase))
@@ -256,8 +234,7 @@ in {
           # Pinned top section: active & queued background tasks (only on main view, or when present)
           if [ -z "$search_query" ] && [ "$active_count" -gt 0 ]; then
             jq -r '
-              def clean($s): ($s // "" | gsub("[[:cntrl:]]+"; " ") | sub("^ +"; "") | sub(" +$"; ""));
-              def trunc($s; $n): clean($s) as $t | if ($t | length) > $n then ($t[0:$n] + "…") else $t end;
+              ${helpers.heyComputerJq}
               def fmt_elapsed($ms):
                 ($ms / 1000 | floor) as $s |
                 if $s < 0 then "0s"
@@ -296,18 +273,8 @@ in {
           # Chronological thread-grouped past chats
           if [ "$item_count" -gt 0 ]; then
             jq -r '
-              def clean($s): ($s // "" | gsub("[[:cntrl:]]+"; " ") | sub("^ +"; "") | sub(" +$"; ""));
-              def trunc($s; $n): clean($s) as $t | if ($t | length) > $n then ($t[0:$n] + "…") else $t end;
-              def fmt_rel($ts_ms; $now_ms):
-                (($now_ms - $ts_ms) / 1000 | floor) as $d |
-                if $ts_ms <= 0 then ""
-                elif $d < 60 then "just now"
-                elif $d < 3600 then "\($d / 60 | floor)m ago"
-                elif $d < 86400 then "\($d / 3600 | floor)h ago"
-                elif $d < 172800 then "yesterday"
-                elif $d < 604800 then "\($d / 86400 | floor)d ago"
-                else (($ts_ms / 1000) | floor | strflocaltime("%b %d"))
-                end;
+              ${helpers.heyComputerJq}
+              ${helpers.heyComputerScheduleJq}
 
               (.now_ms // (now * 1000)) as $now_ms |
               (.items // [])[]
@@ -334,12 +301,8 @@ in {
                 ) as $date
               | (
                   if $status == "failed" or $status == "cancelled" then "󰅚"
-                  elif $sched == "morning-digest" then "󰖨"
-                  elif $sched == "pre-daily" then "󰃭"
-                  elif $sched == "pre-meeting" then "󰃰"
-                  elif $sched == "evening-wrapup" then "󰖚"
-                  elif $sched == "tornqvist-monthly" then "󰅶"
-                  elif $origin == "distill" or $sched == "weekly-distill" then "󰧑"
+                  elif schedule_icon($sched) != null then schedule_icon($sched)
+                  elif $origin == "distill" then "󰧑"
                   elif $origin == "schedule" or $origin == "schedule_script" or ($sched | length) > 0 then "󰔟"
                   elif $origin == "voice" then "󰍬"
                   elif $lane == "background" then "󱚣"

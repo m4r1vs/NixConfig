@@ -318,7 +318,7 @@
             fi
 
             ${heyComputer} ask --background --new --source typed -- "$prompt" </dev/null >/dev/null 2>&1 || true
-            pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+            ${helpers.wakeHeyComputerWatcher}
             ${scripts.nixos-notify} -u low -e -t 3000 -h string:synchronous:rofi-gitlab-search "Ask Computer" "$toast_body" || true
             ;;
         ''}

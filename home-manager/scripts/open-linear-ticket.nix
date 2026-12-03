@@ -1,5 +1,4 @@
 {
-  pkgs,
   lib,
   config,
   systemArgs,
@@ -52,7 +51,7 @@ in {
             response="$(${scripts.nixos-notify} -u low -e -t 8000 -h string:synchronous:open-linear-ticket --action="brief=Brief in Computer" "Opening $ticket in Linear" || true)"
             if [[ "$response" == "brief" ]]; then
               ${heyComputer} ask --background --new -- "Brief me on Linear issue $ticket: fetch the issue details, assignee, and status, any linked GitLab MRs (status, pipeline, review comments), and any recent Slack mentions of $ticket into a concise, actionable brief." >/dev/null 2>&1 || true
-              ${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+              ${helpers.wakeHeyComputerWatcher}
             fi
           ) </dev/null >/dev/null 2>&1 &
         ''

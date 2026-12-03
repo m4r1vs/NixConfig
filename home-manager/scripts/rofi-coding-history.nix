@@ -38,32 +38,10 @@ in {
       ''
         state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-hc-coding-state.json"
 
-        rasi_escape() {
-          printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-        }
-
-        set_placeholder() {
-          printf '\000theme\037entry { placeholder: "%s"; }\n' "$(rasi_escape "$1")"
-        }
-
-        wake_watcher() {
-          pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
-        }
-
-        notify_low() {
-          local summary="$1"
-          local body="$2"
-          ${scripts.nixos-notify} -u low -e -t 2500 -h string:synchronous:hey-computer-coding "$summary" "$body" || true
-        }
-
-        write_state() {
-          local payload="$1"
-          local tmp
-          tmp=$(mktemp "''${state_file}.XXXXXX")
-          chmod 600 "$tmp"
-          printf '%s\n' "$payload" >"$tmp"
-          mv -f "$tmp" "$state_file"
-        }
+        ${helpers.heyComputerMenu {
+          notify = scripts.nixos-notify;
+          tag = "hey-computer-coding";
+        }}
 
         fetch_state() {
           local query="''${1:-}"
@@ -201,20 +179,9 @@ in {
 
           if [ "$total_count" -gt 0 ]; then
             jq -r '
-              def clean($s): ($s // "" | gsub("[[:cntrl:]]+"; " ") | sub("^ +"; "") | sub(" +$"; ""));
-              def trunc($s; $n): clean($s) as $t | if ($t | length) > $n then ($t[0:$n] + "…") else $t end;
+              ${helpers.heyComputerJq}
               def repo_base($p):
                 ($p // "" | sub("/+$"; "") | split("/") | last // "");
-              def fmt_rel($ts_ms; $now_ms):
-                (($now_ms - $ts_ms) / 1000 | floor) as $d |
-                if $ts_ms <= 0 then ""
-                elif $d < 60 then "just now"
-                elif $d < 3600 then "\($d / 60 | floor)m ago"
-                elif $d < 86400 then "\($d / 3600 | floor)h ago"
-                elif $d < 172800 then "yesterday"
-                elif $d < 604800 then "\($d / 86400 | floor)d ago"
-                else (($ts_ms / 1000) | floor | strflocaltime("%b %d"))
-                end;
 
               (.now_ms // (now * 1000)) as $now_ms |
               (.sessions // []) | to_entries[]

@@ -34,11 +34,7 @@ in {
     text =
       # bash
       ''
-        set_placeholder() {
-          local escaped
-          escaped=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')
-          printf '\000theme\037entry { placeholder: "%s"; }\n' "$escaped"
-        }
+        ${helpers.rofiPlaceholder}
 
         parse_attach_list() {
           local raw="$1"
@@ -158,12 +154,12 @@ in {
         case "$trimmed" in
         "/speak" | "/tts")
           ${heyComputer} speak toggle >/dev/null 2>&1 || true
-          pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+          ${helpers.wakeHeyComputerWatcher}
           exit 0
           ;;
         "/distill")
           nohup ${heyComputer} distill </dev/null >/dev/null 2>&1 &
-          pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+          ${helpers.wakeHeyComputerWatcher}
           exit 0
           ;;
         "/memory" | "/mem")
@@ -246,7 +242,7 @@ in {
 
         # Suppress stdout (including background task IDs) so Rofi closes cleanly
         printf '%s' "$trimmed" | ${heyComputer} "''${args[@]}" >/dev/null 2>&1 || true
-        pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
+        ${helpers.wakeHeyComputerWatcher}
       '';
   };
 }

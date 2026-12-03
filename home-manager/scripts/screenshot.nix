@@ -23,33 +23,16 @@ in {
       SHOT_NAME="screenshot_$(date +%Y-%m-%d-%H-%M-%S).png"
       OUTPUT="$SHOT_DIR/$SHOT_NAME"
 
-      FREEZE_PID=""
-      cleanup_freeze() {
-        if [ -n "$FREEZE_PID" ]; then
-          kill "$FREEZE_PID" 2>/dev/null || true
-          wait "$FREEZE_PID" 2>/dev/null || true
-          FREEZE_PID=""
-        fi
-      }
+      ${helpers.captureRegion}
       trap cleanup_freeze EXIT
 
-      # Freeze and capture synchronously instead of hyprshot, which backgrounds
-      # grim and exits as soon as slurp closes (racing against 5K PNG writes).
-      ${pkgs.hyprpicker}/bin/hyprpicker -r -z -q >/dev/null 2>&1 &
-      FREEZE_PID=$!
-      sleep 0.15
-
-      if ! GEOM="$(${pkgs.slurp}/bin/slurp -d 2>/dev/null)" || [ -z "$GEOM" ]; then
-        cleanup_freeze
-        ${scripts.nixos-notify} -u low -e -h string:synchronous:screenshot-cancelled "Screenshot Cancelled"
-        exit 0
-      fi
-
-      if ! ${pkgs.grim}/bin/grim -g "$GEOM" "$OUTPUT"; then
-        cleanup_freeze
-        exit 1
-      fi
-      cleanup_freeze
+      capture_region "$OUTPUT" || case $? in
+        1)
+          ${scripts.nixos-notify} -u low -e -h string:synchronous:screenshot-cancelled "Screenshot Cancelled"
+          exit 0
+          ;;
+        *) exit 1 ;;
+      esac
 
       ${pkgs.wl-clipboard}/bin/wl-copy --type image/png < "$OUTPUT"
       ${helpers.playSound "screenshot"}

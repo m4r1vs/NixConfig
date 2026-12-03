@@ -25,7 +25,7 @@
             ${
           if host.isDarwin
           then "${pkgs.menubar-compat}/bin/menubar-compat signal 10 || true"
-          else "pkill -RTMIN+10 -x '\\.?waybar(-wrapped)?' || true"
+          else helpers.waybarSignal "RTMIN+10"
         }
         }
 
