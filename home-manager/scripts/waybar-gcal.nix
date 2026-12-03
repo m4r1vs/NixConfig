@@ -18,9 +18,13 @@
           fi
       fi
 
+      # Titles come from other people's invites and Waybar renders text and
+      # tooltip as Pango markup, so a "Q&A" would break the module
+      escape_markup() { ${pkgs.gnused}/bin/sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
       output_json() {
           local tooltip
-          tooltip=$(cat "$CACHE/tooltip.txt" 2>/dev/null || echo "No agenda available")
+          tooltip=$(escape_markup 2>/dev/null < "$CACHE/tooltip.txt" || echo "No agenda available")
           ${pkgs.jq}/bin/jq -nc --arg text "$1" --arg tooltip "$tooltip" '{"text": $text, "tooltip": $tooltip}'
       }
 
@@ -42,6 +46,7 @@
       tomorrow_date=$(${pkgs.coreutils}/bin/date -d "tomorrow" +%Y-%m-%d)
 
       # Parse the output
+      found=0
       while IFS= read -r line; do
           # Skip header or empty lines
           [[ -z "$line" ]] && continue
@@ -66,7 +71,7 @@
           if [[ -z "$e_time" ]]; then
               end_ts=$(${pkgs.coreutils}/bin/date -d "$s_date 23:59" +%s)
           else
-              end_ts=$(${pkgs.coreutils}/bin/date -d "$s_date $e_time" +%s)
+              end_ts=$(${pkgs.coreutils}/bin/date -d "''${e_date:-$s_date} $e_time" +%s)
           fi
 
           # Skip events that already ended
@@ -75,13 +80,16 @@
           fi
 
           # Found our candidate event
+          found=1
           break
       done <<< "$event"
 
-      if [[ -z "$s_date" || -z "$title" ]]; then
+      if [[ "$found" -ne 1 ]]; then
           output_json "󰃮"
           exit 0
       fi
+
+      title=$(printf '%s' "$title" | escape_markup)
 
       diff=$((start_ts - now_ts))
 
@@ -138,7 +146,5 @@
           output_json "󰃭 $day_name: $title"
       fi
       exit 0
-
-      output_json "No upcoming events"
     '';
 }
