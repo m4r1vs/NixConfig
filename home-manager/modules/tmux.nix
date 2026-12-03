@@ -210,6 +210,34 @@ in {
             set -ga update-environment HYPRLAND_INSTANCE_SIGNATURE
           ''}
 
+          # Theme all tmux UI elements from the wallpaper palette (@minimal-tmux-bg = primary,
+          # @secondary-color = secondary) sourced from ~/.theme/tmux/colors.conf.
+          set -g pane-border-style "fg=brightblack"
+          set -g pane-active-border-style "fg=#{?#{||:#{pane_modal_flag},#{||:#{pane_marked},#{||:#{synchronize-panes},#{pane_in_mode}}}},#{@minimal-tmux-bg},#{@secondary-color}}"
+          set -g popup-style "fg=default,bg=default"
+          set -gF popup-border-style "fg=#{@secondary-color},bg=default"
+          set -g menu-style "fg=default,bg=default"
+          set -gF menu-selected-style "bg=#{@minimal-tmux-bg},fg=#000000"
+          set -gF menu-border-style "fg=#{@secondary-color},bg=default"
+          set -gF tree-mode-border-style "fg=#{@secondary-color},bg=default"
+          set -g tree-mode-preview-style "fg=#{?#{||:#{&&:#{pane_format},#{pane_active}},#{&&:#{window_format},#{window_active}}},#{@minimal-tmux-bg},#{@secondary-color}}"
+          set -gF display-panes-border-style "fg=#{@secondary-color},bg=default"
+          set -gF display-panes-active-colour "#{@minimal-tmux-bg}"
+          set -gF display-panes-colour "#{@secondary-color}"
+          set -gF clock-mode-colour "#{@minimal-tmux-bg}"
+          set -gF pane-scrollbars-style "bg=default,fg=#{@secondary-color},width=1,pad=0"
+          set -gF mode-style "noattr,bg=#{@minimal-tmux-bg},fg=#000000"
+          set -g message-style "bg=#{@minimal-tmux-bg},fg=#000000,#{?#{m/r:(^|#,)IS(PANE|MODE)($|#,),#{prompt_flags}},,fill=#{@minimal-tmux-bg}}"
+          set -g message-command-style "bg=default,fg=#{@secondary-color},#{?#{m/r:(^|#,)IS(PANE|MODE)($|#,),#{prompt_flags}},,fill=default}"
+          set -gF copy-mode-match-style "bg=#{@secondary-color},fg=#000000"
+          set -gF copy-mode-current-match-style "bg=#{@minimal-tmux-bg},fg=#000000"
+          set -gF copy-mode-mark-style "bg=#{@secondary-color},fg=#000000"
+          set -gF copy-mode-current-line-number-style "fg=#{@secondary-color}"
+          set -gF switch-mode-match-style "bg=#{@secondary-color},fg=#000000"
+          set -gF window-status-activity-style "fg=#{@secondary-color}"
+          set -gF window-status-bell-style "fg=#{@minimal-tmux-bg},bold"
+          set -g @jump-bg-color '\e[0m\e[90m'
+
           set -gu default-command
           set -g default-shell "$SHELL"
 

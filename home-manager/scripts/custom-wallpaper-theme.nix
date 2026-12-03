@@ -215,8 +215,13 @@
       mkdir -p "$HOME/.theme/rofi"
       echo "*{primary: rgba($PRIMARY_COLOR_RGB, 0.78);secondary: rgba($SECONDARY_COLOR_RGB, 0.78);}" > "$HOME/.theme/rofi/colors.rasi"
 
+      PRIMARY_RGB_SEMICOLON="''${PRIMARY_COLOR_RGB//, /;}"
       mkdir -p "$HOME/.theme/tmux"
-      echo -e "set -g @minimal-tmux-bg \"$PRIMARY_COLOR_HEX\"\n set -g @secondary-color \"$SECONDARY_COLOR_HEX\"" > "$HOME/.theme/tmux/colors.conf"
+      {
+        printf 'set -g @minimal-tmux-bg "%s"\n' "$PRIMARY_COLOR_HEX"
+        printf 'set -g @secondary-color "%s"\n' "$SECONDARY_COLOR_HEX"
+        printf "set -g @jump-fg-color '%s'\n" "\\e[1m\\e[38;2;''${PRIMARY_RGB_SEMICOLON}m"
+      } > "$HOME/.theme/tmux/colors.conf"
 
       export TMUX_TMPDIR="/run/user/$(id -u)"
       if ${lib.getExe pkgs.tmux} info &> /dev/null; then
