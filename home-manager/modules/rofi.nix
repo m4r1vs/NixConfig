@@ -78,6 +78,16 @@ in {
             }
           '';
       };
+      xdg.desktopEntries = {
+        rofi = {
+          name = "Rofi";
+          noDisplay = true;
+        };
+        rofi-theme-selector = {
+          name = "Rofi Theme Selector";
+          noDisplay = true;
+        };
+      };
       programs.rofi = {
         enable = true;
         package = pkgs.rofi;

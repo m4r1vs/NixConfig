@@ -208,10 +208,10 @@ in {
             newline = true;
             segments = [
               {
-                type = "text";
+                type = "vimode";
                 style = "plain";
                 foreground = "green";
-                template = "{{ if eq .Keymap \"vicmd\" }}❮ {{ else }}❯ {{ end }}";
+                template = "{{ if eq .Mode \"normal\" }}❮ {{ else }}❯ {{ end }}";
               }
             ];
           }

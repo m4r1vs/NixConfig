@@ -78,9 +78,9 @@ What every graphical machine gets lives in `nixos-modules/desktop.nix` (firmware
 
 `nixos-modules/desktop.nix` defines `configured.desktop.windowManagers.{hyprland,i3,gamescope}` as NixOS specialisations with one marked default. The `rebuild` script keeps the active specialisation across rebuilds.
 
-### Overlays and unstable packages
+### Overlays and custom packages
 
-All overlays live in `nixpkgs.nix`: own flake-input packages (golazo, …), custom font derivations from `assets/fonts/`, and packages pulled from `nixpkgs_unstable` via `pkgsUnstable`. Prefer adding version overrides there rather than in individual modules.
+All overlays live in `nixpkgs.nix`, with custom derivations and app patchers split into `pkgs/` via `callPackage`: own flake-input packages (`golazo`, …), custom font derivations from `assets/fonts/` (`pkgs/fonts.nix`), and bleeding-edge packages pulled from `nixpkgs_master` via `pkgsMaster`. Prefer adding version overrides in `nixpkgs.nix` rather than in individual modules.
 
 ### Theming
 

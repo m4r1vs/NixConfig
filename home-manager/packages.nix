@@ -47,7 +47,7 @@ in {
         (writeShellScriptBin "open-linear-ticket" ''exec ${scripts.open-linear-ticket} "$@"'')
         (writeShellScriptBin "random-album-of-the-day" ''exec ${scripts.random-album-of-the-day} "$@"'')
         (writeShellScriptBin "spotify-like" ''exec ${scripts.spotify-like} "$@"'')
-        clippy-darwin # cli to copy/paste files (used by yazi plugin)
+        clippy-copy # cli to copy/paste files (used by yazi plugin)
         comma # run programs not installed but in nixpkgs
         tesseract # Enable OCR
       ]
