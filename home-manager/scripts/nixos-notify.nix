@@ -17,7 +17,13 @@
           while [ "$#" -gt 0 ]; do
             case "$1" in
               -u | -t | -a | -i | -c | -h | -A | -r | --urgency | --expire-time | --app-name | --icon | --category | --hint | --action | --replace-id)
-                shift 2
+                # A trailing option has no value; `shift 2` would then fail
+                # without shifting and the loop would never end
+                if [ "$#" -ge 2 ]; then
+                  shift 2
+                else
+                  shift
+                fi
                 ;;
               --*=* | -e | -p | -w | --transient | --print-id | --wait)
                 shift
