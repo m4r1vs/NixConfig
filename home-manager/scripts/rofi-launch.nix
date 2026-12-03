@@ -28,8 +28,6 @@
   emojiPlatformArgs =
     if host.isDarwin
     then "--clipboarder pbcopy --action copy"
-    else if host.isX11
-    then "--typer xdotool --clipboarder xclip --action clipboard"
     else "--typer wtype --clipboarder wl-copy --action clipboard";
 in {
   rofi-launch =

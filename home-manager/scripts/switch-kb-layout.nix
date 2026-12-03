@@ -24,21 +24,6 @@
             sleep 0.05
           done
         ''
-      else if config.configured.i3.enable
-      then
-        /*
-        bash
-        */
-        ''
-          currentLayout=$(${pkgs.setxkbmap}/bin/setxkbmap -query | awk '/layout:/ {print $2}')
-          if [[ $currentLayout == "us" ]]; then
-            ${pkgs.setxkbmap}/bin/setxkbmap de
-            layMain="de"
-          else
-            ${pkgs.setxkbmap}/bin/setxkbmap us
-            layMain="us"
-          fi
-        ''
       else
         /*
         bash

@@ -495,7 +495,7 @@
       }
 
       session_unlocked() {
-        if pgrep -x hyprlock >/dev/null 2>&1 || pgrep -x i3lock >/dev/null 2>&1; then
+        if pgrep -x hyprlock >/dev/null 2>&1; then
           return 1
         fi
         local reply

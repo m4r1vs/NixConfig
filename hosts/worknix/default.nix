@@ -31,7 +31,6 @@ in {
       enable = true;
       windowManagers = {
         hyprland.enable = true;
-        i3.enable = false;
         gamescope.enable = false;
       };
     };

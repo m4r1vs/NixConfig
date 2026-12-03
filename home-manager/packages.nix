@@ -87,21 +87,13 @@ in {
           whatsapp-electron # whatsapp
           xdg-utils # xdg-open, etc.
         ]
-        ++ (
-          if isWayland
-          then [
-            # Install on Wayland only
-            hyprcursor # fancy cursor
-            hyprpicker # color picker
-            hyprutils # hyprland stuff
-            nwg-displays # monitor manager
-          ]
-          else [
-            # Install on X11 only
-            arandr # x11 monitor manager (resolution, position, etc.)
-            feh # set wallpaper on x11
-          ]
-        )
+        ++ lib.optionals isWayland [
+          # Install on Wayland only
+          hyprcursor # fancy cursor
+          hyprpicker # color picker
+          hyprutils # hyprland stuff
+          nwg-displays # monitor manager
+        ]
         ++ (
           if isX86
           then [

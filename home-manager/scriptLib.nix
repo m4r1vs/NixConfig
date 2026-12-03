@@ -65,11 +65,6 @@ Lives outside scripts/ so it isn't picked up as a script itself.
       copy = "/usr/bin/pbcopy";
       paste = "/usr/bin/pbpaste";
     }
-    else if lib.attrByPath ["configured" "i3" "enable"] false config
-    then {
-      copy = "${pkgs.xclip}/bin/xclip -selection clipboard -i";
-      paste = "${pkgs.xclip}/bin/xclip -selection clipboard -o";
-    }
     else {
       copy = "${pkgs.wl-clipboard}/bin/wl-copy";
       paste = "${pkgs.wl-clipboard}/bin/wl-paste -n";

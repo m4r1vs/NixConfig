@@ -102,8 +102,8 @@ in {
     /*
     The daemon owns the microphone and the socket; the window manager binds
     `npu-dictate start` to key press and `npu-dictate stop` to key release
-    (see hyprland.nix / i3.nix). The backend it posts to is
-    configured.npu.server on the NixOS side.
+    (see hyprland.nix). The backend it posts to is configured.npu.server on the
+    NixOS side.
     */
     programs.npu-dictate = {
       enable = true;
@@ -114,8 +114,8 @@ in {
       (Nemotron 3.5, German and English) is a 475 MB fetch and keeps about
       1.5 GB of memory for as long as the daemon runs. The daemon registers as
       the seat's input method for this, so it cannot run next to fcitx5 or
-      ibus; where an app offers no text field (or on i3) the text is typed at
-      release as before.
+      ibus; where an app offers no text field the text is typed at release as
+      before.
       */
       live.enable = true;
       wake = mkIf cfg.wake.enable {

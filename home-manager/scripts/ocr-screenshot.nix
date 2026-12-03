@@ -57,13 +57,6 @@ in {
         fi
         cleanup_freeze
       ''
-      else if config.configured.i3.enable
-      then ''
-        if ! ${pkgs.maim}/bin/maim -s "$TMP_IMG"; then
-           ${scripts.nixos-notify} -u low -e -h string:synchronous:ocr-cancelled "OCR Cancelled"
-           exit 0
-        fi
-      ''
       else ''
         echo "Unsupported Desktop Environment"
         exit 1

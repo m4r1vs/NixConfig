@@ -784,15 +784,6 @@ in {
             '';
           });
 
-          polybar = polybar.override {
-            nlSupport = true; # networking
-            iwSupport = true; # WiFi
-            i3Support = true;
-            pulseSupport = true;
-            alsaSupport = true;
-            githubSupport = true;
-          };
-
           /*
           tuxedo-drivers 4.20.1 doesn't build on Linux 7.3 (NixOS/nixpkgs#576266).
           Turns itself off once the 26.05 backport (NixOS/nixpkgs#583561) lands.

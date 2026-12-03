@@ -28,31 +28,46 @@ with lib; let
       string:"Killed $name (PID $pid) to recover memory" || true
   '';
 in {
-  options.configured.desktop = {
-    enable = mkEnableOption "Enable a Desktop Environment";
-    windowManagers = {
-      hyprland = {
-        enable = mkEnableOption "Enable Hyprland Specialisation";
-        default = mkOption {
-          type = types.bool;
-          default = true;
-          description = "Make Hyprland the default";
+  options.configured = {
+    # Deprecated no-op kept temporarily so downstream hosts (e.g. yannix)
+    # setting `configured.i3.scaling` continue to evaluate until updated.
+    i3.scaling = mkOption {
+      type = types.number;
+      default = 1;
+      description = "Deprecated no-op (i3 removed); kept temporarily for downstream host compatibility.";
+    };
+    desktop = {
+      enable = mkEnableOption "Enable a Desktop Environment";
+      windowManagers = {
+        hyprland = {
+          enable = mkEnableOption "Enable Hyprland Specialisation";
+          default = mkOption {
+            type = types.bool;
+            default = true;
+            description = "Make Hyprland the default";
+          };
         };
-      };
-      i3 = {
-        enable = mkEnableOption "Enable i3 (X Window Server) Specialisation";
-        default = mkOption {
-          type = types.bool;
-          default = false;
-          description = "Make i3 the default";
+        # Deprecated no-op kept temporarily so downstream hosts (e.g. yannix)
+        # setting `i3.enable` continue to evaluate until updated.
+        i3 = {
+          enable = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Deprecated no-op (i3 specialisation removed); kept temporarily for downstream host compatibility.";
+          };
+          default = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Deprecated no-op (i3 specialisation removed); kept temporarily for downstream host compatibility.";
+          };
         };
-      };
-      gamescope = {
-        enable = mkEnableOption "Enable Gamescope (Steam Big Picture) Specialisation";
-        default = mkOption {
-          type = types.bool;
-          default = false;
-          description = "Make Gamescope the default";
+        gamescope = {
+          enable = mkEnableOption "Enable Gamescope (Steam Big Picture) Specialisation";
+          default = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Make Gamescope the default";
+          };
         };
       };
     };
@@ -63,7 +78,6 @@ in {
         assertion =
           (count (x: x) [
             cfg.windowManagers.hyprland.default
-            cfg.windowManagers.i3.default
             cfg.windowManagers.gamescope.default
           ])
           <= 1;
@@ -72,10 +86,6 @@ in {
       {
         assertion = cfg.windowManagers.hyprland.default -> cfg.windowManagers.hyprland.enable;
         message = "Hyprland is set as default but not enabled.";
-      }
-      {
-        assertion = cfg.windowManagers.i3.default -> cfg.windowManagers.i3.enable;
-        message = "i3 is set as default but not enabled.";
       }
       {
         assertion = cfg.windowManagers.gamescope.default -> cfg.windowManagers.gamescope.enable;
@@ -109,15 +119,6 @@ in {
         environment.etc."nixos_active_specialisation".text = "Hyprland (Wayland)";
         configured = {
           hyprland.enable = lib.mkForce true;
-          i3.enable = lib.mkForce false;
-          gamescope.enable = lib.mkForce false;
-        };
-      };
-      "i3 (X Window System)".configuration = mkIf cfg.windowManagers.i3.enable {
-        environment.etc."nixos_active_specialisation".text = "i3 (X Window System)";
-        configured = {
-          hyprland.enable = lib.mkForce false;
-          i3.enable = lib.mkForce true;
           gamescope.enable = lib.mkForce false;
         };
       };
@@ -125,14 +126,12 @@ in {
         environment.etc."nixos_active_specialisation".text = "Steam Gamescope (Wayland)";
         configured = {
           hyprland.enable = lib.mkForce false;
-          i3.enable = lib.mkForce false;
           gamescope.enable = lib.mkForce true;
         };
       };
     };
 
     configured.hyprland.enable = cfg.windowManagers.hyprland.enable && cfg.windowManagers.hyprland.default;
-    configured.i3.enable = cfg.windowManagers.i3.enable && cfg.windowManagers.i3.default;
     configured.gamescope.enable = cfg.windowManagers.gamescope.enable && cfg.windowManagers.gamescope.default;
 
     services = {

@@ -36,11 +36,9 @@ the eval-hosts check fails here when a change would break them.
       enable = true;
       windowManagers = {
         hyprland.enable = true;
-        i3.enable = true;
         gamescope.enable = true;
       };
     };
-    i3.scaling = 2;
     limine = {
       memtest = true;
       secureboot = true;
@@ -135,7 +133,5 @@ the eval-hosts check fails here when a change would break them.
     services.configured.auto-upgrade.schedule = "weekly";
 
     programs.waybar.settings.mainBar."hyprland/workspaces".format = "{name}";
-
-    xsession.windowManager.i3.config.keybindings."Mod4+asciicircum" = "workspace number 0";
   };
 }
