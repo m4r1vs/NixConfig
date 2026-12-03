@@ -340,6 +340,9 @@ in {
             set -g @minimal-tmux-indicator-str ""
             set -g @minimal-tmux-indicator true
             set -g @minimal-tmux-status "bottom"
+            # tmux 3.8 changed window-status-current-style default to underscore,
+            # which minimal-tmux-status does not override.
+            set -g window-status-current-style default
 
             source-file ~/.theme/tmux/colors.conf
 
