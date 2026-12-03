@@ -281,8 +281,29 @@ slider {
   margin: 5px 0px 5px 0;
 }
 
-.control-center .notification-row .notification-background .notification {
+.control-center .notification-group.collapsed.not-expanded {
+  opacity: 1;
+}
+
+.control-center .notification-row .notification-background .notification,
+.control-center
+  .notification-group.collapsed
+  .notification-row
+  .notification,
+.control-center
+  .notification-group.collapsed:hover
+  .notification-row:not(:only-child)
+  .notification {
+  background-color: transparent;
+  border: none;
   padding: 7px;
+}
+
+.control-center
+  .notification-row
+  .notification-background
+  .notification:not(.critical) {
+  box-shadow: none;
 }
 
 .control-center

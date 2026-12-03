@@ -142,13 +142,13 @@ in {
         Own Forks
         */
 
-        # Hold-and-enrich notifications, JSON notification queries, and DND/muted sound fixes
+        # Hold-and-enrich notifications, JSON notification queries, GTK 4.24 backdrop blur, and DND/muted sound fixes
         swaynotificationcenter = prev.swaynotificationcenter.overrideAttrs {
           src = prev.fetchFromGitHub {
             owner = "m4r1vs";
             repo = "SwayNotificationCenter";
-            rev = "6c2ee36d4c92b44f7ad1d409d3e02389e9ecce86";
-            hash = "sha256-l++hbjG7Mn/a60uXYUSuYVjv5+i3XDN1FEx3izXQf0s=";
+            rev = "4d335efd8fe643730d43f51b683b9a81e50d7fa9";
+            hash = "sha256-s025nCcZ4CDDy7Ndq5vuMx/c7Vd1J57vM8Kgafh5k5k=";
           };
         };
 

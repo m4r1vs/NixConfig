@@ -12,7 +12,7 @@ with lib; let
     pkgs.writeShellScript "make-sound"
     # bash
     ''
-      ${getExe pkgs.mpv} --no-video --volume=70 ${osConfig.configured.system-sounds.notification.soundFile}
+      ${getExe pkgs.mpv} --no-video --no-config --no-terminal --really-quiet --volume=70 ${osConfig.configured.system-sounds.notification.soundFile} </dev/null >/dev/null 2>&1 &
     '';
   inherit (systemArgs) theme;
 in {
@@ -102,7 +102,7 @@ in {
         control-center-margin-bottom = 0;
         control-center-margin-right = 0;
         control-center-margin-left = 0;
-        notification-2fa-action = true;
+        notification-2fa-action = false;
         notification-inline-replies = true;
         notification-icon-size = 64;
         notification-body-image-height = 100;
