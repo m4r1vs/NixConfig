@@ -4,9 +4,7 @@
   lib,
   systemArgs,
   ...
-}: let
-  isWayland = host.windowManager == "hyprland";
-in {
+}: {
   custom-wallpaper-theme =
     pkgs.writeShellScript "custom-wallpaper-theme"
     ''
@@ -236,7 +234,7 @@ in {
         echo "body {--inline-title-color: rgba($SECONDARY_COLOR_RGB,1);--h1-color: rgba($SECONDARY_COLOR_RGB,1);--h2-color:rgba($SECONDARY_COLOR_RGB,0.85);--h2-color:rgba($SECONDARY_COLOR_RGB,0.78);--h3-color:rgba($SECONDARY_COLOR_RGB,0.74);--h4-color:rgba($SECONDARY_COLOR_RGB,0.69);--h5-color:rgba($SECONDARY_COLOR_RGB,0.55);}" > "$OBSIDIAN_THEME_CSS"
       fi
 
-      ${lib.optionalString isWayland
+      ${lib.optionalString host.isDesktop
         /*
         bash
         */

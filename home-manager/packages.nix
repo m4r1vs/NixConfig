@@ -5,7 +5,7 @@
   host,
   ...
 }: let
-  inherit (host) isDarwin isDesktop isGraphical isWayland isX86;
+  inherit (host) isDarwin isDesktop isGraphical isX86;
 in {
   # Drop packages not built for this platform (e.g. slack/postman on aarch64 virtnix)
   home.packages = with pkgs;
@@ -72,11 +72,15 @@ in {
           gnome-font-viewer # View Fonts
           gnome-network-displays # airplay, chromecast, miracast
           gnome-weather # weather forecast
+          hyprcursor # fancy cursor
+          hyprpicker # color picker
+          hyprutils # hyprland stuff
           inkscape-with-extensions # maxxed out inkscape
           libnotify # send notifications from terminal
           loupe # Gnome Image Viewer
           nautilus # file browser
           networkmanagerapplet # show wifi/ethernet in sys. tray
+          nwg-displays # monitor manager
           pavucontrol # sound manager
           shortwave # Web Radio
           signal-desktop # Signal messenger
@@ -84,13 +88,6 @@ in {
           supertuxkart # Mario Kart Linux
           whatsapp-electron # whatsapp
           xdg-utils # xdg-open, etc.
-        ]
-        ++ lib.optionals isWayland [
-          # Install on Wayland only
-          hyprcursor # fancy cursor
-          hyprpicker # color picker
-          hyprutils # hyprland stuff
-          nwg-displays # monitor manager
         ]
         ++ (
           if isX86

@@ -21,7 +21,7 @@ in {
         run ${scripts.custom-wallpaper-theme} "default"
       fi
     '';
-    sessionVariables = lib.mkIf host.isWayland {
+    sessionVariables = lib.mkIf host.isDesktop {
       NIXOS_OZONE_WL = "1";
     };
     stateVersion = "26.11";
@@ -34,7 +34,7 @@ in {
       memory-watch.enable = host.isDesktop;
       auto-power-management.enable = host.hasPowerProfiles;
       auto-upgrade.enable = host.isDesktop;
-      rain-blur.enable = host.isDev && host.isWayland;
+      rain-blur.enable = host.isDev && host.isDesktop;
     };
     blueman-applet.enable = host.isDesktop && osConfig.services.blueman.enable;
     mpris-proxy.enable = host.isDesktop;
@@ -114,7 +114,7 @@ in {
       spotify-player.enable = host.isGraphical || host.isWSL;
       ssh.enable = true;
       swappy.enable = host.isDesktop;
-      swayimg.enable = host.isWayland;
+      swayimg.enable = host.isDesktop;
       tmux.enable = true;
       waybar.enable = lib.mkDefault host.isDarwin;
       yazi.enable = host.isDev;

@@ -12,7 +12,6 @@
   hasSwaync = hmCfg.services.configured.swaync.enable or false;
   darkBgHex = lib.removePrefix "#" theme.backgroundColor;
   lightBgHex = lib.removePrefix "#" theme.backgroundColorLight;
-  isWayland = host.windowManager == "hyprland";
 in {
   custom-dark-light-theme =
     pkgs.writeShellScript "custom-dark-light-theme"
@@ -43,7 +42,7 @@ in {
       else
         ${scripts.nixos-notify} -e "scripts/custom-dark-light-theme" "Please provide 'light' or 'dark' as an argument."
       fi
-      ${lib.optionalString isWayland ''
+      ${lib.optionalString host.isDesktop ''
         if [[ -n "''${HYPRTASKING_BG-}" ]]; then
           ${pkgs.hyprland}/bin/hyprctl eval "hl.config({ general = { col = { active_border = \"$HYPR_ACTIVE_BORDER\", inactive_border = \"$HYPR_INACTIVE_BORDER\" } } }); if hl.get_config(\"plugin.hyprtasking.bg_color\") ~= nil then hl.config({ plugin = { hyprtasking = { bg_color = $HYPRTASKING_BG } } }) end" >/dev/null 2>&1 || true
         fi

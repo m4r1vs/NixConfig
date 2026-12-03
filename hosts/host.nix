@@ -62,7 +62,6 @@ in {
       default = cfg.isGraphical || cfg.isWSL;
       description = "Interactive dev machine that gets the full toolchain. Set to false on a graphical host of a non-developer.";
     };
-    isWayland = readOnly "Wayland session" (cfg.windowManager == "hyprland");
     hasPowerProfiles = readOnly "power-profiles-daemon is enabled" (config.services.power-profiles-daemon.enable or false);
     hasNpuServer = readOnly "NPU transcription server is enabled" (config.configured.npu.server.enable or false);
     flakePath = mkOption {
