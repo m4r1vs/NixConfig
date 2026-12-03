@@ -30,6 +30,7 @@ in {
       dockerfile-language-server
       gitlab-ci-ls
       gnumake
+      go
       goimports-reviser
       golangci-lint
       golangci-lint-langserver
@@ -38,6 +39,7 @@ in {
       haskell-language-server
       helm-ls
       hyprls
+      isort
       jdt-language-server
       kotlin-language-server
       libsecret
