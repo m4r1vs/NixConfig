@@ -50,7 +50,7 @@ return {
 
     -- Tell every server what nvim-cmp can complete and that folds are line-based.
     -- '*' is merged into each server's config when it starts, so this has to
-    -- be set before the first vim.lsp.enable() below.
+    -- be set before any server is enabled below.
     local capabilities = require("cmp_nvim_lsp").default_capabilities()
     capabilities.textDocument.foldingRange = {
       dynamicRegistration = false,
@@ -61,7 +61,6 @@ return {
     })
 
     -- Hyprland Configs
-    vim.lsp.enable("hyprls")
     vim.filetype.add({
       pattern = { [".*/hypr/.*%.conf"] = "hyprlang" },
     })
@@ -94,7 +93,6 @@ return {
     })
 
     -- Bash
-    vim.lsp.enable("bashls")
     vim.lsp.config("bashls", {
       filetypes = {
         "bash", "sh", "zsh"
@@ -102,7 +100,6 @@ return {
     })
 
     -- Json
-    vim.lsp.enable("jsonls")
     vim.lsp.config("jsonls", {
       settings = {
         json = {
@@ -116,7 +113,6 @@ return {
     })
 
     -- Yaml
-    vim.lsp.enable("yamlls")
     vim.lsp.config("yamlls", {
       settings = {
         yaml = {
@@ -130,38 +126,65 @@ return {
     })
 
     -- Haskell
-    vim.lsp.enable("hls")
     vim.lsp.config("hls", {
       filetypes = { "haskell", "lhaskell", "cabal" },
     })
 
-    -- Other ones without config
+    -- Servers and the executables they need. A server is only enabled once all
+    -- of them are on PATH, so hosts with fewer binaries (the "base" profile in
+    -- nvim-programs.nix) do not get spawn errors. Most come from
+    -- nvim-programs.nix; sourcekit-lsp comes with Xcode and templ from a
+    -- project's devshell.
+    local servers = {
+      bashls = { "bash-language-server" },
+      clangd = { "clangd" },
+      cssls = { "vscode-css-language-server" },
+      docker_compose_language_service = { "docker-compose-langserver" },
+      dockerls = { "docker-langserver" },
+      eslint = { "vscode-eslint-language-server" },
+      gitlab_ci_ls = { "gitlab-ci-ls" },
+      golangci_lint_ls = { "golangci-lint-langserver", "golangci-lint" },
+      gopls = { "gopls", "go" },
+      helm_ls = { "helm_ls" },
+      hls = { "haskell-language-server-wrapper" },
+      html = { "vscode-html-language-server" },
+      hyprls = { "hyprls" },
+      jsonls = { "vscode-json-language-server" },
+      lua_ls = { "lua-language-server" },
+      nil_ls = { "nil" },
+      nixd = { "nixd" },
+      ruff = { "ruff" },
+      rust_analyzer = { "rust-analyzer" },
+      sourcekit = { "sourcekit-lsp" },
+      svelte = { "svelteserver" },
+      tailwindcss = { "tailwindcss-language-server" },
+      taplo = { "taplo" },
+      templ = { "templ" },
+      terraformls = { "terraform-ls" },
+      texlab = { "texlab" },
+      tinymist = { "tinymist" },
+      ty = { "ty" },
+      yamlls = { "yaml-language-server" },
+      zls = { "zls" },
+    }
 
-    vim.lsp.enable("clangd")
-    vim.lsp.enable("cssls")
-    vim.lsp.enable("docker_compose_language_service")
-    vim.lsp.enable("dockerls")
-    vim.lsp.enable("eslint")
-    vim.lsp.enable("gitlab_ci_ls")
-    vim.lsp.enable("golangci_lint_ls")
-    vim.lsp.enable("gopls")
-    vim.lsp.enable("helm_ls")
-    vim.lsp.enable("html")
-    vim.lsp.enable("jdtls")
-    vim.lsp.enable("lua_ls")
-    vim.lsp.enable("nil_ls")
-    vim.lsp.enable("nixd")
-    vim.lsp.enable("ruff")
-    vim.lsp.enable("rust_analyzer")
-    vim.lsp.enable("sourcekit")
-    vim.lsp.enable("svelte")
-    vim.lsp.enable("tailwindcss")
-    vim.lsp.enable("taplo")
-    vim.lsp.enable("templ")
-    vim.lsp.enable("terraformls")
-    vim.lsp.enable("texlab")
-    vim.lsp.enable("tinymist")
-    vim.lsp.enable("ty")
-    vim.lsp.enable("zls")
+    local function enable_available_servers()
+      for server, executables in pairs(servers) do
+        local available = vim.iter(executables):all(function(executable)
+          return vim.fn.executable(executable) == 1
+        end)
+        if available and not vim.lsp.is_enabled(server) then
+          vim.lsp.enable(server)
+        end
+      end
+    end
+
+    enable_available_servers()
+    -- A project's .envrc can put more servers on PATH
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "DirenvLoaded",
+      desc = "Enable LSP servers added by direnv",
+      callback = enable_available_servers,
+    })
   end,
 }

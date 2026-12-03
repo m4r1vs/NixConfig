@@ -25,13 +25,11 @@ in {
       black
       cargo
       clang-tools
-      dart
       docker-compose-language-service
       dockerfile-language-server
       gitlab-ci-ls
       gnumake
       go
-      goimports-reviser
       golangci-lint
       golangci-lint-langserver
       gopls
@@ -40,17 +38,15 @@ in {
       helm-ls
       hyprls
       isort
-      jdt-language-server
-      kotlin-language-server
       libsecret
       lua-language-server
-      marksman
       nixd
       nodejs_22
       pastel
       prettierd
       ruff
       rumdl
+      rust-analyzer
       rustfmt
       svelte-language-server
       tailwindcss-language-server
@@ -59,7 +55,6 @@ in {
       tinymist
       ty
       typescript
-      typescript-language-server
       typstyle
       vscode-js-debug
       vscode-langservers-extracted
