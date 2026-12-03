@@ -27,7 +27,6 @@ in {
       # bash
       ''
         STATE_FILE="''${XDG_RUNTIME_DIR:-/tmp}/rain-blur-state"
-        POWERMODE_VERY_LIGHT="''${XDG_RUNTIME_DIR:-/tmp}/powermode-very-light"
         GAME_MODE_ACTIVE="''${XDG_RUNTIME_DIR:-/tmp}/hypr-game-mode/active"
         LAT="${lat}"
         LON="${lon}"
@@ -43,9 +42,11 @@ in {
           ${
           if host.hasPowerProfiles
           then ''
-            local ppd
+            # Only defined here: on hosts without power profiles shellcheck
+            # flags it as unused (SC2034) and mkScript's build check fails
+            local ppd very_light="''${XDG_RUNTIME_DIR:-/tmp}/powermode-very-light"
             ppd=$(powerprofilesctl get 2>/dev/null || printf 'balanced')
-            if [ "$ppd" = "power-saver" ] && [ -e "$POWERMODE_VERY_LIGHT" ]; then
+            if [ "$ppd" = "power-saver" ] && [ -e "$very_light" ]; then
               printf 'very-light\n'
             else
               case "$ppd" in
