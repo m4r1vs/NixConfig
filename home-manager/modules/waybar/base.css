@@ -4,7 +4,7 @@
   border-radius: 0px;
   font-family: "SFProText Nerd Font";
   font-feature-settings: "tnum";
-  font-size: 12px;
+  font-size: 11px;
   min-height: 12px;
   text-shadow: none;
 }
@@ -123,23 +123,20 @@ tooltip label {
 #custom-media,
 #custom-gcal {
   font-family: "SFProDisplay Nerd Font";
-  font-size: 13px;
+  font-size: 12px;
 }
 
 #custom-weather,
-#custom-github,
 #pulseaudio {
   font-family: "SFProDisplay Nerd Font";
 }
 
-#backlight,
 #battery,
 #window,
 #clock,
 #pulseaudio,
 #memory,
 #disk,
-#custom-github,
 #custom-notifications,
 #custom-caffeinate,
 #custom-gamemode,
@@ -152,7 +149,7 @@ tooltip label {
 }
 
 #window {
-  font-size: 13px;
+  font-size: 12px;
   padding: 0px;
 }
 

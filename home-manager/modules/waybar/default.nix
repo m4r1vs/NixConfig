@@ -203,7 +203,6 @@ in {
               modules =
                 optional hasGameMode "custom/gamemode"
                 ++ [
-                  "backlight"
                   "cpu"
                   "memory"
                   "disk"
@@ -215,9 +214,8 @@ in {
               orientation = "horizontal";
               modules =
                 optional hasNetbird "custom/netbird"
-                ++ ["custom/weather"]
-                ++ optional host.isDev "custom/github"
                 ++ [
+                  "custom/weather"
                   "custom/gcal"
                   "tray"
                 ]
@@ -284,17 +282,6 @@ in {
               tooltip = false;
               on-click = "${scripts.rofi-launch} search";
               on-click-right = "${scripts.rofi-launch} power";
-            };
-
-            "custom/github" = mkIf host.isDev {
-              exec = "${scripts.waybar-github}";
-              on-click = "${pkgs.xdg-utils}/bin/xdg-open https://github.com/notifications";
-              interval = 300;
-              exec-on-event = false;
-              format = "{}";
-              rotate = 0;
-              tooltip = true;
-              return-type = "json";
             };
 
             "custom/media" = {
@@ -459,15 +446,6 @@ in {
               max-length = 54;
               separate-outputs = true;
               icon = false;
-            };
-
-            backlight = {
-              rotate = 0;
-              format = "{icon} {percent}%";
-              format-icons = ["" "" "" "" "" "" "" "" ""];
-              on-scroll-up = "${pkgs.brightnessctl}/bin/brightnessctl set 1%+";
-              on-scroll-down = "${pkgs.brightnessctl}/bin/brightnessctl set 1%-";
-              min-length = 6;
             };
 
             disk = {

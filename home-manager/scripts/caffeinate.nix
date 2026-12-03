@@ -32,15 +32,20 @@
           fi
       else
           # The exit status stays jq's, as it was before pipefail
-          { list_inhibitors || true; } | ${pkgs.jq}/bin/jq -c '.data[0] as $i | {
-              text: (if any($i[]; .[1] == "Nixos-Caffeinate") then "󰾪" else "󰅶" end),
-              tooltip: ($i | map(select(.[3] == "block")) |
-                  if length > 0 then
-                      "<b>Active Inhibitors:</b>\n" + (map("• <b>\(.[1])</b> (\(.[0])): \(.[2])") | join("\n"))
-                  else
-                      "No active inhibitors"
-                  end)
-          }'
+          { list_inhibitors || true; } | ${pkgs.jq}/bin/jq -c '.data[0] as $i |
+              if any($i[]; .[1] == "Nixos-Caffeinate") then {
+                  text: "󰅶",
+                  class: "active",
+                  tooltip: ($i | map(select(.[3] == "block")) |
+                      if length > 0 then
+                          "<b>Active Inhibitors:</b>\n" + (map("• <b>\(.[1])</b> (\(.[0])): \(.[2])") | join("\n"))
+                      else
+                          "No active inhibitors"
+                      end)
+              } else {
+                  text: "",
+                  class: "inactive"
+              } end'
       fi
     '';
   };
