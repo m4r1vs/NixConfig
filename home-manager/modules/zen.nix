@@ -163,6 +163,11 @@ in {
             "font.name.serif.x-unicode" = "Reforma 1969";
             "font.name.monospace.x-unicode" = "JetBrainsMono Nerd Font Propo";
           }
+          // optionalAttrs host.isDarwin {
+            # Disable the 1x2 sticky stand-in window Zen creates across all Spaces,
+            # which steals focus from Finder when switching to empty Spaces.
+            "zen.widget.macos.activation-stand-in" = false;
+          }
           // optionalAttrs host.isDesktop {
             # Route file pickers through xdg-desktop-portal-termfilechooser (Yazi)
             "widget.use-xdg-desktop-portal.file-picker" = 1;
