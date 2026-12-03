@@ -9,7 +9,7 @@ with lib; let
   cfg = config.services.configured.yabai;
   focusUnderCursor = pkgs.writeShellScript "focus_under_cursor" ''
     if yabai -m query --windows --space |
-        jq -er 'map(select(.focused == 1)) | length == 0' >/dev/null; then
+        ${pkgs.jq}/bin/jq -er 'map(select(."has-focus")) | length == 0' >/dev/null; then
       yabai -m window --focus mouse 2>/dev/null || true
     fi
   '';
