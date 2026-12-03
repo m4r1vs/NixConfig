@@ -233,6 +233,19 @@ in {
         description = "Enable macOS Mission Control-style workspace overview via Hyprtasking (3-finger swipe up/down).";
       };
     };
+    gameMode = {
+      enable = mkEnableOption "Hyprland Game Mode (low-overhead visuals, DND, idle inhibit, power profile)";
+      autoTriggerOnXboxController = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Automatically toggle Game Mode when an Xbox controller connects or disconnects.";
+      };
+      launchSteamBigPicture = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Immediately launch Steam Big Picture when Game Mode is enabled.";
+      };
+    };
   };
   config = mkIf cfg.enable {
     home.activation.copyWallpapers = lib.hm.dag.entryAfter ["writeBoundary"] ''
@@ -279,6 +292,19 @@ in {
         };
         Install.WantedBy = ["graphical-session.target"];
       };
+      xbox-controller-gamemode = mkIf (cfg.gameMode.enable && cfg.gameMode.autoTriggerOnXboxController) {
+        Unit = {
+          Description = "Toggle Hyprland Game Mode on Xbox controller connect/disconnect";
+          PartOf = ["graphical-session.target"];
+          After = ["graphical-session.target"];
+        };
+        Service = {
+          ExecStart = "${scripts.xbox-controller-watch}";
+          Restart = "on-failure";
+          RestartSec = 2;
+        };
+        Install.WantedBy = ["graphical-session.target"];
+      };
     };
     /*
     Swallowing (misc.enable_swallow below) only finds a terminal that is a
@@ -288,10 +314,14 @@ in {
     home.packages = let
       overlaid = class: program:
         hiPrio (pkgs.writeShellScriptBin (baseNameOf program) ''exec ${scripts.terminal-overlay} ${class} ${program} "$@"'');
-    in [
-      (overlaid "mpv" "${config.programs.mpv.finalPackage}/bin/mpv")
-      (overlaid "org.pwmt.zathura" "${pkgs.zathura}/bin/zathura")
-    ];
+    in
+      [
+        (overlaid "mpv" "${config.programs.mpv.finalPackage}/bin/mpv")
+        (overlaid "org.pwmt.zathura" "${pkgs.zathura}/bin/zathura")
+      ]
+      ++ lib.optionals cfg.gameMode.enable [
+        (pkgs.writeShellScriptBin "game-mode" ''exec ${scripts.game-mode} "$@"'')
+      ];
     wayland.windowManager.hyprland = {
       configType = "lua";
       enable = true;
@@ -630,6 +660,13 @@ in {
             {
               match.initial_class = "^(${sideBrowser.windowClass})$";
               workspace = "special:${sideBrowser.name} silent";
+            }
+          ]
+          ++ optionals cfg.gameMode.enable [
+            {
+              match.initial_title = "^(Steam Big Picture Mode)$";
+              fullscreen = true;
+              immediate = true;
             }
           ];
         monitor = [

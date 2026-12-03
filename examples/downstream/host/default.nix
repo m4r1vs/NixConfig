@@ -36,7 +36,6 @@ the eval-hosts check fails here when a change would break them.
       enable = true;
       windowManagers = {
         hyprland.enable = true;
-        gamescope.enable = true;
       };
     };
     limine = {

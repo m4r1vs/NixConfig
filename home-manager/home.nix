@@ -67,6 +67,7 @@ in {
       # account can without a password (hey-computer's README, "Permission model").
       hey-computer.enable = host.isDev && host.hasNpuServer && host.windowManager == "hyprland";
       hunk.enable = host.isDev;
+      hyprland.gameMode.enable = host.isDev && host.isX86;
       lazygit.enable = true;
       mcp.enable = host.isDev;
       mpv.enable = host.isGraphical;

@@ -432,6 +432,18 @@ in {
           type = "Application";
           categories = ["Utility"];
         };
+        toggle-game-mode = mkIf config.programs.configured.hyprland.gameMode.enable {
+          name = "Toggle Game Mode";
+          genericName = "Low-overhead gaming mode & Steam Big Picture";
+          comment = "Toggle Hyprland Game Mode (disables visuals/idle/notifications and boosts performance)";
+          icon = "input-gaming";
+          exec = "${scripts.game-mode} toggle";
+          type = "Application";
+          categories = ["Game" "Settings" "Utility"];
+          settings = {
+            Keywords = "game;gaming;steam;big;picture;controller;xbox;performance;mode;";
+          };
+        };
         netbird-toggle = mkIf hasNetbird {
           name = "Toggle Netbird";
           genericName = "Work VPN";

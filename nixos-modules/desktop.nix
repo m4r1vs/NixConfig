@@ -47,8 +47,8 @@ in {
             description = "Make Hyprland the default";
           };
         };
-        # Deprecated no-op kept temporarily so downstream hosts (e.g. yannix)
-        # setting `i3.enable` continue to evaluate until updated.
+        # Deprecated no-ops kept temporarily so downstream hosts (e.g. yannix)
+        # setting `i3.enable` / `gamescope.enable` continue to evaluate until updated.
         i3 = {
           enable = mkOption {
             type = types.bool;
@@ -62,11 +62,15 @@ in {
           };
         };
         gamescope = {
-          enable = mkEnableOption "Enable Gamescope (Steam Big Picture) Specialisation";
+          enable = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Deprecated no-op (gamescope specialisation replaced by Hyprland Game Mode); kept temporarily for downstream host compatibility.";
+          };
           default = mkOption {
             type = types.bool;
             default = false;
-            description = "Make Gamescope the default";
+            description = "Deprecated no-op (gamescope specialisation replaced by Hyprland Game Mode); kept temporarily for downstream host compatibility.";
           };
         };
       };
@@ -75,21 +79,8 @@ in {
   config = mkIf cfg.enable {
     assertions = [
       {
-        assertion =
-          (count (x: x) [
-            cfg.windowManagers.hyprland.default
-            cfg.windowManagers.gamescope.default
-          ])
-          <= 1;
-        message = "Only one window manager can be the default.";
-      }
-      {
         assertion = cfg.windowManagers.hyprland.default -> cfg.windowManagers.hyprland.enable;
         message = "Hyprland is set as default but not enabled.";
-      }
-      {
-        assertion = cfg.windowManagers.gamescope.default -> cfg.windowManagers.gamescope.enable;
-        message = "Gamescope is set as default but not enabled.";
       }
     ];
 
@@ -119,20 +110,11 @@ in {
         environment.etc."nixos_active_specialisation".text = "Hyprland (Wayland)";
         configured = {
           hyprland.enable = lib.mkForce true;
-          gamescope.enable = lib.mkForce false;
-        };
-      };
-      "Steam Gamescope (Wayland)".configuration = mkIf cfg.windowManagers.gamescope.enable {
-        environment.etc."nixos_active_specialisation".text = "Steam Gamescope (Wayland)";
-        configured = {
-          hyprland.enable = lib.mkForce false;
-          gamescope.enable = lib.mkForce true;
         };
       };
     };
 
     configured.hyprland.enable = cfg.windowManagers.hyprland.enable && cfg.windowManagers.hyprland.default;
-    configured.gamescope.enable = cfg.windowManagers.gamescope.enable && cfg.windowManagers.gamescope.default;
 
     services = {
       configured = {
@@ -495,6 +477,10 @@ in {
           LE = {EnableAdvMonInterleaveScan = 1;};
         };
       };
+      # Bluetooth Xbox One / Series X|S controller driver (handles ERTM quirk);
+      # keyed on services.blueman.enable because NixOS's xpadneo module itself
+      # defines hardware.bluetooth.enable, so referencing bluetooth.enable directly recurses.
+      xpadneo.enable = lib.mkDefault config.services.blueman.enable;
     };
 
     virtualisation = lib.mkIf isX86 {
@@ -516,6 +502,11 @@ in {
         dedicatedServer.openFirewall = true;
         localNetworkGameTransfers.openFirewall = true;
       };
+      gamescope = {
+        enable = isX86;
+        capSysNice = true;
+      };
+      gamemode.enable = isX86;
       kdeconnect.enable = true;
       _1password.enable = true;
       _1password-gui = {

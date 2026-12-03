@@ -24,8 +24,6 @@ with lib; let
   windowManager =
     if config.configured.hyprland.enable or false
     then "hyprland"
-    else if config.configured.gamescope.enable or false
-    then "gamescope"
     else null;
 in {
   options.configured.host = {
@@ -42,7 +40,7 @@ in {
       description = "Kind of host. Installer ISOs set this to \"iso\" explicitly.";
     };
     windowManager = mkOption {
-      type = types.nullOr (types.enum ["hyprland" "gamescope"]);
+      type = types.nullOr (types.enum ["hyprland"]);
       readOnly = true;
       default =
         if cfg.isDesktop
@@ -64,7 +62,7 @@ in {
       default = cfg.isGraphical || cfg.isWSL;
       description = "Interactive dev machine that gets the full toolchain. Set to false on a graphical host of a non-developer.";
     };
-    isWayland = readOnly "Wayland session" (cfg.windowManager == "hyprland" || cfg.windowManager == "gamescope");
+    isWayland = readOnly "Wayland session" (cfg.windowManager == "hyprland");
     hasPowerProfiles = readOnly "power-profiles-daemon is enabled" (config.services.power-profiles-daemon.enable or false);
     hasNpuServer = readOnly "NPU transcription server is enabled" (config.configured.npu.server.enable or false);
     flakePath = mkOption {

@@ -17,6 +17,7 @@ with lib; let
     (osConfig.services.netbird.enable or false)
     || (host.isDarwin && any (b: (b.name or b) == "netbirdio/tap/netbird") (osConfig.homebrew.brews or []));
   hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hasGameMode = config.programs.configured.hyprland.gameMode.enable;
   sharedModules = optionalAttrs hasNetbird {
     "custom/netbird" = {
       exec = "${scripts.netbird-vpn}";
@@ -147,13 +148,15 @@ in {
 
             "group/misc" = {
               orientation = "horizontal";
-              modules = [
-                "backlight"
-                "cpu"
-                "memory"
-                "disk"
-                "custom/caffeinate"
-              ];
+              modules =
+                optional hasGameMode "custom/gamemode"
+                ++ [
+                  "backlight"
+                  "cpu"
+                  "memory"
+                  "disk"
+                  "custom/caffeinate"
+                ];
             };
 
             "group/tray-and-battery" = {
@@ -346,6 +349,18 @@ in {
               interval = 60;
               exec-on-event = false;
               on-click = "${scripts.rofi-launch} powermode";
+              return-type = "json";
+              tooltip = true;
+            };
+
+            "custom/gamemode" = mkIf hasGameMode {
+              exec = "${scripts.game-mode} waybar";
+              format = "{}";
+              # Refreshed immediately via SIGRTMIN+12 by game-mode
+              signal = 12;
+              interval = 60;
+              exec-on-event = false;
+              on-click = "${scripts.game-mode} off";
               return-type = "json";
               tooltip = true;
             };
