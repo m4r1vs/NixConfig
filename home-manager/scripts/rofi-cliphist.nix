@@ -82,10 +82,13 @@
       selected_item=$((
         ${pkgs.cliphist}/bin/cliphist list | ${pkgs.gawk}/bin/gawk "$prog"
       ) | ${pkgs.rofi}/bin/rofi -dmenu -show-icons -multi-select -i -display-columns 2 -theme-str "entry{placeholder:\"Search your Clipboard...\";}element{children:[element-text,element-icon];}inputbar{padding: 0 0 0 0;}" -ballot-selected-str " " -ballot-unselected-str " ")
-      ([ -n "''${selected_item}" ] && echo -e "''${selected_item}" | checkContent) || exit 0
+      [ -n "''${selected_item}" ] || exit 0
 
-      if [ $? -eq 1 ]; then
+      # checkContent returns 1 for binary data (images), which it has already
+      # decoded onto the clipboard, so only paste and drop the old entry
+      if ! echo -e "''${selected_item}" | checkContent; then
         ${scripts.paste-string}
+        echo -e "''${selected_item}\t" | ${pkgs.cliphist}/bin/cliphist delete
         exit 0
       fi
 
