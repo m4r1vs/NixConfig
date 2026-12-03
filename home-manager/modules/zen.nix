@@ -4,10 +4,12 @@
   config,
   osConfig,
   inputs,
+  systemArgs,
   ...
 }:
 with lib; let
   cfg = config.programs.configured.zen;
+  inherit (systemArgs) theme;
   isNvidia = osConfig.configured.nvidia.enable or false;
   useVaapi = host.isDesktop && host.isX86 && !isNvidia;
 
@@ -163,6 +165,19 @@ in {
           // optionalAttrs useVaapi {
             "media.ffmpeg.vaapi.enabled" = true;
           };
+
+        # Linux has no OS vibrancy backing layer like macOS's NSVisualEffectView,
+        # so Zen's default 0.4 alpha tint looks nearly clear (especially in dark mode).
+        # Setting --zen-themed-toolbar-bg-transparent supplies the frosted underlay
+        # beneath #zen-browser-background while keeping space themes/textures intact.
+        userChrome = optionalString host.isDesktop ''
+          #main-window[windowtype="navigator:browser"]:not([popup-window]) {
+            --zen-themed-toolbar-bg-transparent: light-dark(
+              rgba(${theme.backgroundColorLightRGB}, 0.72),
+              rgba(${theme.backgroundColorRGB}, 0.82)
+            ) !important;
+          }
+        '';
       };
     };
   };
