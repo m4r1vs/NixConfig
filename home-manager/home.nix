@@ -34,6 +34,7 @@ in {
       memory-watch.enable = host.isDesktop;
       auto-power-management.enable = host.hasPowerProfiles;
       auto-upgrade.enable = host.isDesktop;
+      rain-blur.enable = host.isDev && host.isWayland;
     };
     blueman-applet.enable = host.isDesktop && osConfig.services.blueman.enable;
     mpris-proxy.enable = host.isDesktop;

@@ -458,6 +458,7 @@ in {
             disable_splash_rendering = true;
             initial_workspace_tracking = 0;
             force_default_wallpaper = 0;
+            bell_sound = "none";
           };
           render = {
             direct_scanout = 2;

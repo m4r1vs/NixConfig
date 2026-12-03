@@ -2,11 +2,14 @@
   pkgs,
   lib,
   config,
+  systemArgs,
   scripts,
   helpers,
   host,
   ...
 }: let
+  hmCfg = config.home-manager.users.${systemArgs.username} or {};
+  hasRainBlur = hmCfg.services.configured.rain-blur.enable or false;
   hasCpufreqHelper = config.configured.laptop.enable or false;
   cpufreqHelper = "${config.configured.laptop.cpufreqHelper}/bin/powermode-cpufreq";
   veryLightFreqGHz = let
@@ -82,7 +85,18 @@ in {
             visuals="false"
           fi
 
-          hyprctl eval "hl.config({ animations = { enabled = $visuals }, decoration = { blur = { enabled = $visuals }, shadow = { enabled = $visuals } } })" >/dev/null 2>&1 || return 0
+          local blur_extra=""
+          ${lib.optionalString hasRainBlur ''
+            blur_extra=$("${scripts.rain-blur}" blur-lua "$mode" 2>/dev/null || printf ', variant = 0')
+          ''}
+
+          hyprctl eval "hl.config({ animations = { enabled = $visuals }, decoration = { blur = { enabled = $visuals$blur_extra }, shadow = { enabled = $visuals } } })" >/dev/null 2>&1 || return 0
+
+          ${lib.optionalString hasRainBlur ''
+            if [ "$mode" = "performance" ] || [ "$mode" = "auto" ]; then
+              "${scripts.rain-blur}" sync --if-stale </dev/null >/dev/null 2>&1 &
+            fi
+          ''}
 
           local monitors_json
           monitors_json=$(hyprctl monitors -j 2>/dev/null) || return 0
@@ -127,7 +141,7 @@ in {
           rm -f "$STATE_FILE"
           powerprofilesctl set performance
           apply_cpufreq restore
-          apply_hyprland full
+          apply_hyprland performance
           refresh_waybar
           ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
           ;;
@@ -135,7 +149,7 @@ in {
           rm -f "$STATE_FILE"
           powerprofilesctl set balanced
           apply_cpufreq restore
-          apply_hyprland full
+          apply_hyprland auto
           refresh_waybar
           ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Auto" "Balanced power and performance"
           ;;
@@ -143,7 +157,7 @@ in {
           rm -f "$STATE_FILE"
           powerprofilesctl set power-saver
           apply_cpufreq restore
-          apply_hyprland full
+          apply_hyprland light
           refresh_waybar
           ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
           ;;
@@ -156,13 +170,24 @@ in {
           ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
           ;;
         apply)
-          if [ "$(current_mode)" = "very-light" ]; then
+          case "$(current_mode)" in
+          very-light)
             apply_cpufreq cap
             apply_hyprland very-light
-          else
+            ;;
+          power-saver)
             apply_cpufreq restore
-            apply_hyprland full
-          fi
+            apply_hyprland light
+            ;;
+          performance)
+            apply_cpufreq restore
+            apply_hyprland performance
+            ;;
+          *)
+            apply_cpufreq restore
+            apply_hyprland auto
+            ;;
+          esac
           refresh_waybar
           ;;
         query)
