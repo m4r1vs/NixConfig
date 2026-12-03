@@ -54,23 +54,37 @@ with lib; let
   # `deep` inherits all enabled MCP servers.
   fastMcpServers = filter (name: !(elem name ["context7" "nixos"])) enabledMcpNames;
 
-  # Launches the default browser with the work or personal profile in its own
-  # systemd scope so windows outlive hey-computer daemon restarts.
+  # Launches the default browser in its own systemd scope so windows outlive
+  # hey-computer daemon restarts. On single-profile browsers (Zen), URLs are
+  # passed straight through and Zen's space routing handles work/personal split.
   openBrowser = pkgs.writeShellScript "open-browser" ''
     set -euo pipefail
-    role="''${1:-work}"
-    shift || true
-    case "$role" in
-      work) profile=${escapeShellArg browserCfg.resolved.workProfile} ;;
-      personal) profile=${escapeShellArg browserCfg.resolved.personalProfile} ;;
-      Default|Secondary) profile="$role" ;;
-      *)
-        echo "Usage: open-browser [work|personal|Default|Secondary] [url...]" >&2
-        exit 2
-        ;;
-    esac
-    exec ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
-      ${scripts.launch-browser-profile} "$profile" "$@"
+    ${
+      if browser.supportsProfiles
+      then ''
+        role="''${1:-work}"
+        shift || true
+        case "$role" in
+          work) profile=${escapeShellArg browserCfg.resolved.workProfile} ;;
+          personal) profile=${escapeShellArg browserCfg.resolved.personalProfile} ;;
+          Default|Secondary) profile="$role" ;;
+          *)
+            echo "Usage: open-browser [work|personal|Default|Secondary] [url...]" >&2
+            exit 2
+            ;;
+        esac
+        exec ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
+          ${scripts.launch-browser-profile} "$profile" "$@"
+      ''
+      else ''
+        # Accept and ignore legacy work/personal profile args if an older prompt sends one
+        case "''${1:-}" in
+          work|personal|Default|Secondary) shift ;;
+        esac
+        exec ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
+          ${scripts.launch-browser-profile} "$@"
+      ''
+    }
   '';
 
   openYazi = pkgs.writeShellScript "open-yazi" ''
@@ -395,8 +409,13 @@ with lib; let
     voice-command right            # next workspace on current monitor
     voice-command site <domain>    # open https://<domain> in ${browser.title}
     voice-command weather          # show weather notification for ${weatherLocation}
-    open-browser work [url]        # open ${browser.title} work profile (${browserCfg.resolved.workProfile})
-    open-browser personal [url]    # open ${browser.title} personal profile (${browserCfg.resolved.personalProfile})
+    ${
+      if browser.supportsProfiles
+      then ''
+        open-browser work [url]        # open ${browser.title} work profile (${browserCfg.resolved.workProfile})
+        open-browser personal [url]    # open ${browser.title} personal profile (${browserCfg.resolved.personalProfile})''
+      else ''open-browser [url...]          # open ${browser.title} (Zen space routing places work/personal URLs automatically)''
+    }
     ${optionalString config.programs.configured.yazi.enable ''open-yazi [path]               # open floating Yazi file manager at a directory or focused on a file''}
     ```
 
@@ -1596,7 +1615,15 @@ in {
 
           - Use metric units (°C, km, m, kg, L) and a 24-hour clock.
           - Default location and timezone: ${weatherLocation}, Germany (CET/CEST).
-          - Default browser: ${browser.title} (work profile `${browserCfg.resolved.workProfile}`, personal profile `${browserCfg.resolved.personalProfile}`). Prefer `open-browser work|personal [url]`, `voice-command browser`, or `voice-command site <domain>` rather than spawning a browser directly as a child of your shell.
+          - Default browser: ${browser.title} (${
+            if browser.supportsProfiles
+            then "work profile `${browserCfg.resolved.workProfile}`, personal profile `${browserCfg.resolved.personalProfile}`"
+            else "single browser on workspace 1; Zen Spaces & space routing separate work and personal URLs automatically${optionalString (browserCfg.resolved.side != null) "; ${browserCfg.resolved.side.title} is available on the F12 scratchpad"}"
+          }). Prefer `${
+            if browser.supportsProfiles
+            then "open-browser work|personal [url]"
+            else "open-browser [url...]"
+          }`, `voice-command browser`, or `voice-command site <domain>` rather than spawning a browser directly as a child of your shell.
           - Preferred stack & apps: NixOS on desktop, macOS via `nix-darwin` on MacBook, Neovim for editing, Obsidian for notes/journaling, Spotify for music, Google Maps for navigation, Google Workspace (Drive, Docs, Sheets) for documents, and Google Calendar for scheduling.
           - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`${optionalString config.programs.configured.yazi.enable ", `open-yazi`"}${optionalString hasKdeConnect ", `phone`"}${optionalString hasMemoryWatch ", `memory-watch`"}, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.${optionalString hasMemoryWatch ''
               - Use `memory-watch` (`memory-watch status`, `memory-watch top`, `memory-watch events`) from `desktop-scripts` whenever the user asks about RAM/swap usage, memory pressure, slowdowns, or whether `earlyoom` killed anything — prefer it over improvising `ps`/`free`/`journalctl`.''}

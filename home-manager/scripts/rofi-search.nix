@@ -14,7 +14,7 @@ in {
         query=$(${pkgs.jq}/bin/jq -rn --arg q "$*" '$q|@uri')
         ${
         if host.isDarwin
-        then ''/usr/bin/open -na "Brave Browser" --args --new-window "https://google.com/search?q=$query" &>/dev/null || /usr/bin/open "https://google.com/search?q=$query" &>/dev/null''
+        then ''/usr/bin/open -na "Zen Browser (Beta)" --args --new-window "https://google.com/search?q=$query" &>/dev/null || /usr/bin/open "https://google.com/search?q=$query" &>/dev/null''
         else ''${browser.exe} --new-window "https://google.com/search?q=$query" &>/dev/null''
       }
         exit 0

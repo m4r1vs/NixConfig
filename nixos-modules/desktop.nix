@@ -364,7 +364,7 @@ in {
         extraArgs = [
           "-g"
           "--prefer"
-          "(^|/)(nix|nix-build|cc1plus|cc1|ld|lld|rustc|cargo|node|vite|webpack|esbuild|java|python3|chrome|brave|helium|electron)$"
+          "(^|/)(nix|nix-build|cc1plus|cc1|ld|lld|rustc|cargo|node|vite|webpack|esbuild|java|python3|chrome|\\.zen-beta-wrapp|zen-bin|zen|helium|electron)$"
           "--avoid"
           "(^|/)(Hyprland|swaync|waybar|systemd|dbus-broker|pipewire|wireplumber|sshd|ghostty|tmux|hey-computer|systembus-notify)$"
         ];
@@ -521,12 +521,25 @@ in {
 
     environment = {
       pathsToLink = ["/share/xdg-desktop-portal" "/share/applications"];
-      etc."strongswan.conf" = {
-        enable = true;
-        user = "root";
-        group = "root";
-        mode = "0644";
-        text = "";
+      etc = {
+        "strongswan.conf" = {
+          enable = true;
+          user = "root";
+          group = "root";
+          mode = "0644";
+          text = "";
+        };
+        # Allow the 1Password desktop app to pair with Nix-wrapped Zen and Helium
+        "1password/custom_allowed_browsers" = mkIf config.programs._1password-gui.enable {
+          mode = "0755";
+          text = ''
+            zen
+            zen-bin
+            zen-beta
+            .zen-beta-wrapped
+            helium
+          '';
+        };
       };
       systemPackages = with pkgs; [
         bibata-cursors

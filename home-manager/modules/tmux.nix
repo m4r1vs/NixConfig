@@ -276,6 +276,7 @@ in {
           # Pane splits
           bind-key -n M-v split-window -h -c "#{pane_current_path}"
           bind-key -n M-s split-window -v -c "#{pane_current_path}"
+          bind-key -n M-u break-pane
 
           # Navigation
           bind-key -n C-h if -F "#{@pane-is-vim}" 'send-keys C-h'  'select-pane -L'

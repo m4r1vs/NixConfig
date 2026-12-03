@@ -20,8 +20,7 @@ with lib; let
     (app: app.match != null && (app.match.initial_class or "") == "^(${browser.windowClass})$" && isInt app.workspace)
     null
     cfg.startupApps;
-  pinSecondaryBrowser = browsersCfg.secondaryProfile && secondaryWorkspace != null && defaultBrowserApp != null;
-  geminiClass = "${browser.appClassPrefix}-gemini.google.com__-${browsers.personalProfile}";
+  pinSecondaryBrowser = browsersCfg.secondaryProfile && browser.supportsProfiles && secondaryWorkspace != null && defaultBrowserApp != null;
   npuDictate = lib.getExe config.programs.npu-dictate.package;
   heyComputer = lib.getExe config.programs.hey-computer.package;
   toggleWakeword = pkgs.writeShellScript "toggle-wakeword" ''
@@ -204,9 +203,15 @@ in {
           match.initial_class = "^(ghostty.default)$";
         }
         {
-          command = concatStringsSep " " ([browser.exe "--profile-directory=Default"] ++ browser.args);
+          command = concatStringsSep " " ([browser.exe] ++ optional browser.supportsProfiles "--profile-directory=Default" ++ browser.args);
           workspace = 1;
-          match.initial_class = "^(${browser.windowClass})$";
+          match =
+            {
+              initial_class = "^(${browser.windowClass})$";
+            }
+            // optionalAttrs (browser.name == "zen") {
+              initial_title = "^(Zen Browser)";
+            };
         }
       ];
       description = ''
@@ -597,13 +602,18 @@ in {
             }
           ]
           ++ map (app: {inherit (app) match workspace;}) pinnedApps
-          ++ [
+          ++ optionals (browser.name == "zen") [
             {
-              match.initial_class = "^(${geminiClass})$";
+              match = {
+                initial_class = "^(${browser.windowClass})$";
+                initial_title = "^(Little Zen)$";
+              };
               float = true;
-              size = "1790 1144";
+              size = "1400 950";
               center = true;
             }
+          ]
+          ++ [
             {
               match.initial_class = "^(ghostty.yazi)$";
               float = true;
@@ -778,12 +788,6 @@ in {
             }}"))
             (bindd "SUPER + m" "Emoji Picker" (exec "${scripts.rofi-launch} emoji"))
             (bindd "SUPER + SPACE" "Switch keyboard layout" (exec "${scripts.switch-kb-layout}"))
-            (bindd "ALT + d" "Open Google Gemini" (exec "${scripts.launch-once {
-              command = "${browser.exe} --app=https://gemini.google.com --profile-directory=${browsers.personalProfile}";
-              grep = geminiClass;
-              useHypr = true;
-              toggle = true;
-            }}"))
             (bindd "SUPER + c" "Query Wolfram|Alpha with ChatGPT fallback" (exec "${scripts.rofi-launch} calc"))
 
             (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')

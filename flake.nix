@@ -67,6 +67,12 @@
       url = "github:oxcl/nix-flake-helium-browser";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    zen-browser = {
+      # Zen web browser + Home Manager module
+      url = "github:0xc000022070/zen-browser-flake";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+    };
     stummumschalterung = {
       # Cycle mute state of chrome tabs remotely
       url = "gitlab:m4r1vs/stummumschalterung?ref=trunk";

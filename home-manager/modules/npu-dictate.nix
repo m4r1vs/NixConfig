@@ -22,7 +22,7 @@ with lib; let
   no voice command.
   */
   browser = config.programs.configured.browser.resolved.default;
-  browserCommand = concatStringsSep " " ([browser.exe "--profile-directory=Default"] ++ browser.args);
+  browserCommand = concatStringsSep " " ([browser.exe] ++ optional browser.supportsProfiles "--profile-directory=Default" ++ browser.args);
   startupApp = title: isIt: let
     app = findFirst (app: app.match != null && isInt app.workspace && isIt app.match) null config.programs.configured.hyprland.startupApps;
   in
@@ -38,7 +38,13 @@ with lib; let
     browser = {
       inherit (browser) title;
       workspace = 1;
-      match.class = "^(${browser.windowClass})$";
+      match =
+        {
+          class = "^(${browser.windowClass})$";
+        }
+        // optionalAttrs (browser.name == "zen") {
+          initial_title = "^(Zen Browser)";
+        };
       launch = exec browserCommand;
     };
     whatsapp = startupApp "WhatsApp" (match: hasPrefix "^(WhatsApp" (match.initial_title or ""));

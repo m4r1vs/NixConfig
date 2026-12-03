@@ -16,6 +16,7 @@ with lib; let
   browsers = config.programs.configured.browser;
   # Without a second profile the browser's own desktop entry is used as it is
   browser = browsers.resolved.default;
+  workBrowserCmd = concatStringsSep " " ([browser.command] ++ optional browser.supportsProfiles "--profile-directory=${browsers.resolved.workProfile}");
   browserMimeTypes = [
     "application/pdf"
     "application/rdf+xml"
@@ -127,619 +128,624 @@ in {
           "inode/directory" = ["yazi.desktop"];
           "text/html" = ["${browser.desktopEntry}.desktop"];
           "application/xhtml+xml" = ["${browser.desktopEntry}.desktop"];
+          "x-scheme-handler/http" = ["${browser.desktopEntry}.desktop"];
+          "x-scheme-handler/https" = ["${browser.desktopEntry}.desktop"];
         };
       };
-      desktopEntries = {
-        yazi = {
-          name = "Yazi";
-          icon = "duckstation";
-          genericName = "Terminal File Manager";
-          comment = "Blazing fast terminal file manager written in Rust, based on async I/O";
-          terminal = false;
-          exec = "${lib.getExe pkgs.ghostty} --class=ghostty.yazi -e ${pkgs.yazi}/bin/yazi %u";
-          type = "Application";
-          mimeType = ["inode/directory"];
-          categories = ["Utility" "Core" "System" "FileTools" "FileManager"];
-        };
-        fastfetch = {
-          name = "About this Computer";
-          genericName = "Systeminfo";
-          comment = "Fastfetch Information about this Computer";
-          icon = "glxinfo";
-          exec = "${lib.getExe pkgs.ghostty} --class=ghostty.fastfetch --font-size=12 --wait-after-command=true -e ${pkgs.fastfetch}/bin/fastfetch";
-          type = "Application";
-          categories = ["Utility" "System" "Settings"];
-        };
-        hyprland-which-key = lib.mkIf osConfig.programs.hyprland.enable {
-          name = "Keyboard Shortcuts and Commands";
-          icon = "preferences-desktop-keyboard-shortcuts";
-          exec = lib.getExe pkgs.hyprland-which-key;
-          type = "Application";
-          categories = ["Utility" "System"];
-        };
-        weather = {
-          name = "Weather";
-          genericName = "from wttr.in";
-          comment = "Weather forecast from wttr.in";
-          icon = "sunflower";
-          exec = "${lib.getExe pkgs.ghostty} --class=ghostty.weather --wait-after-command=true -e ${pkgs.curl}/bin/curl https://wttr.in";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        golazo = mkIf host.isDev {
-          name = "Golazo";
-          genericName = "Soccer Scores";
-          comment = "Keep track of soccer matches";
-          icon = "football";
-          exec = "${lib.getExe pkgs.ghostty} --class=ghostty.golazo -e ${pkgs.golazo}/bin/golazo";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        screenshot_simple = {
-          name = "Take Screenshot";
-          genericName = "SUPER+S";
-          icon = "gnome-screenshot";
-          exec = "${scripts.screenshot}";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        screenshot_edit = {
-          name = "Take Screenshot and Edit";
-          genericName = "SUPER+Shift+S";
-          icon = "com.github.phase1geo.annotator";
-          exec = "${scripts.screenshot} edit";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        ocr_screenshot = {
-          name = "Extract Text (OCR)";
-          genericName = "SUPER+Ctrl+S";
-          icon = "gimagereader";
-          exec = "${scripts.ocr-screenshot} sleep-because-rofi";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        asciiquarium = {
-          name = "Asciiquarium";
-          genericName = "Fish.. and more!";
-          comment = "Show and Aquarium -- but ASCII";
-          icon = "cuttlefish";
-          exec = "${lib.getExe pkgs.ghostty} --class=ghostty.asciiquarium -e ${pkgs.asciiquarium-transparent}/bin/asciiquarium -t";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        astroterm = mkIf host.isDev {
-          name = "Astroterm";
-          genericName = "Star Map";
-          icon = "kstars";
-          exec = "${lib.getExe pkgs.ghostty} --class=ghostty.astroterm -e ${pkgs.astroterm}/bin/astroterm";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        darkman = {
-          name = "Toggle Darkmode";
-          genericName = "Shortcut: Super+Shift+D";
-          exec = "${pkgs.darkman}/bin/darkman toggle";
-          icon = "com.github.coslyk.MoonPlayer";
-          type = "Application";
-          noDisplay = false;
-          categories = ["Settings"];
-        };
-        spotify_player = {
-          name = "Spotify TUI";
-          genericName = "Play Music in the Terminal!";
-          exec = "${scripts.launch-once {
-            command = "${pkgs.ghostty}/bin/ghostty --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
-            grep = "ghostty.spotify_player";
-            useHypr = true;
-          }}";
-          icon = "spotify-client";
-          type = "Application";
-          categories = ["Music" "X-Spotify"];
-          noDisplay = true;
-        };
-        spotify-like = {
-          name = "Like Currently Playing";
-          genericName = "SUPER+F8";
-          comment = "Like the currently playing track on Spotify";
-          icon = "spotify-client";
-          exec = "${scripts.spotify-like}";
-          type = "Application";
-          categories = ["Music" "X-Spotify"];
-          noDisplay = false;
-        };
-        spotify-album-playlist = mkIf (config.programs.configured.spotify-player.enable && host.isDev) {
-          name = "Create Playlist from Album of current Track";
-          genericName = "Spotify";
-          comment = "Create a new Spotify playlist containing all tracks from the currently playing track's album";
-          icon = "spotify-client";
-          exec = "${scripts.spotify-album-playlist}";
-          type = "Application";
-          categories = ["Music" "X-Spotify"];
-          settings = {
-            Keywords = "spotify;playlist;album;track;music;create;";
+      desktopEntries =
+        {
+          yazi = {
+            name = "Yazi";
+            icon = "duckstation";
+            genericName = "Terminal File Manager";
+            comment = "Blazing fast terminal file manager written in Rust, based on async I/O";
+            terminal = false;
+            exec = "${lib.getExe pkgs.ghostty} --class=ghostty.yazi -e ${pkgs.yazi}/bin/yazi %u";
+            type = "Application";
+            mimeType = ["inode/directory"];
+            categories = ["Utility" "Core" "System" "FileTools" "FileManager"];
           };
-        };
-        nvim = {
-          name = "NeoVim";
-          genericName = "New Improved Vim - Text Editor";
-          icon = "vim";
-          type = "Application";
-          exec = "${scripts.nvim-in-terminal {nvim = "${config.programs.neovim.finalPackage}/bin/nvim";}} %F";
-          settings = {
-            Keywords = "Text;editor";
+          fastfetch = {
+            name = "About this Computer";
+            genericName = "Systeminfo";
+            comment = "Fastfetch Information about this Computer";
+            icon = "glxinfo";
+            exec = "${lib.getExe pkgs.ghostty} --class=ghostty.fastfetch --font-size=12 --wait-after-command=true -e ${pkgs.fastfetch}/bin/fastfetch";
+            type = "Application";
+            categories = ["Utility" "System" "Settings"];
           };
-          startupNotify = false;
-          terminal = false;
-          categories = ["Utility" "TextEditor" "Development"];
-          mimeType = [
-            "text/plain"
+          hyprland-which-key = lib.mkIf osConfig.programs.hyprland.enable {
+            name = "Keyboard Shortcuts and Commands";
+            icon = "preferences-desktop-keyboard-shortcuts";
+            exec = lib.getExe pkgs.hyprland-which-key;
+            type = "Application";
+            categories = ["Utility" "System"];
+          };
+          weather = {
+            name = "Weather";
+            genericName = "from wttr.in";
+            comment = "Weather forecast from wttr.in";
+            icon = "sunflower";
+            exec = "${lib.getExe pkgs.ghostty} --class=ghostty.weather --wait-after-command=true -e ${pkgs.curl}/bin/curl https://wttr.in";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          golazo = mkIf host.isDev {
+            name = "Golazo";
+            genericName = "Soccer Scores";
+            comment = "Keep track of soccer matches";
+            icon = "football";
+            exec = "${lib.getExe pkgs.ghostty} --class=ghostty.golazo -e ${pkgs.golazo}/bin/golazo";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          screenshot_simple = {
+            name = "Take Screenshot";
+            genericName = "SUPER+S";
+            icon = "gnome-screenshot";
+            exec = "${scripts.screenshot}";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          screenshot_edit = {
+            name = "Take Screenshot and Edit";
+            genericName = "SUPER+Shift+S";
+            icon = "com.github.phase1geo.annotator";
+            exec = "${scripts.screenshot} edit";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          ocr_screenshot = {
+            name = "Extract Text (OCR)";
+            genericName = "SUPER+Ctrl+S";
+            icon = "gimagereader";
+            exec = "${scripts.ocr-screenshot} sleep-because-rofi";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          asciiquarium = {
+            name = "Asciiquarium";
+            genericName = "Fish.. and more!";
+            comment = "Show and Aquarium -- but ASCII";
+            icon = "cuttlefish";
+            exec = "${lib.getExe pkgs.ghostty} --class=ghostty.asciiquarium -e ${pkgs.asciiquarium-transparent}/bin/asciiquarium -t";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          astroterm = mkIf host.isDev {
+            name = "Astroterm";
+            genericName = "Star Map";
+            icon = "kstars";
+            exec = "${lib.getExe pkgs.ghostty} --class=ghostty.astroterm -e ${pkgs.astroterm}/bin/astroterm";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          darkman = {
+            name = "Toggle Darkmode";
+            genericName = "Shortcut: Super+Shift+D";
+            exec = "${pkgs.darkman}/bin/darkman toggle";
+            icon = "com.github.coslyk.MoonPlayer";
+            type = "Application";
+            noDisplay = false;
+            categories = ["Settings"];
+          };
+          spotify_player = {
+            name = "Spotify TUI";
+            genericName = "Play Music in the Terminal!";
+            exec = "${scripts.launch-once {
+              command = "${pkgs.ghostty}/bin/ghostty --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
+              grep = "ghostty.spotify_player";
+              useHypr = true;
+            }}";
+            icon = "spotify-client";
+            type = "Application";
+            categories = ["Music" "X-Spotify"];
+            noDisplay = true;
+          };
+          spotify-like = {
+            name = "Like Currently Playing";
+            genericName = "SUPER+F8";
+            comment = "Like the currently playing track on Spotify";
+            icon = "spotify-client";
+            exec = "${scripts.spotify-like}";
+            type = "Application";
+            categories = ["Music" "X-Spotify"];
+            noDisplay = false;
+          };
+          spotify-album-playlist = mkIf (config.programs.configured.spotify-player.enable && host.isDev) {
+            name = "Create Playlist from Album of current Track";
+            genericName = "Spotify";
+            comment = "Create a new Spotify playlist containing all tracks from the currently playing track's album";
+            icon = "spotify-client";
+            exec = "${scripts.spotify-album-playlist}";
+            type = "Application";
+            categories = ["Music" "X-Spotify"];
+            settings = {
+              Keywords = "spotify;playlist;album;track;music;create;";
+            };
+          };
+          nvim = {
+            name = "NeoVim";
+            genericName = "New Improved Vim - Text Editor";
+            icon = "vim";
+            type = "Application";
+            exec = "${scripts.nvim-in-terminal {nvim = "${config.programs.neovim.finalPackage}/bin/nvim";}} %F";
+            settings = {
+              Keywords = "Text;editor";
+            };
+            startupNotify = false;
+            terminal = false;
+            categories = ["Utility" "TextEditor" "Development"];
+            mimeType = [
+              "text/plain"
 
-            "text/html"
-            "text/css"
-            "text/javascript"
-            "application/javascript"
-            "application/typescript"
+              "text/html"
+              "text/css"
+              "text/javascript"
+              "application/javascript"
+              "application/typescript"
 
-            "application/json"
-            "application/xml"
-            "text/xml"
-            "text/csv"
-            "application/x-yaml"
-            "text/yaml"
+              "application/json"
+              "application/xml"
+              "text/xml"
+              "text/csv"
+              "application/x-yaml"
+              "text/yaml"
 
-            "application/x-sh"
-            "application/x-shellscript"
-            "text/x-shellscript"
+              "application/x-sh"
+              "application/x-shellscript"
+              "text/x-shellscript"
 
-            "text/x-python"
-            "text/x-csrc"
-            "text/x-chdr"
-            "text/x-c++src"
-            "text/x-java-source"
-            "text/x-go"
-            "text/x-nix"
-            "text/x-rust"
-            "text/x-lua"
+              "text/x-python"
+              "text/x-csrc"
+              "text/x-chdr"
+              "text/x-c++src"
+              "text/x-java-source"
+              "text/x-go"
+              "text/x-nix"
+              "text/x-rust"
+              "text/x-lua"
 
-            "text/x-rst"
-            "text/x-tex"
-          ];
-        };
-        blueman = lib.mkIf config.services.blueman-applet.enable {
-          name = "Bluetooth";
-          genericName = "Blueman";
-          icon = "blueman";
-          type = "Application";
-          categories = ["Settings"];
-          noDisplay = true;
-        };
-        "${systemArgs.hostname}" = {
-          name = "Marius' ${systemArgs.hostname}";
-          genericName = "${osConfig.system.nixos.distroName} on ${systemArgs.hostname}";
-          icon = ../../assets/nix-flake/default.svg;
-          type = "Application";
-          categories = ["Settings"];
-          noDisplay = true;
-        };
-        update = {
-          name = "Update System Packages";
-          genericName = "Fetch latest from nixpkgs";
-          icon = "builder";
-          exec = "${lib.getExe pkgs.ghostty} --wait-after-command=true -e \"${lib.getExe pkgs.nix} flake update --flake ${host.flakePath}\"";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        rebuild = {
-          name = "Rebuild System Configuration";
-          comment = "Rebuild NixOS system Config";
-          icon = "builder";
-          exec = "${lib.getExe pkgs.ghostty} --wait-after-command=true -e ${scripts.rebuild}";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        firmware-update-check = mkIf hasFwupd {
-          name = "Check for Firmware Updates";
-          genericName = "Queries fwupd for LVFS updates";
-          comment = "Check whether any device firmware has an update available";
-          icon = "fwupd";
-          exec = "${scripts.firmware-update-check} verbose";
-          type = "Application";
-          categories = ["Settings" "System"];
-        };
-        settings = {
-          name = "Open and Edit System Configuration";
-          comment = "Edit NixOS system config";
-          icon = "mateconf-editor";
-          exec = "${lib.getExe pkgs.ghostty} -e nvim \"${host.flakePath}/\"";
-          type = "Application";
-          categories = ["Utility" "Settings"];
-        };
-        ${browser.desktopEntry} = mkIf browsers.secondaryProfile {
-          name =
-            if systemArgs.useWorkProfileByDefault
-            then "Work Browser"
-            else "Personal Browser";
-          exec = ''${scripts.launch-browser-profile} Default %U'';
-          icon =
-            if systemArgs.useWorkProfileByDefault
-            then browser.icons.work
-            else browser.icons.personal;
-          terminal = false;
-          type = "Application";
-          categories = ["WebBrowser" "Network"];
-          mimeType = browserMimeTypes;
-        };
-        ${browser.secondaryDesktopEntry} = mkIf browsers.secondaryProfile {
-          name =
-            if systemArgs.useWorkProfileByDefault
-            then "Personal Browser"
-            else "Work Browser";
-          exec = ''${scripts.launch-browser-profile} Secondary %U'';
-          icon =
-            if systemArgs.useWorkProfileByDefault
-            then browser.icons.personal
-            else browser.icons.work;
-          terminal = false;
-          type = "Application";
-          categories = ["WebBrowser" "Network"];
-          mimeType = browserMimeTypes;
-        };
-        meetovo-os = mkIf systemArgs.useWorkProfileByDefault {
-          name = "Meetovo OS";
-          genericName = "os.tools.meetovo.dev";
-          comment = "Open Meetovo OS";
-          icon = "applications-system";
-          exec = "${browser.command} --profile-directory=${browsers.resolved.workProfile} https://os.tools.meetovo.dev";
-          terminal = false;
-          type = "Application";
-          categories = ["Network" "Office"];
+              "text/x-rst"
+              "text/x-tex"
+            ];
+          };
+          blueman = lib.mkIf config.services.blueman-applet.enable {
+            name = "Bluetooth";
+            genericName = "Blueman";
+            icon = "blueman";
+            type = "Application";
+            categories = ["Settings"];
+            noDisplay = true;
+          };
+          "${systemArgs.hostname}" = {
+            name = "Marius' ${systemArgs.hostname}";
+            genericName = "${osConfig.system.nixos.distroName} on ${systemArgs.hostname}";
+            icon = ../../assets/nix-flake/default.svg;
+            type = "Application";
+            categories = ["Settings"];
+            noDisplay = true;
+          };
+          update = {
+            name = "Update System Packages";
+            genericName = "Fetch latest from nixpkgs";
+            icon = "builder";
+            exec = "${lib.getExe pkgs.ghostty} --wait-after-command=true -e \"${lib.getExe pkgs.nix} flake update --flake ${host.flakePath}\"";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          rebuild = {
+            name = "Rebuild System Configuration";
+            comment = "Rebuild NixOS system Config";
+            icon = "builder";
+            exec = "${lib.getExe pkgs.ghostty} --wait-after-command=true -e ${scripts.rebuild}";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          firmware-update-check = mkIf hasFwupd {
+            name = "Check for Firmware Updates";
+            genericName = "Queries fwupd for LVFS updates";
+            comment = "Check whether any device firmware has an update available";
+            icon = "fwupd";
+            exec = "${scripts.firmware-update-check} verbose";
+            type = "Application";
+            categories = ["Settings" "System"];
+          };
           settings = {
-            Keywords = "meetovo;os";
+            name = "Open and Edit System Configuration";
+            comment = "Edit NixOS system config";
+            icon = "mateconf-editor";
+            exec = "${lib.getExe pkgs.ghostty} -e nvim \"${host.flakePath}/\"";
+            type = "Application";
+            categories = ["Utility" "Settings"];
+          };
+          meetovo-os = mkIf systemArgs.useWorkProfileByDefault {
+            name = "Meetovo OS";
+            genericName = "os.tools.meetovo.dev";
+            comment = "Open Meetovo OS";
+            icon = "applications-system";
+            exec = "${workBrowserCmd} https://os.tools.meetovo.dev";
+            terminal = false;
+            type = "Application";
+            categories = ["Network" "Office"];
+            settings = {
+              Keywords = "meetovo;os";
+            };
+          };
+          gitlab = mkIf systemArgs.useWorkProfileByDefault {
+            name = "GitLab";
+            genericName = "gitlab.meetovo.dev";
+            comment = "Open Meetovo GitLab";
+            icon = "gitlab";
+            exec = "${workBrowserCmd} https://gitlab.tools.meetovo.dev";
+            terminal = false;
+            type = "Application";
+            categories = ["Development" "Network"];
+            settings = {
+              Keywords = "git;gitlab;meetovo";
+            };
+          };
+          linear = mkIf systemArgs.useWorkProfileByDefault {
+            name = "Linear";
+            genericName = "linear.app";
+            comment = "Open Linear";
+            icon = "linear";
+            exec = "${workBrowserCmd} https://linear.app";
+            terminal = false;
+            type = "Application";
+            categories = ["Office" "Development"];
+            settings = {
+              Keywords = "linear;issues;tasks;projects";
+            };
+          };
+          caffeinate = {
+            name = "Toggle Caffeination";
+            genericName = "Cannot sleep on coffee";
+            icon = "io.github.java_decompiler.jd-gui";
+            exec = "${scripts.caffeinate} toggle";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          toggle-game-mode = mkIf config.programs.configured.hyprland.gameMode.enable {
+            name = "Toggle Game Mode";
+            genericName = "Low-overhead gaming mode & Steam Big Picture";
+            comment = "Toggle Hyprland Game Mode (disables visuals/idle/notifications and boosts performance)";
+            icon = "input-gaming";
+            exec = "${scripts.game-mode} toggle";
+            type = "Application";
+            categories = ["Game" "Settings" "Utility"];
+            settings = {
+              Keywords = "game;gaming;steam;big;picture;controller;xbox;performance;mode;";
+            };
+          };
+          netbird-toggle = mkIf hasNetbird {
+            name = "Toggle Netbird";
+            genericName = "Work VPN";
+            comment = "Connect to or disconnect from the NetBird VPN";
+            icon = "network-vpn";
+            exec = "${scripts.netbird-vpn} toggle";
+            type = "Application";
+            categories = ["Network" "Utility"];
+          };
+          cleartext-wifi = {
+            name = "Show Wi-Fi Password";
+            genericName = "Will also be copied";
+            icon = "wifi-radar";
+            exec = "${scripts.cleartext-wifi}";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          copy-local-ip = {
+            name = "Copy local IP";
+            genericName = "Copy this machine's IP address";
+            icon = "network-wired";
+            exec = "${scripts.copy-local-ip}";
+            type = "Application";
+            categories = ["Network" "Utility"];
+          };
+          rofi-ssh = {
+            name = "SSH Launcher";
+            genericName = "SUPER+Shift+Enter";
+            comment = "Launch SSH session via Rofi";
+            icon = "network-server";
+            exec = "${scripts.rofi-launch} ssh";
+            type = "Application";
+            categories = ["Network" "Utility"];
+          };
+          rofi-obsidian = {
+            name = "Search Obsidian Notes";
+            genericName = "SUPER+Shift+O";
+            comment = "Search Obsidian Notes using rofi";
+            icon = "obsidian";
+            exec = "${scripts.rofi-launch} obsidian";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          rofi-gitlab = mkIf systemArgs.useWorkProfileByDefault {
+            name = "Search GitLab MRs";
+            genericName = "SUPER+Shift+G";
+            comment = "Search GitLab Merge Requests using rofi";
+            icon = "gitlab";
+            exec = "${scripts.rofi-launch} gitlab";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          rofi-emoji = {
+            name = "Emoji Picker";
+            genericName = "SUPER+M";
+            comment = "Pick and copy emojis";
+            icon = "it.mijorus.smile";
+            exec = "${scripts.rofi-launch} emoji";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          rofi-calc = {
+            name = "Wolfram|Alpha Query with ChatGPT Fallback";
+            genericName = "SUPER+C";
+            comment = "Rofi based calculator";
+            icon = "wolfram-language";
+            exec = "${scripts.rofi-launch} calc";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          rofi-wallpaper = {
+            name = "Wallpaper Selector";
+            genericName = "SUPER+Shift+W";
+            comment = "Change desktop wallpaper";
+            icon = "background";
+            exec = "${scripts.rofi-launch} wallpaper";
+            type = "Application";
+            categories = ["Settings"];
+          };
+          rofi-power = {
+            name = "Power Menu";
+            genericName = "SUPER+Shift+Q";
+            comment = "System power options";
+            icon = "system-shutdown";
+            exec = "${scripts.rofi-launch} power";
+            type = "Application";
+            categories = ["System"];
+          };
+          rofi-bluetooth = lib.mkIf config.services.blueman-applet.enable {
+            name = "Bluetooth Manager";
+            genericName = "SUPER+Shift+B";
+            comment = "Manage bluetooth connections";
+            icon = "bluetooth";
+            exec = "${scripts.rofi-launch} bluetooth";
+            type = "Application";
+            categories = ["Settings" "Network"];
+          };
+          manage-galaxy-buds = mkIf config.programs.configured.galaxy-buds.enable {
+            name = "Manage Galaxy Buds";
+            genericName = "Connect, ANC, EQ & Audio Codec";
+            comment = "Quick-connect Galaxy Buds4 Pro, switch audio output/input, and control ANC/EQ via GalaxyBudsClient";
+            icon = "audio-headset";
+            exec = "${scripts.rofi-launch} buds";
+            type = "Application";
+            categories = ["AudioVideo" "Audio" "Settings" "Utility"];
+            settings = {
+              Keywords = "bluetooth;headphones;earbuds;samsung;buds;buds4;audio;connect;disconnect;anc;ambient;eq;galaxy;";
+            };
+          };
+          rofi-cliphist = {
+            name = "Clipboard History";
+            genericName = "SUPER+Shift+V";
+            comment = "Browse clipboard history";
+            icon = "xclipboard";
+            exec = "${scripts.rofi-launch} cliphist";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          random-album = {
+            name = "Random Album of the Day";
+            genericName = "SHIFT+F8";
+            comment = "Query bandcamp for a random daily album to play on Spotify";
+            icon = "spotify-client";
+            exec = "${scripts.random-album-of-the-day}";
+            type = "Application";
+            categories = ["Music" "X-Spotify"];
+          };
+          spotify-info = mkIf config.programs.configured.hey-computer.enable {
+            name = "Ask Computer: Spotify Info";
+            genericName = "SUPER+Shift+F8";
+            comment = "Ask Computer about the currently playing Spotify track, album, or artist";
+            icon = "spotify-client";
+            exec = "${scripts.spotify-info}";
+            type = "Application";
+            categories = ["Music" "X-Spotify"];
+          };
+          rofi-powermode = mkIf hasPowerProfiles {
+            name = "Select Performance Mode";
+            genericName = "Performance/Auto/Light";
+            comment = "Change system power profile";
+            icon = "mate-power-manager";
+            exec = "${scripts.rofi-launch} powermode";
+            type = "Application";
+            categories = ["Settings" "System"];
+          };
+          rofi-nightlight = mkIf config.services.configured.hyprsunset.enable {
+            name = "Night Light";
+            genericName = "Adjust Color Temperature (Hyprsunset)";
+            comment = "Switch solar schedule or pick a custom screen color temperature";
+            icon = "redshift";
+            exec = "${scripts.rofi-launch} nightlight";
+            type = "Application";
+            categories = ["Settings"];
+            settings = {
+              Keywords = "hyprsunset;night;light;sunset;temperature;warm;kelvin;blue;truetone";
+            };
+          };
+          toggle-hdr = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
+            name = "Toggle HDR";
+            genericName = "Switch LG 27GM950B-B between SDR and HDR";
+            comment = "Toggle HDR mode on the external LG 27GM950B-B display";
+            icon = "video-display";
+            exec = "${scripts.toggle-hdr}";
+            type = "Application";
+            categories = ["Settings" "Utility"];
+            settings = {
+              Keywords = "hdr;sdr;display;monitor;lg;color;brightness;ultragear;";
+            };
+          };
+          toggle-p3 = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
+            name = "Toggle SDR P3";
+            genericName = "Switch LG 27GM950B-B between SDR sRGB and Display P3";
+            comment = "Toggle SDR Display P3 color management on the external LG 27GM950B-B display";
+            icon = "video-display";
+            exec = "${scripts.toggle-p3}";
+            type = "Application";
+            categories = ["Settings" "Utility"];
+            settings = {
+              Keywords = "p3;dp3;dcip3;srgb;sdr;gamut;wide;display;monitor;lg;color;ultragear;";
+            };
+          };
+          toggle-orientation = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
+            name = "Toggle Display Orientation";
+            genericName = "Switch LG 27GM950B-B between horizontal and portrait";
+            comment = "Toggle horizontal and portrait orientation on the external LG 27GM950B-B display";
+            icon = "video-display";
+            exec = "${scripts.toggle-orientation}";
+            type = "Application";
+            categories = ["Settings" "Utility"];
+            settings = {
+              Keywords = "rotate;orientation;portrait;landscape;horizontal;vertical;pivot;display;monitor;lg;ultragear;";
+            };
+          };
+          wireless-screen = mkIf config.programs.configured.hyprland.enable {
+            name = "Toggle Wireless Screen";
+            genericName = "Virtual Display & Network Casting";
+            comment = "Create or remove a virtual Hyprland display and launch GNOME Network Displays";
+            icon = "video-display";
+            exec = "${scripts.wireless-screen}";
+            type = "Application";
+            categories = ["Settings" "Utility"];
+            settings = {
+              Keywords = "wireless;screen;display;virtual;cast;miracast;airplay;chromecast;headless;monitor;";
+            };
+          };
+          manage-lights = mkIf config.programs.configured.openhue.enable {
+            name = "Manage Lights";
+            genericName = "Philips Hue Rooms & Scenes";
+            comment = "Control Philips Hue rooms, brightness, all-day schedules, and scenes";
+            icon = "gammastep";
+            exec = "${scripts.rofi-launch} lights";
+            type = "Application";
+            categories = ["Settings" "Utility"];
+            settings = {
+              Keywords = "hue;philips;lights;lamp;room;scene;brightness;smart;home;openhue;";
+            };
+          };
+          rofi-wifi = {
+            name = "Wi-Fi Manager";
+            genericName = "Manage Wi-Fi networks";
+            comment = "Manage Wi-Fi connections";
+            icon = "fern-wifi-cracker";
+            exec = "${scripts.rofi-launch} wifi";
+            type = "Application";
+            categories = ["Settings" "Network"];
+          };
+          rofi-translate = {
+            name = "Translator";
+            genericName = "SUPER+Shift+T";
+            comment = "Translate clipboard or manual text on the fly";
+            icon = "gnome-translate";
+            exec = "${scripts.rofi-launch} translate";
+            type = "Application";
+            categories = ["Utility"];
+          };
+          rofi-ask = mkIf config.programs.configured.hey-computer.enable {
+            name = "Ask Computer";
+            genericName = "SUPER+A";
+            comment = "Ask Computer via Rofi";
+            icon = "assistant";
+            exec = "${scripts.rofi-launch} ask";
+            type = "Application";
+            categories = ["Utility"];
+            settings = {
+              Keywords = "ai;assistant;ask;computer;hey-computer;gemini;prompt;";
+            };
+          };
+          rofi-ask-history = mkIf config.programs.configured.hey-computer.enable {
+            name = "Ask Computer History";
+            genericName = "SUPER+Shift+A";
+            comment = "Browse Ask Computer conversations and manage active background tasks";
+            icon = "gnome-activity-journal";
+            exec = "${scripts.rofi-launch} history";
+            type = "Application";
+            categories = ["Utility"];
+            settings = {
+              Keywords = "ai;assistant;ask;computer;hey-computer;history;chats;conversations;tasks;recall;";
+            };
+          };
+          rofi-ask-schedules = mkIf config.programs.configured.hey-computer.enable {
+            name = "Ask Computer Schedules";
+            genericName = "Morning Brief & Scheduled Actions";
+            comment = "Inspect, run, pause, or remove Ask Computer scheduled actions";
+            icon = "gnome-schedule";
+            exec = "${scripts.rofi-launch} schedules";
+            type = "Application";
+            categories = ["Utility" "Settings"];
+            settings = {
+              Keywords = "ai;assistant;ask;computer;hey-computer;schedule;schedules;morning;brief;digest;cron;reminders;";
+            };
+          };
+          rofi-ask-projects = mkIf config.programs.configured.hey-computer.enable {
+            name = "Ask Computer Projects";
+            genericName = "Scoped Projects & Memory";
+            comment = "Browse Ask Computer projects, open project workspace, or ask in project scope";
+            icon = "folder-bookmark";
+            exec = "${scripts.rofi-launch} projects";
+            type = "Application";
+            categories = ["Utility" "Development"];
+            settings = {
+              Keywords = "ai;assistant;ask;computer;hey-computer;projects;repos;workspace;memory;";
+            };
+          };
+          rofi-ask-coding-history = mkIf config.programs.configured.hey-computer.enable {
+            name = "Ask Computer Coding History";
+            genericName = "Claude Code & Antigravity Sessions";
+            comment = "Jump into live or recent Claude Code and Antigravity CLI sessions";
+            icon = "utilities-terminal";
+            exec = "${scripts.rofi-launch} coding-history";
+            type = "Application";
+            categories = ["Utility" "Development"];
+            settings = {
+              Keywords = "ai;assistant;ask;computer;hey-computer;coding;claude;agy;antigravity;sessions;tmux;history;agents;";
+            };
+          };
+        }
+        // optionalAttrs (browsers.secondaryProfile && browser.supportsProfiles) {
+          ${browser.desktopEntry} = {
+            name =
+              if systemArgs.useWorkProfileByDefault
+              then "Work Browser"
+              else "Personal Browser";
+            exec = ''${scripts.launch-browser-profile} Default %U'';
+            icon =
+              if systemArgs.useWorkProfileByDefault
+              then browser.icons.work
+              else browser.icons.personal;
+            terminal = false;
+            type = "Application";
+            categories = ["WebBrowser" "Network"];
+            mimeType = browserMimeTypes;
+          };
+          ${browser.secondaryDesktopEntry} = {
+            name =
+              if systemArgs.useWorkProfileByDefault
+              then "Personal Browser"
+              else "Work Browser";
+            exec = ''${scripts.launch-browser-profile} Secondary %U'';
+            icon =
+              if systemArgs.useWorkProfileByDefault
+              then browser.icons.personal
+              else browser.icons.work;
+            terminal = false;
+            type = "Application";
+            categories = ["WebBrowser" "Network"];
+            mimeType = browserMimeTypes;
           };
         };
-        gitlab = mkIf systemArgs.useWorkProfileByDefault {
-          name = "GitLab";
-          genericName = "gitlab.meetovo.dev";
-          comment = "Open Meetovo GitLab";
-          icon = "gitlab";
-          exec = "${browser.command} --profile-directory=${browsers.resolved.workProfile} https://gitlab.tools.meetovo.dev";
-          terminal = false;
-          type = "Application";
-          categories = ["Development" "Network"];
-          settings = {
-            Keywords = "git;gitlab;meetovo";
-          };
-        };
-        linear = mkIf systemArgs.useWorkProfileByDefault {
-          name = "Linear";
-          genericName = "linear.app";
-          comment = "Open Linear";
-          icon = "linear";
-          exec = "${browser.command} --profile-directory=${browsers.resolved.workProfile} https://linear.app";
-          terminal = false;
-          type = "Application";
-          categories = ["Office" "Development"];
-          settings = {
-            Keywords = "linear;issues;tasks;projects";
-          };
-        };
-        caffeinate = {
-          name = "Toggle Caffeination";
-          genericName = "Cannot sleep on coffee";
-          icon = "io.github.java_decompiler.jd-gui";
-          exec = "${scripts.caffeinate} toggle";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        toggle-game-mode = mkIf config.programs.configured.hyprland.gameMode.enable {
-          name = "Toggle Game Mode";
-          genericName = "Low-overhead gaming mode & Steam Big Picture";
-          comment = "Toggle Hyprland Game Mode (disables visuals/idle/notifications and boosts performance)";
-          icon = "input-gaming";
-          exec = "${scripts.game-mode} toggle";
-          type = "Application";
-          categories = ["Game" "Settings" "Utility"];
-          settings = {
-            Keywords = "game;gaming;steam;big;picture;controller;xbox;performance;mode;";
-          };
-        };
-        netbird-toggle = mkIf hasNetbird {
-          name = "Toggle Netbird";
-          genericName = "Work VPN";
-          comment = "Connect to or disconnect from the NetBird VPN";
-          icon = "network-vpn";
-          exec = "${scripts.netbird-vpn} toggle";
-          type = "Application";
-          categories = ["Network" "Utility"];
-        };
-        cleartext-wifi = {
-          name = "Show Wi-Fi Password";
-          genericName = "Will also be copied";
-          icon = "wifi-radar";
-          exec = "${scripts.cleartext-wifi}";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        copy-local-ip = {
-          name = "Copy local IP";
-          genericName = "Copy this machine's IP address";
-          icon = "network-wired";
-          exec = "${scripts.copy-local-ip}";
-          type = "Application";
-          categories = ["Network" "Utility"];
-        };
-        rofi-ssh = {
-          name = "SSH Launcher";
-          genericName = "SUPER+Shift+Enter";
-          comment = "Launch SSH session via Rofi";
-          icon = "network-server";
-          exec = "${scripts.rofi-launch} ssh";
-          type = "Application";
-          categories = ["Network" "Utility"];
-        };
-        rofi-obsidian = {
-          name = "Search Obsidian Notes";
-          genericName = "SUPER+Shift+O";
-          comment = "Search Obsidian Notes using rofi";
-          icon = "obsidian";
-          exec = "${scripts.rofi-launch} obsidian";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        rofi-gitlab = mkIf systemArgs.useWorkProfileByDefault {
-          name = "Search GitLab MRs";
-          genericName = "SUPER+Shift+G";
-          comment = "Search GitLab Merge Requests using rofi";
-          icon = "gitlab";
-          exec = "${scripts.rofi-launch} gitlab";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        rofi-emoji = {
-          name = "Emoji Picker";
-          genericName = "SUPER+M";
-          comment = "Pick and copy emojis";
-          icon = "it.mijorus.smile";
-          exec = "${scripts.rofi-launch} emoji";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        rofi-calc = {
-          name = "Wolfram|Alpha Query with ChatGPT Fallback";
-          genericName = "SUPER+C";
-          comment = "Rofi based calculator";
-          icon = "wolfram-language";
-          exec = "${scripts.rofi-launch} calc";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        rofi-wallpaper = {
-          name = "Wallpaper Selector";
-          genericName = "SUPER+Shift+W";
-          comment = "Change desktop wallpaper";
-          icon = "background";
-          exec = "${scripts.rofi-launch} wallpaper";
-          type = "Application";
-          categories = ["Settings"];
-        };
-        rofi-power = {
-          name = "Power Menu";
-          genericName = "SUPER+Shift+Q";
-          comment = "System power options";
-          icon = "system-shutdown";
-          exec = "${scripts.rofi-launch} power";
-          type = "Application";
-          categories = ["System"];
-        };
-        rofi-bluetooth = lib.mkIf config.services.blueman-applet.enable {
-          name = "Bluetooth Manager";
-          genericName = "SUPER+Shift+B";
-          comment = "Manage bluetooth connections";
-          icon = "bluetooth";
-          exec = "${scripts.rofi-launch} bluetooth";
-          type = "Application";
-          categories = ["Settings" "Network"];
-        };
-        manage-galaxy-buds = mkIf config.programs.configured.galaxy-buds.enable {
-          name = "Manage Galaxy Buds";
-          genericName = "Connect, ANC, EQ & Audio Codec";
-          comment = "Quick-connect Galaxy Buds4 Pro, switch audio output/input, and control ANC/EQ via GalaxyBudsClient";
-          icon = "audio-headset";
-          exec = "${scripts.rofi-launch} buds";
-          type = "Application";
-          categories = ["AudioVideo" "Audio" "Settings" "Utility"];
-          settings = {
-            Keywords = "bluetooth;headphones;earbuds;samsung;buds;buds4;audio;connect;disconnect;anc;ambient;eq;galaxy;";
-          };
-        };
-        rofi-cliphist = {
-          name = "Clipboard History";
-          genericName = "SUPER+Shift+V";
-          comment = "Browse clipboard history";
-          icon = "xclipboard";
-          exec = "${scripts.rofi-launch} cliphist";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        random-album = {
-          name = "Random Album of the Day";
-          genericName = "SHIFT+F8";
-          comment = "Query bandcamp for a random daily album to play on Spotify";
-          icon = "spotify-client";
-          exec = "${scripts.random-album-of-the-day}";
-          type = "Application";
-          categories = ["Music" "X-Spotify"];
-        };
-        spotify-info = mkIf config.programs.configured.hey-computer.enable {
-          name = "Ask Computer: Spotify Info";
-          genericName = "SUPER+Shift+F8";
-          comment = "Ask Computer about the currently playing Spotify track, album, or artist";
-          icon = "spotify-client";
-          exec = "${scripts.spotify-info}";
-          type = "Application";
-          categories = ["Music" "X-Spotify"];
-        };
-        rofi-powermode = mkIf hasPowerProfiles {
-          name = "Select Performance Mode";
-          genericName = "Performance/Auto/Light";
-          comment = "Change system power profile";
-          icon = "mate-power-manager";
-          exec = "${scripts.rofi-launch} powermode";
-          type = "Application";
-          categories = ["Settings" "System"];
-        };
-        rofi-nightlight = mkIf config.services.configured.hyprsunset.enable {
-          name = "Night Light";
-          genericName = "Adjust Color Temperature (Hyprsunset)";
-          comment = "Switch solar schedule or pick a custom screen color temperature";
-          icon = "redshift";
-          exec = "${scripts.rofi-launch} nightlight";
-          type = "Application";
-          categories = ["Settings"];
-          settings = {
-            Keywords = "hyprsunset;night;light;sunset;temperature;warm;kelvin;blue;truetone";
-          };
-        };
-        toggle-hdr = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
-          name = "Toggle HDR";
-          genericName = "Switch LG 27GM950B-B between SDR and HDR";
-          comment = "Toggle HDR mode on the external LG 27GM950B-B display";
-          icon = "video-display";
-          exec = "${scripts.toggle-hdr}";
-          type = "Application";
-          categories = ["Settings" "Utility"];
-          settings = {
-            Keywords = "hdr;sdr;display;monitor;lg;color;brightness;ultragear;";
-          };
-        };
-        toggle-p3 = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
-          name = "Toggle SDR P3";
-          genericName = "Switch LG 27GM950B-B between SDR sRGB and Display P3";
-          comment = "Toggle SDR Display P3 color management on the external LG 27GM950B-B display";
-          icon = "video-display";
-          exec = "${scripts.toggle-p3}";
-          type = "Application";
-          categories = ["Settings" "Utility"];
-          settings = {
-            Keywords = "p3;dp3;dcip3;srgb;sdr;gamut;wide;display;monitor;lg;color;ultragear;";
-          };
-        };
-        toggle-orientation = mkIf (config.programs.configured.hyprland.enable && host.isDev) {
-          name = "Toggle Display Orientation";
-          genericName = "Switch LG 27GM950B-B between horizontal and portrait";
-          comment = "Toggle horizontal and portrait orientation on the external LG 27GM950B-B display";
-          icon = "video-display";
-          exec = "${scripts.toggle-orientation}";
-          type = "Application";
-          categories = ["Settings" "Utility"];
-          settings = {
-            Keywords = "rotate;orientation;portrait;landscape;horizontal;vertical;pivot;display;monitor;lg;ultragear;";
-          };
-        };
-        wireless-screen = mkIf config.programs.configured.hyprland.enable {
-          name = "Toggle Wireless Screen";
-          genericName = "Virtual Display & Network Casting";
-          comment = "Create or remove a virtual Hyprland display and launch GNOME Network Displays";
-          icon = "video-display";
-          exec = "${scripts.wireless-screen}";
-          type = "Application";
-          categories = ["Settings" "Utility"];
-          settings = {
-            Keywords = "wireless;screen;display;virtual;cast;miracast;airplay;chromecast;headless;monitor;";
-          };
-        };
-        manage-lights = mkIf config.programs.configured.openhue.enable {
-          name = "Manage Lights";
-          genericName = "Philips Hue Rooms & Scenes";
-          comment = "Control Philips Hue rooms, brightness, all-day schedules, and scenes";
-          icon = "gammastep";
-          exec = "${scripts.rofi-launch} lights";
-          type = "Application";
-          categories = ["Settings" "Utility"];
-          settings = {
-            Keywords = "hue;philips;lights;lamp;room;scene;brightness;smart;home;openhue;";
-          };
-        };
-        rofi-wifi = {
-          name = "Wi-Fi Manager";
-          genericName = "Manage Wi-Fi networks";
-          comment = "Manage Wi-Fi connections";
-          icon = "fern-wifi-cracker";
-          exec = "${scripts.rofi-launch} wifi";
-          type = "Application";
-          categories = ["Settings" "Network"];
-        };
-        rofi-translate = {
-          name = "Translator";
-          genericName = "SUPER+Shift+T";
-          comment = "Translate clipboard or manual text on the fly";
-          icon = "gnome-translate";
-          exec = "${scripts.rofi-launch} translate";
-          type = "Application";
-          categories = ["Utility"];
-        };
-        rofi-ask = mkIf config.programs.configured.hey-computer.enable {
-          name = "Ask Computer";
-          genericName = "SUPER+A";
-          comment = "Ask Computer via Rofi";
-          icon = "assistant";
-          exec = "${scripts.rofi-launch} ask";
-          type = "Application";
-          categories = ["Utility"];
-          settings = {
-            Keywords = "ai;assistant;ask;computer;hey-computer;gemini;prompt;";
-          };
-        };
-        rofi-ask-history = mkIf config.programs.configured.hey-computer.enable {
-          name = "Ask Computer History";
-          genericName = "SUPER+Shift+A";
-          comment = "Browse Ask Computer conversations and manage active background tasks";
-          icon = "gnome-activity-journal";
-          exec = "${scripts.rofi-launch} history";
-          type = "Application";
-          categories = ["Utility"];
-          settings = {
-            Keywords = "ai;assistant;ask;computer;hey-computer;history;chats;conversations;tasks;recall;";
-          };
-        };
-        rofi-ask-schedules = mkIf config.programs.configured.hey-computer.enable {
-          name = "Ask Computer Schedules";
-          genericName = "Morning Brief & Scheduled Actions";
-          comment = "Inspect, run, pause, or remove Ask Computer scheduled actions";
-          icon = "gnome-schedule";
-          exec = "${scripts.rofi-launch} schedules";
-          type = "Application";
-          categories = ["Utility" "Settings"];
-          settings = {
-            Keywords = "ai;assistant;ask;computer;hey-computer;schedule;schedules;morning;brief;digest;cron;reminders;";
-          };
-        };
-        rofi-ask-projects = mkIf config.programs.configured.hey-computer.enable {
-          name = "Ask Computer Projects";
-          genericName = "Scoped Projects & Memory";
-          comment = "Browse Ask Computer projects, open project workspace, or ask in project scope";
-          icon = "folder-bookmark";
-          exec = "${scripts.rofi-launch} projects";
-          type = "Application";
-          categories = ["Utility" "Development"];
-          settings = {
-            Keywords = "ai;assistant;ask;computer;hey-computer;projects;repos;workspace;memory;";
-          };
-        };
-        rofi-ask-coding-history = mkIf config.programs.configured.hey-computer.enable {
-          name = "Ask Computer Coding History";
-          genericName = "Claude Code & Antigravity Sessions";
-          comment = "Jump into live or recent Claude Code and Antigravity CLI sessions";
-          icon = "utilities-terminal";
-          exec = "${scripts.rofi-launch} coding-history";
-          type = "Application";
-          categories = ["Utility" "Development"];
-          settings = {
-            Keywords = "ai;assistant;ask;computer;hey-computer;coding;claude;agy;antigravity;sessions;tmux;history;agents;";
-          };
-        };
-      };
       portal = {
         enable = true;
         config.common = {

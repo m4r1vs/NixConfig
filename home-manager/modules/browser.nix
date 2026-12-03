@@ -13,7 +13,6 @@ instead of naming a browser, so a host switches with one option.
   lib,
   config,
   osConfig,
-  pkgs,
   systemArgs,
   ...
 }:
@@ -34,26 +33,28 @@ with lib; let
     ];
 
   /*
-  What differs between the Chromium-based browsers. `exe` plus `args` is the
-  full command line; window classes and the MPRIS name were read off the
-  running programs (Helium keeps Chromium's "chrome-" prefix for --app
-  windows and its "chromium" MPRIS name).
+  What differs between the configured browsers. `exe` plus `args` is the full
+  command line; window classes and MPRIS names match the running programs
+  (Helium keeps Chromium's "chrome-" prefix for --app windows and its
+  "chromium" MPRIS name; Zen uses a single Firefox-based profile with Spaces
+  and Containers instead of Chromium --profile-directory= flags).
   */
   browsers = {
-    brave = {
-      name = "brave";
-      title = "Brave";
-      exe = "${pkgs.brave}/bin/brave";
-      args = cfg.flags;
-      windowClass = "brave-browser";
-      appClassPrefix = "brave";
-      processName = "brave";
-      mprisName = "brave";
-      desktopEntry = "brave-browser";
-      secondaryDesktopEntry = "brave-secondary";
+    zen = {
+      name = "zen";
+      title = "Zen Browser";
+      exe = getExe config.programs.zen-browser.finalPackage;
+      args = [];
+      windowClass = "zen-beta";
+      appClassPrefix = null;
+      processName = ".zen-beta-wrapp";
+      mprisName = "zen";
+      desktopEntry = "zen-beta";
+      secondaryDesktopEntry = null;
+      supportsProfiles = false;
       icons = {
-        personal = "brave-browser-nightly";
-        work = "brave-browser-dev";
+        personal = "zen-browser";
+        work = "zen-browser";
       };
     };
     helium = {
@@ -68,6 +69,7 @@ with lib; let
       mprisName = "chromium";
       desktopEntry = "helium";
       secondaryDesktopEntry = "helium-secondary";
+      supportsProfiles = true;
       icons = {
         personal = "helium";
         work = "helium";
@@ -85,24 +87,24 @@ in {
   options.programs.configured.browser = {
     default = mkOption {
       type = types.enum names;
-      default = "brave";
+      default = "zen";
       description = "The browser that opens links, gets the launcher entries and lives on workspace 1.";
     };
     side = mkOption {
       type = types.nullOr (types.enum names);
       default =
-        if cfg.default == "brave"
+        if cfg.default == "zen"
         then "helium"
         else null;
       description = "A second browser kept on a special workspace (F12), or null for none.";
     };
     secondaryProfile = mkOption {
       type = types.bool;
-      default = true;
+      default = false;
       description = ''
-        Whether the default browser gets a second profile with its own launcher
-        entry, so work and personal browsing stay apart. Which of the two is
-        the work one follows systemArgs.useWorkProfileByDefault.
+        Whether a Chromium-based default browser gets a second profile with its
+        own launcher entry, so work and personal browsing stay apart. Ignored
+        for browsers without Chromium-style profile directories (such as Zen).
       '';
     };
     secondaryWorkspace = mkOption {

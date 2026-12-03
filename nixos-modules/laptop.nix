@@ -112,12 +112,6 @@ in {
         };
     };
 
-    # Enforce Memory Saver and Battery Saver below threshold in Brave on laptops
-    environment.etc."brave/policies/managed/power.json".text = builtins.toJSON {
-      HighEfficiencyModeEnabled = true;
-      BatterySaverModeAvailability = 1;
-    };
-
     security.sudo.extraRules = [
       {
         users = [systemArgs.username];

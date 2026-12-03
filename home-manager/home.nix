@@ -52,7 +52,6 @@ in {
     configured = {
       antigravity-cli.enable = host.isDev;
       bat.enable = true;
-      brave.enable = usesBrowser "brave";
       claude-code.enable = host.isDev;
       direnv.enable = true;
       docker-darwin.enable = host.isDarwin;
@@ -118,6 +117,7 @@ in {
       tmux.enable = true;
       waybar.enable = lib.mkDefault host.isDarwin;
       yazi.enable = host.isDev;
+      zen.enable = usesBrowser "zen" || host.isDarwin;
       zsh.enable = true;
     };
     home-manager.enable = true;

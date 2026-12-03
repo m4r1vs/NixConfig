@@ -53,7 +53,6 @@ in {
         "1password" # Password manager
         "affinity" # Photoshot alternative
         "blender" # 3D Modelling
-        "brave-browser" # Web browser
         "calibre" # EBook Management
         "discord" # Team chat
         "finetune" # Music Mixer
@@ -74,7 +73,6 @@ in {
         "spotify" # Music streaming
         "steam" # Game Library
         "utm" # VMs
-        "zen" # Web browser
       ];
       masApps = {
         /*
