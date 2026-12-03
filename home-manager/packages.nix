@@ -36,7 +36,6 @@ in {
       ++ lib.optionals (host.isDev && isDesktop) [
         # Install on NixOS dev desktops only:
         gaphor # UML and SysML Editor
-        jetbrains.idea # intellij idea ultimate
         postman # API Inspection
         slack # Work Communications
       ]
