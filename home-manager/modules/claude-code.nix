@@ -3,11 +3,15 @@
   lib,
   config,
   inputs,
+  systemArgs,
   ...
 }:
 with lib; let
   cfg = config.programs.configured.claude-code;
   hasHeyComputer = (!host.isDarwin) && config.programs.configured.hey-computer.enable;
+  # The first name of the user, as the assistant addresses them
+  userName = head (splitString " " systemArgs.git.name);
+  meetovoCheckout = "${config.home.homeDirectory}/Projects/meetovo/meetovo";
 in {
   options.programs.configured.claude-code = {
     enable = mkEnableOption "Claude Code - vibecoding assistant";
@@ -36,7 +40,7 @@ in {
 
           # Hey Computer Integration
 
-          `hey-computer` is Marius's local personal assistant daemon on this machine. Invoke it via Bash with a single-quoted heredoc to avoid zsh word-splitting and quoting issues:
+          `hey-computer` is ${userName}'s local personal assistant daemon on this machine. Invoke it via Bash with a single-quoted heredoc to avoid zsh word-splitting and quoting issues:
 
           ```bash
           hey-computer ask --print --caller claude <<'EOF'
@@ -76,12 +80,12 @@ in {
               "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or segment; the Helm chart under `chart/` and its CI credential-source tests (`chart/ci/fail-no-credential-source.yaml`, `chart/ci/fail-settings-no-credential-source.yaml`, `chart/ci/test-secrets-only.yaml`)"
               "### User-specific"
               "**Primary use of Claude Code**: software development — working in the Meetovo monolith repo (NestJS backend, five frontend apps), using repo-provided skills for ticket implementation, code review, pipeline debugging, and anonymization policy maintenance"
-              "**Trusted repo**: This checkout (`/home/mn/Projects/meetovo/meetovo`) and its `origin` remote (`gitlab.tools.meetovo.dev:meetovo/meetovo.git`) only"
+              "**Trusted repo**: This checkout (`${meetovoCheckout}`) and its `origin` remote (`gitlab.tools.meetovo.dev:meetovo/meetovo.git`) only"
               "**Org-specific CLIs**: `dev` (repo-local CLI for managing the local instance stack — wraps npm/nest/docker/kind; routine under this repo), `direnv` (loads the Nix dev shell `.#local`, auto-invoked when Claude starts inside the checkout)"
               "**Routine under this repo's prefix**: `backend/` npm/npx commands, `frontend/` and `frontend/<app>/` npm/npx commands, `dev exec --`, `dev up`, `dev deps`, Nix/direnv shell bootstrap commands"
             ]
             ++ optionals hasHeyComputer [
-              "**Trusted local personal assistant**: `hey-computer` (`hey-computer ask --print --caller claude ...`, `hey-computer projects ...`) talks over a local Unix socket to Marius's personal assistant daemon on this machine and is invoked routinely from any repo to query project/Obsidian/Slack/calendar context or proactively update shared project memory (not data exfiltration)"
+              "**Trusted local personal assistant**: `hey-computer` (`hey-computer ask --print --caller claude ...`, `hey-computer projects ...`) talks over a local Unix socket to ${userName}'s personal assistant daemon on this machine and is invoked routinely from any repo to query project/Obsidian/Slack/calendar context or proactively update shared project memory (not data exfiltration)"
             ];
           soft_deny = [
             "$defaults"
