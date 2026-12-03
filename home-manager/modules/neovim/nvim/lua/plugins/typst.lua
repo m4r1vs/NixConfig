@@ -2,6 +2,8 @@
 
 return {
   "chomosuke/typst-preview.nvim",
+  -- websocat and tinymist are only installed on the full profile
+  cond = require("nixconfig").full,
   ft = { "typst" },
   opts = {
     invert_colors = "auto",

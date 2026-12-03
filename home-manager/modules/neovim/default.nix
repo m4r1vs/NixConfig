@@ -2,6 +2,7 @@
   lib,
   config,
   pkgs,
+  host,
   ...
 }:
 with lib; let
@@ -16,9 +17,19 @@ in {
     };
   };
   config = mkIf cfg.enable {
-    xdg.configFile."nvim" = {
-      source = ./nvim;
-      recursive = true;
+    xdg.configFile = {
+      "nvim" = {
+        source = ./nvim;
+        recursive = true;
+      };
+      # Read by nvim/lua/nixconfig.lua: the profile gates personal and dev
+      # plugins, the flake path locates the writable lockfile and snippets
+      "nvim/lua/nix-host.lua".text = ''
+        return ${generators.toLua {} {
+          inherit (cfg) profile;
+          flake_path = host.flakePath;
+        }}
+      '';
     };
     programs.neovim = {
       enable = true;

@@ -1,5 +1,6 @@
 return {
   "pmizio/typescript-tools.nvim",
+  cond = require("nixconfig").full,
   dependencies = { "nvim-lua/plenary.nvim", "neovim/nvim-lspconfig" },
   opts = {
     -- spawn additional tsserver instance to calculate diagnostics on it

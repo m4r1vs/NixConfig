@@ -5,15 +5,7 @@ return {
   config = function()
     local alpha = require("alpha")
     local dashboard = require("alpha.themes.dashboard")
-
-    local function home_dir()
-      local username = os.getenv("USER") or os.getenv("USERNAME") or "user"
-      if vim.loop.os_uname().sysname == "Darwin" then
-        return "/Users/" .. username
-      else
-        return "/home/" .. username
-      end
-    end
+    local nixconfig = require("nixconfig")
 
     dashboard.section.header.val = {
       [[⠀                                                                       ⠀]],
@@ -35,15 +27,19 @@ return {
 
     dashboard.section.header.opts.hl = "AlphaHeader"
 
-    dashboard.section.buttons.val = {
+    local buttons = {
       dashboard.button("s", "󰆋   Sessions", ":silent AutoSession search<CR>"),
       dashboard.button("u", "󰮭   Update Plugins", ":silent Lazy update<CR>"),
       dashboard.button("n", "   New Empty File", ":silent ene <BAR> startinsert <CR>"),
-      dashboard.button("d", "   Dotfiles", ":silent SessionRestore " .. home_dir() .. "/NixConfig<CR>"),
-      dashboard.button("o", "󰠮   Obsidian",
-        ":silent SessionRestore " .. home_dir() .. "/Documents/Marius' Remote Vault<CR>"),
-      dashboard.button("q", "󰛉   Quit", ":qa<CR>"),
+      dashboard.button("d", "   Dotfiles", ":silent SessionRestore " .. nixconfig.flake_path .. "<CR>"),
     }
+    -- Personal vault
+    if nixconfig.full then
+      table.insert(buttons, dashboard.button("o", "󰠮   Obsidian",
+        ":silent SessionRestore " .. vim.fn.expand("~") .. "/Documents/Marius' Remote Vault<CR>"))
+    end
+    table.insert(buttons, dashboard.button("q", "󰛉   Quit", ":qa<CR>"))
+    dashboard.section.buttons.val = buttons
 
     alpha.setup(dashboard.config)
   end

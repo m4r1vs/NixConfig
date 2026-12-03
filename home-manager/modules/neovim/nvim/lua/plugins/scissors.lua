@@ -1,6 +1,10 @@
 -- Quickly create and save snippets
+local nixconfig = require("nixconfig")
+
 return {
   "chrisgrieser/nvim-scissors",
+  -- Needs a writable snippet directory, i.e. a checkout of this flake
+  cond = nixconfig.checkout ~= nil,
   dependencies = "nvim-telescope/telescope.nvim",
   keys = {
     { "<leader>ne", "<cmd>ScissorsEditSnippet<CR>",   desc = "Edit Snippet" },
@@ -10,7 +14,7 @@ return {
     telescope = {
       alsoSearchSnippetBody = true,
     },
-    snippetDir = "~/NixConfig/home-manager/modules/neovim/nvim/snippets",
+    snippetDir = nixconfig.snippets,
     backdrop = {
       enabled = false,
     }

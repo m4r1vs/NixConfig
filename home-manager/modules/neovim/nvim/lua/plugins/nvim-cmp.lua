@@ -20,7 +20,7 @@ return {
     )
 
     require("luasnip.loaders.from_vscode").lazy_load({
-      paths = { "~/NixConfig/home-manager/modules/neovim/nvim/snippets" }
+      paths = { require("nixconfig").snippets }
     })
 
     local ls = require("luasnip")

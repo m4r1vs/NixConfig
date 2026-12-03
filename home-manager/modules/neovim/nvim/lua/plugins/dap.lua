@@ -2,6 +2,8 @@
 return {
   {
     "mfussenegger/nvim-dap",
+    -- js-debug and the work debug targets below only exist on dev hosts
+    cond = require("nixconfig").full,
     dependencies = {
       {
         "rcarriga/nvim-dap-ui",

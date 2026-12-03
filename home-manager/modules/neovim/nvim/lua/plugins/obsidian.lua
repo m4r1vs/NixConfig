@@ -1,6 +1,8 @@
 -- Tools for browsing Obsidian Markdown files
 return {
   "epwalsh/obsidian.nvim",
+  -- Personal vault
+  cond = require("nixconfig").full,
   version = "*",
   ft = "markdown",
   dependencies = {
