@@ -33,7 +33,11 @@ in {
           if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
             local sig
             sig=$(hyprctl instances -j 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["instance"] if d else "")' 2>/dev/null || true)
-            [ -n "$sig" ] && export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+            # An `if`, not `&&`: a missing instance must not make the function
+            # fail under errexit; callers handle it via wait_for_hyprsunset
+            if [ -n "$sig" ]; then
+              export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+            fi
           fi
         }
 
@@ -127,7 +131,9 @@ in {
 
         current_gamma() {
           local g
-          g=$(hyprctl hyprsunset gamma 2>/dev/null | python3 -c 'import re,sys; m=re.search(r"([0-9]+(?:\.[0-9]+)?)", sys.stdin.read()); print(int(round(float(m.group(1)))) if m else 100)' 2>/dev/null || echo 100)
+          # `|| true` inside: under pipefail a failing hyprctl would otherwise
+          # trigger the `|| echo 100` after python already printed 100
+          g=$({ hyprctl hyprsunset gamma 2>/dev/null || true; } | python3 -c 'import re,sys; m=re.search(r"([0-9]+(?:\.[0-9]+)?)", sys.stdin.read()); print(int(round(float(m.group(1)))) if m else 100)' 2>/dev/null || echo 100)
           echo "$g"
         }
 
