@@ -111,6 +111,18 @@ in {
         hc-hold-max-seconds = cfg.holdMaxSeconds;
         hc-hold-apps = cfg.holdApps;
         hc-hold-exclude-apps = cfg.holdExcludeApps;
+        notification-visibility = {
+          spotify = {
+            state = "transient";
+            override-urgency = "low";
+            app-name = "(?i)^spotify([-_]?player)?$";
+          };
+          spotify-desktop = {
+            state = "transient";
+            override-urgency = "low";
+            desktop-entry = "(?i)^spotify([-_]?player)?$";
+          };
+        };
         script-continue-on-match = true;
         script-fail-notify = false;
         widgets = [
