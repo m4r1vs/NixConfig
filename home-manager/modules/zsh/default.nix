@@ -8,7 +8,7 @@
 with lib; let
   cfg = config.programs.configured.zsh;
   inherit (host) isDarwin;
-  hasHeyComputer = (!isDarwin) && (config.programs.configured.hey-computer.enable or false);
+  hasHeyComputer = config.programs.configured.hey-computer.enable or false;
   heyComputer =
     if hasHeyComputer
     then lib.getExe config.programs.hey-computer.package
@@ -35,22 +35,17 @@ in {
       enable = true;
       package = pkgs.zsh;
       enableCompletion = true;
+      # Own dump file: /etc/zshrc runs compinit first with a shorter fpath, and
+      # sharing ~/.zcompdump with it would rebuild the dump on every start.
+      # oh-my-zsh's completions cache stays on fpath: dev shells installed
+      # completions (_dev) there.
+      completionInit = ''
+        fpath=(''${XDG_CACHE_HOME:-$HOME/.cache}/oh-my-zsh/completions $fpath)
+        [[ -d ''${XDG_CACHE_HOME:-$HOME/.cache}/zsh ]] || mkdir -p ''${XDG_CACHE_HOME:-$HOME/.cache}/zsh
+        autoload -U compinit && compinit -d "''${XDG_CACHE_HOME:-$HOME/.cache}/zsh/zcompdump-$ZSH_VERSION"
+      '';
       autosuggestion.enable = true;
       syntaxHighlighting.enable = true;
-      oh-my-zsh = {
-        enable = true;
-        plugins = [
-          "git"
-          "tmux"
-        ];
-        extraConfig = ''
-          if [ -n "$SSH_CONNECTION" ] || [ -n "$SSH_CLIENT" ] || [ -n "$SSH_TTY" ]; then
-            ZSH_TMUX_AUTOSTART=false
-          else
-            ZSH_TMUX_AUTOSTART=true
-          fi
-        '';
-      };
       history = {
         append = true;
         size = 50000;
@@ -77,6 +72,7 @@ in {
           fpath=(/opt/homebrew/share/zsh/site-functions $fpath)
           export INFOPATH="/opt/homebrew/share/info:''${INFOPATH:-}"
         ''))
+        (mkOrder 800 (import ./oh-my-zsh.nix {inherit pkgs isDarwin;}))
         (import ./init.nix {inherit lib pkgs hasHeyComputer heyComputer;})
       ];
       plugins = [
