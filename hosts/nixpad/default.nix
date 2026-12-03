@@ -5,7 +5,6 @@
   ];
 
   configured = {
-    nvidia.enable = false;
     laptop.enable = true;
     desktop = {
       enable = true;

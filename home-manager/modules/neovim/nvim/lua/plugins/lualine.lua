@@ -7,7 +7,6 @@ else
       "nvim-lualine/lualine.nvim",
       dependencies = {
         { "nvim-tree/nvim-web-devicons" },
-        { "AndreM222/copilot-lualine" },
       },
       event = "VeryLazy",
       init = function()
@@ -30,16 +29,8 @@ else
         }
 
         local conditions = {
-          buffer_not_empty = function()
-            return vim.fn.empty(vim.fn.expand("%:t")) ~= 1
-          end,
           hide_in_width = function()
             return vim.fn.winwidth(0) > 80
-          end,
-          check_git_workspace = function()
-            local filepath = vim.fn.expand("%:p:h")
-            local gitdir = vim.fn.finddir(".git", filepath .. ";")
-            return gitdir and #gitdir > 0 and #gitdir < #filepath
           end,
         }
 
@@ -77,49 +68,6 @@ else
           table.insert(config.sections.lualine_x, component)
         end
 
-        -- ins_left({
-        --   function()
-        --     return string.format(" %s", vim.fn.mode())
-        --   end,
-        --   color = function()
-        --     local mode_color = {
-        --       n = colors.red,
-        --       i = colors.green,
-        --       v = colors.blue,
-        --       ["␖"] = colors.blue,
-        --       V = colors.blue,
-        --       c = colors.magenta,
-        --       no = colors.red,
-        --       s = colors.orange,
-        --       S = colors.orange,
-        --       ["␓"] = colors.orange,
-        --       ic = colors.yellow,
-        --       R = colors.violet,
-        --       Rv = colors.violet,
-        --       cv = colors.red,
-        --       ce = colors.red,
-        --       r = colors.cyan,
-        --       rm = colors.cyan,
-        --       ["r?"] = colors.cyan,
-        --       ["!"] = colors.red,
-        --       t = colors.red,
-        --     }
-        --     if mode_color[vim.fn.mode()] == nil then
-        --       return { fg = colors.blue }
-        --     end
-        --     return { fg = mode_color[vim.fn.mode()] }
-        --   end,
-        --   padding = { right = 1 },
-        -- })
-
-        -- ins_left({
-        --   "filename",
-        --   cond = conditions.buffer_not_empty,
-        --   color = { fg = colors.magenta, gui = "bold" },
-        --   file_status = true,
-        --   path = 3,
-        -- })
-
         ins_left({
           function()
             return require("auto-session.lib").current_session_name(false)
@@ -140,41 +88,6 @@ else
             color_warn = { fg = colors.yellow },
             color_info = { fg = colors.cyan },
           },
-        })
-
-        ins_right({
-          "copilot",
-          -- icons_enabled = true,
-          -- color = { fg = colors.green, gui = "bold" },
-          symbols = {
-            status = {
-              icons = {
-                enabled = " ",
-                sleep = " ", -- auto-trigger disabled
-                disabled = " ",
-                warning = " ",
-                unknown = " "
-              },
-              hl = {
-                enabled = "#66800b",
-                sleep = "#ABAAA6",
-                disabled = "#7BAAD2",
-                warning = "#da702c",
-                unknown = "#ABAAA6"
-              }
-            },
-            spinners = {
-              "✶",
-              "✸",
-              "✹",
-              "✺",
-              "✹",
-              "✷",
-            },
-            spinner_color = "#d0a215"
-          },
-          show_colors = true,
-          show_loading = true
         })
 
         ins_right({

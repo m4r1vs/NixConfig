@@ -8,48 +8,18 @@
     pkgs.writeShellScript "rofi-cliphist"
     ''
       pastebin_process() {
-        if [ true != "''${delMode}" ]; then
-          mapfile -t lines
-          total_lines=''${#lines[@]}
-          if [[ "''${lines[0]}" = ":d:e:l:e:t:e:"* ]]; then
-            "''${0}" --delete
-          elif [[ "''${lines[0]}" = ":w:i:p:e:"* ]]; then
-            "''${0}" --wipe
-          elif [[ "''${lines[0]}" = ":b:a:r:"* ]] || [[ "''${lines[0]}" = *":c:o:p:y:"* ]]; then
-            "''${0}" --copy
-          elif [[ "''${lines[0]}" = ":f:a:v:"* ]]; then
-            "''${0}" --favorites
-          elif [[ "''${lines[0]}" = ":o:p:t:"* ]]; then
-            "''${0}"
+        mapfile -t lines
+        total_lines=''${#lines[@]}
+        for ((i = 0; i < total_lines; i++)); do
+          line="''${lines[$i]}"
+          decoded_line="$(echo -e "$line\t" | ${pkgs.cliphist}/bin/cliphist decode)"
+          if [ $i -lt $((total_lines - 1)) ]; then
+            printf -v output '%s%s\n' "$output" "$decoded_line"
           else
-            for ((i = 0; i < total_lines; i++)); do
-              line="''${lines[$i]}"
-              decoded_line="$(echo -e "$line\t" | ${pkgs.cliphist}/bin/cliphist decode)"
-              if [ $i -lt $((total_lines - 1)) ]; then
-                printf -v output '%s%s\n' "$output" "$decoded_line"
-              else
-                printf -v output '%s%s' "$output" "$decoded_line"
-              fi
-            done
-            echo -n "$output"
+            printf -v output '%s%s' "$output" "$decoded_line"
           fi
-        else
-          while IFS= read -r line; do
-            if [[ "''${line}" = ":w:i:p:e:"* ]]; then
-              "''${0}" --wipe
-              break
-            elif [[ "''${line}" = ":b:a:r:"* ]]; then
-              "''${0}" --delete
-              break
-            else
-              if [ -n "$line" ]; then
-                ${pkgs.cliphist}/bin/cliphist delete <<<"''${line}"
-                ${scripts.nixos-notify} -e "Deleted" "''${line}"
-              fi
-            fi
-          done
-          exit 0
-        fi
+        done
+        echo -n "$output"
       }
 
       checkContent() {

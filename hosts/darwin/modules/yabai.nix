@@ -41,7 +41,6 @@ in {
   };
 
   config = mkIf cfg.enable {
-    system.defaults.finder.CreateDesktop = mkForce true;
     services = {
       yabai = {
         enable = true;

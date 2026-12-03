@@ -1,4 +1,5 @@
 {
+  lib,
   pkgs,
   inputs,
   scripts,
@@ -29,7 +30,7 @@ in {
       ++ lib.optionals (host.isDev && isGraphical) [
         # Install on dev machines with a GUI (MacOS and NixOS Desktop):
         (writeShellScriptBin "newsboat-ctl" ''exec ${scripts.newsboat-ctl} "$@"'')
-        android-tools # android studio and emulator
+        android-tools # adb and fastboot
         d2 # dot alternative (create beautiful graphs)
         dbeaver-bin # database explorer (postgres, mysql, etc.)
       ]
@@ -39,7 +40,7 @@ in {
         postman # API Inspection
         slack # Work Communications
       ]
-      ++ lib.optionals (host.isDesktop || host.isDarwin) [
+      ++ lib.optionals isGraphical [
         (writeShellScriptBin "auto-upgrade" ''exec ${scripts.auto-upgrade} "$@"'')
       ]
       ++ lib.optionals isDarwin [
@@ -71,14 +72,13 @@ in {
           gnome-font-viewer # View Fonts
           gnome-network-displays # airplay, chromecast, miracast
           gnome-weather # weather forecast
-          hyprcursor # fancy cursor
+          hyprcursor # hyprcursor-util: create and convert Hyprland cursor themes
           hyprpicker # color picker
-          hyprutils # hyprland stuff
           inkscape-with-extensions # maxxed out inkscape
           libnotify # send notifications from terminal
           loupe # Gnome Image Viewer
           nautilus # file browser
-          networkmanagerapplet # show wifi/ethernet in sys. tray
+          networkmanagerapplet # nm-connection-editor (the tray applet runs from services.network-manager-applet)
           nwg-displays # monitor manager
           pavucontrol # sound manager
           shortwave # Web Radio

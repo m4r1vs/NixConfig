@@ -17,15 +17,6 @@ in {
   config = mkIf cfg.enable {
     users.users.${systemArgs.username}.home = "/Users/${systemArgs.username}";
     nix.enable = true;
-    nix.settings.accept-flake-config = true;
-
-    configured = {
-      home-manager.enable = true;
-    };
-
-    services = {
-      openssh.enable = true;
-    };
 
     homebrew = {
       enable = true;

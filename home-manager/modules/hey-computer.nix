@@ -30,7 +30,6 @@ with lib; let
   hasGalaxyBuds = config.programs.configured.galaxy-buds.enable;
   hasKdeConnect = config.services.configured.kdeconnect.enable;
   hasMemoryWatch = config.services.configured.memory-watch.enable;
-  hasGolazo = host.isDev;
   hasNewsboat = config.programs.configured.newsboat.enable;
   hasSpotifyPlayer = config.programs.configured.spotify-player.enable;
   hasVault = (systemArgs.obsidianVault or null) != null;
@@ -112,7 +111,7 @@ with lib; let
     nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect \
       --setenv=WAYLAND_DISPLAY="''${WAYLAND_DISPLAY:-wayland-1}" \
       --setenv=HYPRLAND_INSTANCE_SIGNATURE="''${HYPRLAND_INSTANCE_SIGNATURE:-}" \
-      -- ${getExe pkgs.ghostty} --class=ghostty.yazi -e ${pkgs.yazi}/bin/yazi -- "$target" </dev/null >/dev/null 2>&1 &
+      -- ${getExe pkgs.ghostty} --class=ghostty.yazi -e ${config.programs.yazi.package}/bin/yazi -- "$target" </dev/null >/dev/null 2>&1 &
     printf 'Opened Yazi at %s\n' "$target"
   '';
 
@@ -338,6 +337,7 @@ with lib; let
         random-album-of-the-day
         switch-kb-layout
         transit
+        open-linear-ticket
         ;
     }
     // optionalAttrs host.hasPowerProfiles {
@@ -348,9 +348,6 @@ with lib; let
     }
     // optionalAttrs hasNetbird {
       inherit (scripts) netbird-vpn;
-    }
-    // optionalAttrs host.isDev {
-      inherit (scripts) open-linear-ticket;
     }
     // optionalAttrs hasDarkman {
       darkman = "${pkgs.darkman}/bin/darkman";
@@ -467,8 +464,7 @@ with lib; let
       memory-watch status [--json]   # RAM/swap/zswap/PSI pressure, severity, and top 5 RSS process groups
       memory-watch top [N]           # top N memory hogs grouped by command/app (default 10)
       memory-watch events [--since "24 hours ago"] [--json]  # recent earlyoom kills & pressure incidents''}
-    ${optionalString host.isDev ''
-        open-linear-ticket [key]       # open a Linear issue key (argument or clipboard) in browser''}
+    open-linear-ticket [key]       # open a Linear issue key (argument or clipboard) in browser
     ${optionalString hasKdeConnect ''
       phone status                   # phone name, battery %, charging state, and cellular network
       phone ring                     # ring phone at max volume to help find it
@@ -1370,7 +1366,7 @@ in {
         [desktopScriptsPkg]
         ++ optional hasSwaync config.services.swaync.package
         ++ optional hasKdeConnect config.services.kdeconnect.package
-        ++ optional hasGolazo pkgs.golazo
+        ++ [pkgs.golazo]
         ++ optional hasNewsboat pkgs.newsboat
         ++ optional hasSpotifyPlayer pkgs.spotify-player
         ++ optionals (config.programs.configured.claude-code.enable && config.programs.claude-code.package != null) [
@@ -1394,7 +1390,7 @@ in {
           transitSkill
         ]
         ++ optional hasOpenhue homeLightsSkill
-        ++ optional hasGolazo golazoSkill
+        ++ [golazoSkill]
         ++ optional hasNewsboat newsboatSkill
         ++ optional hasSpotifyPlayer spotifySkill
         ++ optional hasVault coffeeSkill
@@ -1628,8 +1624,7 @@ in {
           - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`${optionalString config.programs.configured.yazi.enable ", `open-yazi`"}${optionalString hasKdeConnect ", `phone`"}${optionalString hasMemoryWatch ", `memory-watch`"}, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.${optionalString hasMemoryWatch ''
               - Use `memory-watch` (`memory-watch status`, `memory-watch top`, `memory-watch events`) from `desktop-scripts` whenever the user asks about RAM/swap usage, memory pressure, slowdowns, or whether `earlyoom` killed anything — prefer it over improvising `ps`/`free`/`journalctl`.''}
           - Use the `desktop-context` skill (`desktop-context selection|clipboard|capture|copy|paste`) whenever the user refers to their selection, clipboard, screen, or asks to copy or paste a result; inspect captured PNG paths directly with `read_file`.
-          - Prefer the `defuddle` skill (`defuddle parse "<url>" --md`) for reading web pages and articles cleanly; reserve `agy`'s built-in `/browser` subagent (`nodejs`/`npx` are on PATH; attaches to local Chromium/Chrome v144+ when `chrome://inspect/#remote-debugging` is enabled) for interactive tasks or JS-only pages where `defuddle` extracts empty.${optionalString hasGolazo ''
-              - Use the `golazo` skill (`golazo matchday`, `golazo table`) for football/soccer fixtures, live scores, recent results, and standings instead of web search.''}${optionalString hasNewsboat ''
+          - Prefer the `defuddle` skill (`defuddle parse "<url>" --md`) for reading web pages and articles cleanly; reserve `agy`'s built-in `/browser` subagent (`nodejs`/`npx` are on PATH; attaches to local Chromium/Chrome v144+ when `chrome://inspect/#remote-debugging` is enabled) for interactive tasks or JS-only pages where `defuddle` extracts empty.- Use the `golazo` skill (`golazo matchday`, `golazo table`) for football/soccer fixtures, live scores, recent results, and standings instead of web search.${optionalString hasNewsboat ''
               - Use the `newsboat` skill (`newsboat-ctl`) to add/remove RSS feeds in mutable `~/.config/newsboat/urls`, reload feeds, query unread RSS items/YouTube uploads (chaining YouTube URLs to `yt-dlp` and articles to `defuddle`), and build on-demand reading digests.''}${optionalString hasSpotifyPlayer ''
               - Use the `spotify` skill (`spotify_player`, `spotify-ctl`, `random-album-of-the-day`) for Spotify search/playback/queueing/lyrics (keeping the active device by default via `spotify-ctl ensure-device`), Bandcamp Album of the Day actions, and taste-grounded music & `@theneedledrop` discovery.''}${optionalString hasVault ''
               - Use the `coffee` skill (`tornqvist-seasonal` + `defuddle`) for Törnqvist seasonal coffee imports into Obsidian (blank picture & blank `Notizen`).''}

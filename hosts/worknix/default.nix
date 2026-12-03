@@ -25,7 +25,6 @@ in {
       enable = true;
       keyFile = config.age.secrets.gemini-api-key.path;
     };
-    nvidia.enable = false;
     laptop.enable = true;
     desktop = {
       enable = true;

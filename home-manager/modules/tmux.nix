@@ -9,7 +9,7 @@
 with lib; let
   cfg = config.programs.configured.tmux;
   inherit (host) isDarwin;
-  hasHeyComputer = (!isDarwin) && config.programs.configured.hey-computer.enable;
+  hasHeyComputer = config.programs.configured.hey-computer.enable;
   heyComputer = lib.getExe config.programs.hey-computer.package;
   tmuxAskPane = pkgs.writeShellScript "tmux-ask-pane" ''
     set -euo pipefail
@@ -186,11 +186,9 @@ in {
       enable = true;
       package = pkgs.tmux;
       keyMode = "vi";
-      shell = "${pkgs.zsh}/bin/zsh";
       shortcut = "Space";
       escapeTime = 0;
       baseIndex = 1;
-      customPaneNavigationAndResize = true;
       disableConfirmationPrompt = true;
       sensibleOnTop = true;
       mouse = true;
@@ -289,6 +287,9 @@ in {
           bind-key -n C-M-j if -F "#{@pane-is-vim}" 'send-keys C-M-j' 'resize-pane -D 6'
           bind-key -n C-M-k if -F "#{@pane-is-vim}" 'send-keys C-M-k' 'resize-pane -U 6'
           bind-key -n C-M-l if -F "#{@pane-is-vim}" 'send-keys C-M-l' 'resize-pane -R 6'
+          bind-key -r -N "Resize the pane down by 5" J resize-pane -D 5
+          bind-key -r -N "Resize the pane up by 5" K resize-pane -U 5
+          bind-key -r -N "Resize the pane right by 5" L resize-pane -R 5
 
           # Navigation in Copy mode
           bind-key -T copy-mode-vi 'C-h' select-pane -L
@@ -303,10 +304,16 @@ in {
           # dont ask for confirmation closing panes
           bind-key x kill-pane
           bind-key Enter split-window
-          ${lib.optionalString hasHeyComputer ''
-            bind-key a run-shell -b '${tmuxAskPane} "#{pane_id}"'
-            bind-key H run-shell -b "${tmuxHandbackPane} '#{pane_id}'"
-          ''}
+          ${
+            if hasHeyComputer
+            then ''
+              bind-key a run-shell -b '${tmuxAskPane} "#{pane_id}"'
+              bind-key H run-shell -b "${tmuxHandbackPane} '#{pane_id}'"
+            ''
+            else ''
+              bind-key -r -N "Resize the pane left by 5" H resize-pane -L 5
+            ''
+          }
 
           # If getting strings cut in left status or right
           # Here 20 is the length of the characters in the string

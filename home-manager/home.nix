@@ -21,9 +21,6 @@ in {
         run ${scripts.custom-wallpaper-theme} "default"
       fi
     '';
-    sessionVariables = lib.mkIf host.isDesktop {
-      NIXOS_OZONE_WL = "1";
-    };
     stateVersion = "26.11";
   };
 

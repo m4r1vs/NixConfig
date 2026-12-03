@@ -26,6 +26,7 @@ in {
     {
       settings = {
         experimental-features = ["nix-command" "flakes"];
+        accept-flake-config = true;
         trusted-users = [
           "@wheel"
           "@admin"
@@ -84,7 +85,6 @@ in {
     systemPackages = with pkgs;
       [
         curl
-        fzf
         htop-vim
         jq
         ripgrep

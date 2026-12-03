@@ -1,5 +1,4 @@
 {
-  host,
   config,
   lib,
   pkgs,
@@ -8,20 +7,12 @@
 }:
 with lib; let
   cfg = config.services.configured.auto-power-management;
-  inherit (host) hasPowerProfiles;
 in {
   options.services.configured.auto-power-management = {
     enable = mkEnableOption "Automatically switch power profile based on AC status";
   };
 
   config = mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = cfg.enable -> hasPowerProfiles;
-        message = "Power profile auto-switching requires services.power-profiles-daemon.enable to be true in NixOS.";
-      }
-    ];
-
     systemd.user.services.power-profile-auto-switch = {
       Unit = {
         Description = "Auto switch power profiles based on AC status";

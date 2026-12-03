@@ -53,20 +53,7 @@ in {
             scrollDownMain = "<c-e>";
           };
         };
-        git = mkIf (hunkCfg.enable or false) {
-          # Compatible with lazygit <= 0.61.x
-          pagers = [
-            {
-              pager = "${hunkPager}";
-            }
-            {
-              pager = "${hunkPager} --mode split";
-            }
-            {
-              pager = "";
-            }
-          ];
-          # Compatible with lazygit >= 0.64.x
+        git = mkIf hunkCfg.enable {
           diffRenderers = [
             {
               name = "hunk";

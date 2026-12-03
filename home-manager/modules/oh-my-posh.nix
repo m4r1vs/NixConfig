@@ -181,19 +181,6 @@ in {
                 foreground = "yellow";
                 template = "  {{ if .Error }}{{ .Error }}{{ else }}{{ .Full }}{{ end }} ";
               }
-              # {
-              #   type = "spotify";
-              #   style = "plain";
-              #   foreground = "green";
-              #   include_folders = [
-              #     (
-              #       if isDarwin
-              #       then "/Users/${systemArgs.username}"
-              #       else "/home/${systemArgs.username}"
-              #     )
-              #   ];
-              #   template = "{{ if eq .Status \"playing\" }} 󰓇 {{ .Artist }} - {{ .Track }}{{ end }}";
-              # }
               {
                 type = "os";
                 style = "plain";

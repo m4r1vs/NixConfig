@@ -1,5 +1,4 @@
 {
-  host,
   lib,
   config,
   inputs,
@@ -7,7 +6,7 @@
 }:
 with lib; let
   cfg = config.programs.configured.antigravity-cli;
-  hasHeyComputer = (!host.isDarwin) && config.programs.configured.hey-computer.enable;
+  hasHeyComputer = config.programs.configured.hey-computer.enable;
 in {
   options.programs.configured.antigravity-cli = {
     enable = mkEnableOption "Antigravity CLI - vibecoding assistant";

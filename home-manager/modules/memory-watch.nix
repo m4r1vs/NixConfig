@@ -15,17 +15,26 @@ with lib; let
     if cfg.heyComputer.enable
     then "1"
     else "0";
+  # Settings for the daemon (service Environment) and the memory-watch
+  # command, which keeps any value already set in the caller's environment
+  env =
+    [
+      (nameValuePair "MEMORY_WATCH_WARN_AVAIL_PCT" (toString cfg.warnMemAvailablePct))
+      (nameValuePair "MEMORY_WATCH_CRIT_AVAIL_PCT" (toString cfg.criticalMemAvailablePct))
+      (nameValuePair "MEMORY_WATCH_WARN_SWAP_PCT" (toString cfg.warnSwapUsedPct))
+      (nameValuePair "MEMORY_WATCH_PSI_WARN" (toString cfg.psiWarnThreshold))
+      (nameValuePair "MEMORY_WATCH_POLL_SECS" (toString cfg.pollIntervalSecs))
+      (nameValuePair "MEMORY_WATCH_COOLDOWN_SECS" (toString cfg.cooldownSecs))
+      (nameValuePair "MEMORY_WATCH_HC_ENABLE" hcEnableStr)
+      (nameValuePair "MEMORY_WATCH_HC_COOLDOWN_SECS" (toString cfg.heyComputer.cooldownSecs))
+      (nameValuePair "MEMORY_WATCH_HC_MIN_AVAIL_PCT" (toString cfg.heyComputer.minAvailPctForAgent))
+    ]
+    ++ optional (hcBin != "") (nameValuePair "MEMORY_WATCH_HC_BIN" hcBin);
   memoryWatchBin = pkgs.writeShellScriptBin "memory-watch" ''
-    export MEMORY_WATCH_WARN_AVAIL_PCT="''${MEMORY_WATCH_WARN_AVAIL_PCT:-${toString cfg.warnMemAvailablePct}}"
-    export MEMORY_WATCH_CRIT_AVAIL_PCT="''${MEMORY_WATCH_CRIT_AVAIL_PCT:-${toString cfg.criticalMemAvailablePct}}"
-    export MEMORY_WATCH_WARN_SWAP_PCT="''${MEMORY_WATCH_WARN_SWAP_PCT:-${toString cfg.warnSwapUsedPct}}"
-    export MEMORY_WATCH_PSI_WARN="''${MEMORY_WATCH_PSI_WARN:-${toString cfg.psiWarnThreshold}}"
-    export MEMORY_WATCH_POLL_SECS="''${MEMORY_WATCH_POLL_SECS:-${toString cfg.pollIntervalSecs}}"
-    export MEMORY_WATCH_COOLDOWN_SECS="''${MEMORY_WATCH_COOLDOWN_SECS:-${toString cfg.cooldownSecs}}"
-    export MEMORY_WATCH_HC_ENABLE="''${MEMORY_WATCH_HC_ENABLE:-${hcEnableStr}}"
-    ${optionalString (hcBin != "") ''export MEMORY_WATCH_HC_BIN="''${MEMORY_WATCH_HC_BIN:-${hcBin}}"''}
-    export MEMORY_WATCH_HC_COOLDOWN_SECS="''${MEMORY_WATCH_HC_COOLDOWN_SECS:-${toString cfg.heyComputer.cooldownSecs}}"
-    export MEMORY_WATCH_HC_MIN_AVAIL_PCT="''${MEMORY_WATCH_HC_MIN_AVAIL_PCT:-${toString cfg.heyComputer.minAvailPctForAgent}}"
+    ${concatMapStrings (e: ''
+        export ${e.name}="''${${e.name}:-${e.value}}"
+      '')
+      env}
     exec ${scripts.memory-watch} "$@"
   '';
 in {
@@ -104,19 +113,7 @@ in {
         RestartSec = 5;
         MemoryMax = "32M";
         OOMScoreAdjust = -100;
-        Environment =
-          [
-            "MEMORY_WATCH_WARN_AVAIL_PCT=${toString cfg.warnMemAvailablePct}"
-            "MEMORY_WATCH_CRIT_AVAIL_PCT=${toString cfg.criticalMemAvailablePct}"
-            "MEMORY_WATCH_WARN_SWAP_PCT=${toString cfg.warnSwapUsedPct}"
-            "MEMORY_WATCH_PSI_WARN=${toString cfg.psiWarnThreshold}"
-            "MEMORY_WATCH_POLL_SECS=${toString cfg.pollIntervalSecs}"
-            "MEMORY_WATCH_COOLDOWN_SECS=${toString cfg.cooldownSecs}"
-            "MEMORY_WATCH_HC_ENABLE=${hcEnableStr}"
-            "MEMORY_WATCH_HC_COOLDOWN_SECS=${toString cfg.heyComputer.cooldownSecs}"
-            "MEMORY_WATCH_HC_MIN_AVAIL_PCT=${toString cfg.heyComputer.minAvailPctForAgent}"
-          ]
-          ++ optional (hcBin != "") "MEMORY_WATCH_HC_BIN=${hcBin}";
+        Environment = map (e: "${e.name}=${e.value}") env;
       };
       Install = {
         WantedBy = ["graphical-session.target"];

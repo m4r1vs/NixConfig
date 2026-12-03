@@ -109,8 +109,6 @@ in {
     };
   };
 
-  nix.settings.accept-flake-config = true;
-
   environment = {
     systemPackages = with pkgs;
       [

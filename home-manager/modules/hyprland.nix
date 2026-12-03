@@ -253,15 +253,6 @@ in {
     };
   };
   config = mkIf cfg.enable {
-    home.activation.copyWallpapers = lib.hm.dag.entryAfter ["writeBoundary"] ''
-      run mkdir -p "$HOME/Pictures/Wallpapers"
-      run cp -rn ${../wallpaper}/* "$HOME/Pictures/Wallpapers/" 2>/dev/null || true
-      run chmod u+w -R "$HOME/Pictures/Wallpapers" 2>/dev/null || true
-      # Link the copy in ~/Pictures, not the store path, so it survives garbage collection
-      if [ ! -L "$HOME/.active_wallpaper.jpg" ]; then
-        run ln -s "$HOME/Pictures/Wallpapers/Birch_Trunks.jpg" "$HOME/.active_wallpaper.jpg"
-      fi
-    '';
     services.configured = {
       cliphist.enable = true;
       hypridle.enable = true;
@@ -784,7 +775,6 @@ in {
             (bindd "SUPER + E" "Open file manager" (exec "${scripts.launch-once {
               command = "${lib.getExe pkgs.ghostty} --class=ghostty.yazi -e ${pkgs.yazi}/bin/yazi ~/Downloads/";
               grep = "ghostty.yazi";
-              useHypr = true;
               toggle = true;
             }}"))
             (bindd "SUPER + m" "Emoji Picker" (exec "${scripts.rofi-launch} emoji"))
@@ -796,7 +786,6 @@ in {
               command = "${lib.getExe pkgs.ghostty} --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
               grep = "ghostty.spotify_player";
               processGrep = "(--class=ghostty\\.spotify_player|(^|/)spotify_player$)";
-              useHypr = true;
             }}"))
 
             (bindd "SUPER + F8" "Like current track on Spotify" (exec "${scripts.spotify-like}"))
@@ -807,7 +796,6 @@ in {
             (bindd "F11" "Launch Neovim in Obsidian Vault" (exec "${scripts.launch-once {
               command = "${lib.getExe pkgs.ghostty} --class=ghostty.obsidian -e ${config.programs.neovim.finalPackage}/bin/nvim ${lib.escapeShellArg "${config.home.homeDirectory}/Documents/${systemArgs.obsidianVault}"}";
               grep = "ghostty.obsidian";
-              useHypr = true;
             }}"))
           ]
           ++ lib.optionals (sideBrowser != null) [
@@ -815,7 +803,6 @@ in {
             (bindd "F12" "Launch ${sideBrowser.title} if not running" (exec "${scripts.launch-once {
               inherit (sideBrowser) command;
               grep = sideBrowser.windowClass;
-              useHypr = true;
             }}"))
           ]
           ++ [

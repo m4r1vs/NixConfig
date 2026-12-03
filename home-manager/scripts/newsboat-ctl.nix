@@ -38,18 +38,9 @@
 
 
       def get_paths():
-          urls = os.environ.get(
-              "NEWSBOAT_URLS_FILE",
-              os.path.join(XDG_CONFIG_HOME, "newsboat", "urls") if "XDG_CONFIG_HOME" in os.environ else DEFAULT_URLS,
-          )
-          cache = os.environ.get(
-              "NEWSBOAT_CACHE_FILE",
-              os.path.join(XDG_DATA_HOME, "newsboat", "cache.db") if "XDG_DATA_HOME" in os.environ else DEFAULT_CACHE,
-          )
-          cfg = os.environ.get(
-              "NEWSBOAT_CONFIG_FILE",
-              os.path.join(XDG_CONFIG_HOME, "newsboat", "config") if "XDG_CONFIG_HOME" in os.environ else DEFAULT_CONFIG,
-          )
+          urls = os.environ.get("NEWSBOAT_URLS_FILE", DEFAULT_URLS)
+          cache = os.environ.get("NEWSBOAT_CACHE_FILE", DEFAULT_CACHE)
+          cfg = os.environ.get("NEWSBOAT_CONFIG_FILE", DEFAULT_CONFIG)
           return urls, cache, cfg
 
 

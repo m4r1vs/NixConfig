@@ -125,10 +125,6 @@ in {
         }
 
         case "''${1-}" in
-        cancel)
-          ${heyComputer} cancel >/dev/null 2>&1 || true
-          wake_watcher
-          ;;
         quiet-speech)
           if [ "$(query_state)" = "speaking" ]; then
             ${heyComputer} cancel >/dev/null 2>&1 || true
@@ -270,54 +266,6 @@ in {
               ;;
             esac
           done
-          ;;
-        *)
-          IFS='|' read -r state agent profile bg_run bg_queue speak <<<"$(query_status)"
-          wake_suffix=$(query_wake_suffix)
-          bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak" "$wake_suffix")
-          case "$state" in
-          thinking)
-            format_json " 󱜙 " "thinking" "$(thinking_tooltip "$profile" "$bg_suffix")"
-            ;;
-          speaking)
-            format_json " 󰕾 " "speaking" "Ask Computer: speaking''${bg_suffix} (click to stop)"
-            ;;
-          followup)
-            format_json " 󱚥 " "followup" "Ask Computer: follow-up window''${bg_suffix} (click to ask)"
-            ;;
-          background)
-            if [ "$bg_run" -gt 0 ] && [ "$bg_queue" -gt 0 ]; then
-              tooltip="Ask Computer: $bg_run background task(s), $bg_queue queued (click for tasks & history)"
-            elif [ "$bg_run" -gt 0 ]; then
-              tooltip="Ask Computer: $bg_run background task(s) running (click for tasks & history)"
-            else
-              tooltip="Ask Computer: $bg_queue background task(s) queued (click for tasks & history)"
-            fi
-            format_json " 󱚣 " "bg-tasks" "$tooltip"
-            ;;
-          *)
-            case "$agent" in
-            locked)
-              format_json "  " "idle" "Ask Computer: keyring locked''${bg_suffix}"
-              ;;
-            starting)
-              format_json "  " "idle" "Ask Computer: starting…"
-              ;;
-            offline | down)
-              format_json "  " "idle" "Ask Computer: offline"
-              ;;
-            *)
-              if [ "$speak" = "1" ]; then
-                format_json "  " "idle" "Ask Computer: spoken answers ON''${wake_suffix} (middle-click to mute)"
-              elif [ -n "$wake_suffix" ]; then
-                format_json "  " "idle" "Ask Computer''${wake_suffix}"
-              else
-                echo '{"text":"  ","class":"idle","tooltip":""}'
-              fi
-              ;;
-            esac
-            ;;
-          esac
           ;;
         esac
       '';

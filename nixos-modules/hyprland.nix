@@ -19,26 +19,17 @@ in {
       sessionVariables = {
         ELECTRON_OZONE_PLATFORM_HINT = "wayland";
         NIXOS_OZONE_WL = "1";
-        QS_ICON_THEME = "Papirus";
       };
     };
 
     security.pam.services = {
       greetd.enableGnomeKeyring = true;
       login.enableGnomeKeyring = true;
-      greetd-password.enableGnomeKeyring = true;
-      gdm-password.enableGnomeKeyring = true;
       hyprlock.enableGnomeKeyring = true;
     };
     programs = {
-      hyprland = {
-        enable = true;
-        package = pkgs.hyprland;
-      };
-      hyprlock = {
-        enable = true;
-        package = pkgs.hyprlock;
-      };
+      hyprland.enable = true;
+      hyprlock.enable = true;
     };
     services = {
       greetd = let

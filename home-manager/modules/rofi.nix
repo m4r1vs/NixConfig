@@ -13,21 +13,24 @@ in {
     enable = mkEnableOption "DMENU and DRUN replacement";
   };
   config = mkIf cfg.enable (mkMerge [
+    {
+      # Wallpapers for the picker (rofi-launch wallpaper), which relinks
+      # ~/.active_wallpaper.jpg; hyprlock reads that link
+      home.activation.copyWallpapers = lib.hm.dag.entryAfter ["writeBoundary"] ''
+        run mkdir -p "$HOME/Pictures/Wallpapers"
+        run cp -rn ${../wallpaper}/* "$HOME/Pictures/Wallpapers/" 2>/dev/null || true
+        run chmod u+w -R "$HOME/Pictures/Wallpapers" 2>/dev/null || true
+        # Link the copy in ~/Pictures, not the store path, so it survives garbage collection
+        if [ ! -L "$HOME/.active_wallpaper.jpg" ]; then
+          run ln -s "$HOME/Pictures/Wallpapers/Birch_Trunks.jpg" "$HOME/.active_wallpaper.jpg"
+        fi
+      '';
+    }
     (mkIf host.isDarwin {
-      home = {
-        packages = [
-          pkgs.rofi
-          (pkgs.writeShellScriptBin "rofi-launch" ''exec ${scripts.rofi-launch} "$@"'')
-        ];
-        activation.copyWallpapers = lib.hm.dag.entryAfter ["writeBoundary"] ''
-          run mkdir -p "$HOME/Pictures/Wallpapers"
-          run cp -rn ${../wallpaper}/* "$HOME/Pictures/Wallpapers/" 2>/dev/null || true
-          run chmod u+w -R "$HOME/Pictures/Wallpapers" 2>/dev/null || true
-          if [ ! -L "$HOME/.active_wallpaper.jpg" ]; then
-            run ln -s "$HOME/Pictures/Wallpapers/Birch_Trunks.jpg" "$HOME/.active_wallpaper.jpg"
-          fi
-        '';
-      };
+      home.packages = [
+        pkgs.rofi
+        (pkgs.writeShellScriptBin "rofi-launch" ''exec ${scripts.rofi-launch} "$@"'')
+      ];
     })
     (mkIf host.isDesktop {
       home.file = {

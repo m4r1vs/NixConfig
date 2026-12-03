@@ -235,7 +235,6 @@ in {
             exec = "${scripts.launch-once {
               command = "${pkgs.ghostty}/bin/ghostty --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
               grep = "ghostty.spotify_player";
-              useHypr = true;
             }}";
             icon = "spotify-client";
             type = "Application";

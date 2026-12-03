@@ -29,7 +29,6 @@ return {
       { "<leader>n",  group = "Snippets",            mode = { "x", "v", "n" } },
       { "<leader>h",  group = "Harpoon" },
       { "<leader>u",  group = "UI/UX" },
-      { "<leader>m",  group = "Copilot" },
       { "<leader>d",  group = "Debug",               mode = { "n", "v" } },
     },
   },

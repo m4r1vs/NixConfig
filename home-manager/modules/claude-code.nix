@@ -1,5 +1,4 @@
 {
-  host,
   lib,
   config,
   inputs,
@@ -8,7 +7,7 @@
 }:
 with lib; let
   cfg = config.programs.configured.claude-code;
-  hasHeyComputer = (!host.isDarwin) && config.programs.configured.hey-computer.enable;
+  hasHeyComputer = config.programs.configured.hey-computer.enable;
   # The first name of the user, as the assistant addresses them
   userName = head (splitString " " systemArgs.git.name);
   meetovoCheckout = "${config.home.homeDirectory}/Projects/meetovo/meetovo";

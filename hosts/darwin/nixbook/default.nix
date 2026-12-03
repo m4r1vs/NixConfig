@@ -1,12 +1,9 @@
 _: {
   configured.darwin.enable = true;
 
-  homebrew = {
-    enable = true;
-    casks = [
-      "middleclick"
-    ];
-  };
+  homebrew.casks = [
+    "middleclick"
+  ];
 
   networking = {
     computerName = "Marius' NixBook";

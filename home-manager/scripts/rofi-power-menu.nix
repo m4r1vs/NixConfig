@@ -31,7 +31,6 @@ in {
 
       declare -A texts
       texts[lockscreen]="lock screen"
-      texts[switchuser]="switch user"
       texts[suspend]="suspend"
       texts[hibernate]="hibernate"
       texts[reboot]="reboot"
@@ -39,7 +38,6 @@ in {
 
       declare -A icons
       icons[lockscreen]="\Uf033e"
-      icons[switchuser]="\Uf0019"
       icons[suspend]="\Uf04b2"
       icons[hibernate]="\Uf02ca"
       icons[reboot]="\Uf0709"
@@ -58,7 +56,6 @@ in {
         ''
         else ''
           actions[lockscreen]="loginctl lock-session ''${XDG_SESSION_ID-}"
-          #actions[switchuser]="???"
           actions[suspend]="systemctl suspend"
           actions[hibernate]="systemctl hibernate"
           actions[reboot]="${scripts.gracefull-run "systemctl reboot"}"
@@ -69,150 +66,10 @@ in {
       # By default, ask for confirmation for actions that are irreversible
       confirmations=(reboot shutdown${pkgs.lib.optionalString exitHyprland " hyprland"})${exitEntry}
 
-      # By default, no dry run
-      dryrun=false
-      showsymbols=true
-      showtext=true
-
-      function check_valid {
-          option="$1"
-          shift 1
-          for entry in "''${@}"
-          do
-              if [ -z "''${actions[$entry]+x}" ]
-              then
-                  echo "Invalid choice in $1: $entry" >&2
-                  exit 1
-              fi
-          done
-      }
-
-      # Parse command-line options
-      if ! parsed=$(${pkgs.util-linux}/bin/getopt --options=h --longoptions=help,dry-run,confirm:,choices:,choose:,symbols,no-symbols,text,no-text,symbols-font: --name "$0" -- "$@"); then
-          echo 'Terminating...' >&2
-          exit 1
-      fi
-      eval set -- "$parsed"
-      unset parsed
-      while true; do
-          case "$1" in
-              "-h"|"--help")
-                  echo "rofi-power-menu - a power menu mode for Rofi"
-                  echo
-                  echo "Usage: rofi-power-menu [--choices CHOICES] [--confirm CHOICES]"
-                  echo "                       [--choose CHOICE] [--dry-run] [--symbols|--no-symbols]"
-                  echo
-                  echo "Use with Rofi in script mode. For instance, to ask for shutdown or reboot:"
-                  echo
-                  echo "  rofi -show menu -modi \"menu:rofi-power-menu --choices=shutdown/reboot\""
-                  echo
-                  echo "Available options:"
-                  echo "  --dry-run            Don't perform the selected action but print it to stderr."
-                  echo "  --choices CHOICES    Show only the selected choices in the given order. Use /"
-                  echo "                       as the separator. Available choices are lockscreen,"
-                  echo "                       suspend, hibernate, reboot and shutdown. By"
-                  echo "                       default, all available choices are shown."
-                  echo "  --confirm CHOICES    Require confirmation for the gives choices only. Use / as"
-                  echo "                       the separator. Available choices are lockscreen,"
-                  echo "                       suspend, hibernate, reboot and shutdown. By default, only"
-                  echo "                       irreversible actions reboot and shutdown require"
-                  echo "                       confirmation."
-                  echo "  --choose CHOICE      Preselect the given choice and only ask for a"
-                  echo "                       confirmation (if confirmation is set to be requested). It"
-                  echo "                       is strongly recommended to combine this option with"
-                  echo "                       --confirm=CHOICE if the choice wouldn't require"
-                  echo "                       confirmation by default. Available choices are"
-                  echo "                       lockscreen, suspend, hibernate, reboot and"
-                  echo "                       shutdown."
-                  echo "  --[no-]symbols       Show Unicode symbols or not. Requires a font with support"
-                  echo "                       for the symbols. Use, for instance, fonts from the"
-                  echo "                       Nerdfonts collection. By default, they are shown"
-                  echo "  --[no-]text          Show text description or not."
-                  echo "  --symbols-font FONT  Use the given font for symbols. By default, the symbols"
-                  echo "                       use the same font as the text. That font is configured"
-                  echo "                       with rofi."
-                  echo "  -h,--help            Show this help text."
-                  exit 0
-                  ;;
-              "--dry-run")
-                  dryrun=true
-                  shift 1
-                  ;;
-              "--confirm")
-                  IFS='/' read -ra confirmations <<< "$2"
-                  check_valid "$1" "''${confirmations[@]}"
-                  shift 2
-                  ;;
-              "--choices")
-                  IFS='/' read -ra show <<< "$2"
-                  check_valid "$1" "''${show[@]}"
-                  shift 2
-                  ;;
-              "--choose")
-                  # Check that the choice is valid
-                  check_valid "$1" "$2"
-                  selectionID="$2"
-                  shift 2
-                  ;;
-              "--symbols")
-                  showsymbols=true
-                  shift 1
-                  ;;
-              "--no-symbols")
-                  showsymbols=false
-                  shift 1
-                  ;;
-              "--text")
-                  showtext=true
-                  shift 1
-                  ;;
-              "--no-text")
-                  showtext=false
-                  shift 1
-                  ;;
-              "--symbols-font")
-                  symbols_font="$2"
-                  shift 2
-                  ;;
-              "--")
-                  shift
-                  break
-                  ;;
-              *)
-                  echo "Internal error" >&2
-                  exit 1
-                  ;;
-          esac
-      done
-
-      if [ "$showsymbols" = "false" -a "$showtext" = "false" ]
-      then
-          echo "Invalid options: cannot have --no-symbols and --no-text enabled at the same time." >&2
-          exit 1
-      fi
-
-      # Define the messages after parsing the CLI options so that it is possible to
-      # configure them in the future.
-
       function write_message {
-          if [ -z ''${symbols_font+x} ];
-          then
-              icon="<span font_size=\"medium\">$1</span>"
-          else
-              icon="<span font=\"''${symbols_font}\" font_size=\"medium\">$1</span>"
-          fi
+          icon="<span font_size=\"medium\">$1</span>"
           text="<span font_size=\"medium\">$2</span>"
-          if [ "$showsymbols" = "true" ]
-          then
-              if [ "$showtext" = "true" ]
-              then
-                  echo -n "\u200e$icon \u2068$text\u2069"
-              else
-                  echo -n "\u200e$icon"
-              fi
-          else
-              echo -n "$text"
-          fi
+          echo -n "\u200e$icon \u2068$text\u2069"
       }
 
       function print_selection {
@@ -233,16 +90,10 @@ in {
       done
       confirmationMessages[cancel]=$(write_message "''${icons[cancel]}" "No, cancel")
 
+      # Rofi calls the script again with the chosen entry as the argument
       if [ $# -gt 0 ]
       then
-          # If arguments given, use those as the selection
           selection="''${@}"
-      else
-          # Otherwise, use the CLI passed choice if given
-          if [ -n "''${selectionID+x}" ]
-          then
-              selection="''${messages[$selectionID]}"
-          fi
       fi
 
       # Don't allow custom entries
@@ -279,14 +130,8 @@ in {
               fi
               if [ "$selection" = "$(print_selection "''${confirmationMessages[$entry]}")" ]
               then
-                  if [ $dryrun = true ]
-                  then
-                      # Tell what would have been done
-                      echo "Selected: $entry" >&2
-                  else
-                      # Perform the action
-                      ''${actions[$entry]}
-                  fi
+                  # Perform the action
+                  ''${actions[$entry]}
                   exit 0
               fi
               if [ "$selection" = "$(print_selection "''${confirmationMessages[cancel]}")" ]
