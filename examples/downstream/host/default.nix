@@ -4,6 +4,7 @@ Stand-in for the hosts that consume this flake from their own repository (see
 the eval-hosts check fails here when a change would break them.
 */
 {
+  config,
   lib,
   ownInputs,
   systemArgs,
@@ -26,6 +27,15 @@ the eval-hosts check fails here when a change would break them.
     {
       assertion = ownInputs ? upstream;
       message = "mkHost no longer passes extraArgs on to the modules.";
+    }
+    # Like yannix, this host only sets Helium, so Zen must not reach it
+    {
+      assertion = let
+        home = config.home-manager.users.${systemArgs.username};
+      in
+        !home.programs.zen-browser.enable
+        && !lib.hasInfix "Zen" (builtins.toJSON home.programs.waybar.settings);
+      message = "Zen reaches a host that only uses Helium.";
     }
   ];
 

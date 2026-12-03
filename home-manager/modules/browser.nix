@@ -37,12 +37,14 @@ with lib; let
   command line; window classes and MPRIS names match the running programs
   (Helium keeps Chromium's "chrome-" prefix for --app windows and its
   "chromium" MPRIS name; Zen uses a single Firefox-based profile with Spaces
-  and Containers instead of Chromium --profile-directory= flags).
+  and Containers instead of Chromium --profile-directory= flags). `titleSuffix`
+  is what the browser appends to a page title in its window title.
   */
   browsers = {
     zen = {
       name = "zen";
       title = "Zen Browser";
+      titleSuffix = " — Zen Browser";
       exe = getExe config.programs.zen-browser.finalPackage;
       args = [];
       windowClass = "zen-beta";
@@ -60,6 +62,7 @@ with lib; let
     helium = {
       name = "helium";
       title = "Helium";
+      titleSuffix = " - Helium";
       # The Helium module bakes the flags into this wrapper
       exe = getExe (config.programs.helium.package.override {inherit (config.programs.helium) flags;});
       args = [];

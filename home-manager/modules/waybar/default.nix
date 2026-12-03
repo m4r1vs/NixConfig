@@ -31,6 +31,58 @@ with lib; let
       tooltip = true;
     };
   };
+  /*
+  Window title rewrites for pages, matched in every installed browser by the
+  suffix it appends to the page title, so a host without a browser gets no
+  rules for it
+  */
+  siteTitles = {
+    "(.*) - YouTube" = " $1";
+    "(.*)YouTube" = " YouTube";
+    "Reddit - (.*)" = " $1";
+    "(.*) - Reddit" = " $1";
+    "(.+) : r/(.+)" = " r/$2";
+    "(.*) / X" = "󰕄 $1";
+    "(.*) / Twitter" = "󰕄 $1";
+    "(.*) - Google Gemini" = "󰫢 $1";
+    "Google Gemini" = "󰫢 Gemini";
+    "(.*) - Gmail" = "󰊫 $1";
+    "Google Calendar - (.*)" = " $1";
+    "Google" = " Google Search";
+    "(.*) - Google Search" = " $1";
+    "Google Maps" = "󰗵 Google Maps";
+    "(.*) - Google Maps" = "󰗵 $1";
+    "(.*) - Wikipedia" = "󰖬 $1";
+    "(.*) - Google Photos" = " Viewing $1";
+    "Nerd Fonts - (.*)" = " Nerd Fonts";
+    "tagesschau.de - (.*) \\\| tagesschau.de" = " Tagesschau";
+    "(.*) \\\| tagesschau.de" = " $1";
+    "NDR.de - (.*) \\\| ndr.de" = " Norddeutscher Rundfunk";
+    "(?!NDR\.de)(.*) \\\| ndr.de" = " $1";
+    "The New York Times - (.*)" = " The New York Times";
+    "(.*) - The New York Times" = " $1";
+    "DER SPIEGEL \\\| Online-Nachrichten" = " DER SPIEGEL";
+    "(.*) - DER SPIEGEL" = " $1";
+    "(.*) \\\| (.+) \\\| online ansehen / LiveTV" = "󰟴 $1";
+    "Wolfram\\\|Alpha: Computational Intelligence" = "󰧑 Wolfram|Alpha";
+    "(.*) - Wolfram\\\|Alpha" = "󰧑 $1";
+    "(.*)Instagram" = " Instagram";
+    "(.*) Instagram • Messages" = " $1 Messages";
+    "ChatGPT" = "󰙓 ChatGPT";
+    "Monkeytype \\\| (.*)" = "󰌓 monkey see, monkey type";
+    "NixOS Search - (.*)" = " Nix Search: $1";
+    "([^/ ]+/[^/ ]+):.*" = " $1";
+    "(.*) · (.+) · ([^/ ]+/[^/ ]+)" = " $3 - $2";
+    "(.+) · ([^/ ]+/[^/ ]+)" = " $2 - $1";
+    "(.*) · GitLab" = " $1";
+    "GitLab" = " GitLab";
+  };
+  browserTitles = foldl' (acc: browser:
+    acc
+    // mapAttrs' (pattern: nameValuePair "${pattern}${browser.titleSuffix}") siteTitles
+    // {"^(.*)${browser.titleSuffix}$" = " $1";}
+    // optionalAttrs (browser.name == "zen") {"^(.*) — Little Zen$" = " $1";}) {}
+  config.programs.configured.browser.resolved.all;
 in {
   options.programs.configured.waybar = {
     enable = mkEnableOption "Wayland Statusbar (or MenubarCompat on macOS)";
@@ -382,67 +434,28 @@ in {
             "hyprland/window" = {
               rotate = 0;
               format = "{title}";
-              rewrite = {
-                "^$" = "";
-                "(.*) - YouTube — Zen Browser" = " $1";
-                "(.*)YouTube — Zen Browser" = " YouTube";
-                " (.*)" = "  $1";
-                "Reddit - (.*) — Zen Browser" = " $1";
-                "(.*) - MEETOVO(.*) - Slack" = " $1";
-                "(.*) - Reddit — Zen Browser" = " $1";
-                "(.+) : r/(.+) — Zen Browser" = " r/$2";
-                "(.*) / X — Zen Browser" = "󰕄 $1";
-                "(.*) / Twitter — Zen Browser" = "󰕄 $1";
-                "(.*) - Google Gemini — Zen Browser" = "󰫢 $1";
-                "Google Gemini — Zen Browser" = "󰫢 Gemini";
-                "(.*) - Gmail — Zen Browser" = "󰊫 $1";
-                "Google Calendar - (.*) — Zen Browser" = " $1";
-                "Google — Zen Browser" = " Google Search";
-                "(.*) - Google Search — Zen Browser" = " $1";
-                "Google Maps — Zen Browser" = "󰗵 Google Maps";
-                "(.*) - Google Maps — Zen Browser" = "󰗵 $1";
-                "(.*) - Wikipedia — Zen Browser" = "󰖬 $1";
-                "(.*) - Google Photos — Zen Browser" = " Viewing $1";
-                "Nerd Fonts - (.*) — Zen Browser" = " Nerd Fonts";
-                "tagesschau.de - (.*) \\\| tagesschau.de — Zen Browser" = " Tagesschau";
-                "(.*) \\\| tagesschau.de — Zen Browser" = " $1";
-                "NDR.de - (.*) \\\| ndr.de — Zen Browser" = " Norddeutscher Rundfunk";
-                "(?!NDR\.de)(.*) \\\| ndr.de — Zen Browser" = " $1";
-                "The New York Times - (.*) — Zen Browser" = " The New York Times";
-                "(.*) - The New York Times — Zen Browser" = " $1";
-                "DER SPIEGEL \\\| Online-Nachrichten — Zen Browser" = " DER SPIEGEL";
-                "(.*) - DER SPIEGEL — Zen Browser" = " $1";
-                "(.*) \\\| (.+) \\\| online ansehen / LiveTV — Zen Browser" = "󰟴 $1";
-                "Wolfram\\\|Alpha: Computational Intelligence — Zen Browser" = "󰧑 Wolfram|Alpha";
-                "(.*) - Wolfram\\\|Alpha — Zen Browser" = "󰧑 $1";
-                "(.*)Instagram — Zen Browser" = " Instagram";
-                "(.*) Instagram • Messages — Zen Browser" = " $1 Messages";
-                "ChatGPT — Zen Browser" = "󰙓 ChatGPT";
-                "Monkeytype \\\| (.*) — Zen Browser" = "󰌓 monkey see, monkey type";
-                "NixOS Search - (.*) — Zen Browser" = " Nix Search: $1";
-                "([^/ ]+/[^/ ]+):.* — Zen Browser" = " $1";
-                "(.*) · (.+) · ([^/ ]+/[^/ ]+) — Zen Browser" = " $3 - $2";
-                "(.+) · ([^/ ]+/[^/ ]+) — Zen Browser" = " $2 - $1";
-                "(.*) · GitLab — Zen Browser" = " $1";
-                "GitLab — Zen Browser" = " GitLab";
-                "(.*) - Discord" = " $1";
-                "(.*) — 1Password" = "󰌋 $1";
-                "1Password" = "󰌋 Authorize 1Password";
-                "/nix/store/(.+)/(.*)" = "󰊠 $2";
-                "^Ghostty$" = "󰊠 Ghostty";
-                "Yazi: (.*)" = "󰇥 $1";
-                "Volume Control" = " Volume Control";
-                "KDE Connect" = " KDE Connect";
-                "Shortwave" = " Shortwave";
-                "Signal" = "󰭻 Signal";
-                "Steam" = " Steam";
-                "Bluetooth Devices" = "󰂯 Bluetooth Manager";
-                "(.*) - Obsidian (.*)" = "󰂺 $1";
-                "WhatsApp Electron :: (.*)" = " $1";
-                "^.+$" = "󰁕 $0 ";
-                "^(.*) — Zen Browser$" = " $1";
-                "^(.*) — Little Zen$" = " $1";
-              };
+              rewrite =
+                {
+                  "^$" = "";
+                  " (.*)" = "  $1";
+                  "(.*) - MEETOVO(.*) - Slack" = " $1";
+                  "(.*) - Discord" = " $1";
+                  "(.*) — 1Password" = "󰌋 $1";
+                  "1Password" = "󰌋 Authorize 1Password";
+                  "/nix/store/(.+)/(.*)" = "󰊠 $2";
+                  "^Ghostty$" = "󰊠 Ghostty";
+                  "Yazi: (.*)" = "󰇥 $1";
+                  "Volume Control" = " Volume Control";
+                  "KDE Connect" = " KDE Connect";
+                  "Shortwave" = " Shortwave";
+                  "Signal" = "󰭻 Signal";
+                  "Steam" = " Steam";
+                  "Bluetooth Devices" = "󰂯 Bluetooth Manager";
+                  "(.*) - Obsidian (.*)" = "󰂺 $1";
+                  "WhatsApp Electron :: (.*)" = " $1";
+                  "^.+$" = "󰁕 $0 ";
+                }
+                // browserTitles;
               max-length = 54;
               separate-outputs = true;
               icon = false;
