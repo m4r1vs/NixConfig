@@ -240,14 +240,24 @@ return {
       "yang",
       "yuck",
       "zig",
+      "zsh",
     }
     require("nvim-treesitter").setup {}
     require("nvim-treesitter").install(parsers)
+    local wanted = {}
+    for _, parser in ipairs(parsers) do
+      wanted[parser] = true
+    end
+    -- FileType carries the filetype (sh, tex, typescriptreact, yaml.helm-values),
+    -- not the parser name (bash, latex, tsx, yaml), so resolve the parser first
     vim.api.nvim_create_autocmd("FileType", {
-      pattern = parsers,
-      callback = function()
-        vim.treesitter.start()
-        vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+      callback = function(args)
+        local lang = vim.treesitter.language.get_lang(args.match)
+        -- The parser may still be compiling after a fresh install
+        if not lang or not wanted[lang] or not pcall(vim.treesitter.start, args.buf, lang) then
+          return
+        end
+        vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
         vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
         vim.wo[0][0].foldmethod = 'expr'
       end,
