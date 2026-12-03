@@ -56,7 +56,7 @@ A host can live in its own repository that has this flake as its only input and 
 That makes these a public interface. Keep them working, or change `examples/downstream` and the downstream repository in the same go:
 
 - the arguments of `lib.mkHost` (`hostname`, `username`, `git`, `theme`, `system`, `modules`, `extraArgs`);
-- `configured.host.isDev`, `configured.i3.scaling`, `configured.laptop.{enable,chargeLimit}`, `configured.limine.secureboot`, `configured.tpmUnlock.{volumeKeyId,resumeOffset}`;
+- `configured.host.isDev`, `configured.i3.scaling`, `configured.laptop.{enable,chargeLimit}`, `configured.limine.secureboot`, `configured.tpmUnlock.{volumeKeyId,resumeOffset}`, the NixOS option `services.configured.auto-upgrade.flake` (the remote root builds upgrades from; while unset, the old passwordless sudo install path stays, with a warning);
 - `programs.configured.browser.{default,side,secondaryProfile}`, `programs.configured.hyprland.{startupApps,umlautBinds,maxVolume,powerMenuExit}`, `programs.configured.hyprlock.scaling`, `services.configured.auto-upgrade.schedule`;
 - the shape of `wayland.windowManager.hyprland.settings` (`bind` entries with `_args`, `monitor`, `window_rule`, `workspace_rule`, `on`) and `programs.waybar.settings.mainBar`, which downstream hosts extend.
 

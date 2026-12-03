@@ -23,6 +23,9 @@ the eval-hosts check fails here when a change would break them.
   };
   boot.initrd.luks.devices.cryptroot.device = "/dev/disk/by-partlabel/luks";
 
+  # The repository this host is built from; auto-upgrade builds it as root
+  services.configured.auto-upgrade.flake = "github:example-owner/example-nixos-config";
+
   assertions = [
     {
       assertion = ownInputs ? upstream;

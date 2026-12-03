@@ -111,14 +111,19 @@ in {
         '';
       }
       else let
-        bootHelper = "${config.services.configured.auto-upgrade.bootHelper}/bin/auto-upgrade-boot";
-        switchHelper = "${config.services.configured.auto-upgrade.switchHelper}/bin/auto-upgrade-switch";
+        osCfg = config.services.configured.auto-upgrade;
+        bootHelper = "${osCfg.bootHelper}/bin/auto-upgrade-boot";
+        switchHelper = "${osCfg.switchHelper}/bin/auto-upgrade-switch";
+        # The flake auto-upgrade-boot.service builds from, without its fragment
+        remoteFlake = lib.head (lib.splitString "#" osCfg.flake);
       in {
         name = "auto-upgrade";
         runtimeInputs = [
           pkgs.coreutils
           pkgs.git
+          pkgs.jq
           pkgs.openssh
+          pkgs.systemd
           config.nix.package
         ];
         text = ''
@@ -147,6 +152,15 @@ in {
           }
 
           LOCK_CHANGED=0
+          ${lib.optionalString (osCfg.flake != null) ''
+            # Exists while a committed update has not been installed yet, so a
+            # later run retries it instead of finding nothing to do
+            PENDING_FILE="''${XDG_STATE_HOME:-$HOME/.local/state}/auto-upgrade/pending"
+            WAS_PENDING=0
+            if [ -e "$PENDING_FILE" ]; then
+              WAS_PENDING=1
+            fi
+          ''}
           cd ${flakeDir}
 
           # Compared against HEAD so a staged edit is caught as well: the lock
@@ -200,7 +214,7 @@ in {
             PULLED_CHANGES=1
           fi
 
-          if [ "$LOCK_CHANGED" -eq 0 ] && [ "$PULLED_CHANGES" -eq 0 ]; then
+          if [ "$LOCK_CHANGED" -eq 0 ] && [ "$PULLED_CHANGES" -eq 0 ]${lib.optionalString (osCfg.flake != null) " && [ \"$WAS_PENDING\" -eq 0 ]"}; then
             exit 0
           fi
 
@@ -225,29 +239,89 @@ in {
                 git push || true
               fi
             fi
+            ${lib.optionalString (osCfg.flake != null) ''rm -f -- "$PENDING_FILE"''}
             exit 0
           fi
 
-          if ! /run/wrappers/bin/sudo -n ${bootHelper} "$SYSTEM_PATH"; then
-            restore_lock
-            notify_failure \
-              "NixOS Auto-Update Boot Failed" \
-              "Test-build passed, but installing the boot generation failed. Check journalctl --user -u auto-upgrade."
-            exit 1
-          fi
+          ${
+            if osCfg.flake != null
+            then ''
+              # Root builds ${remoteFlake} itself, so the update has to be
+              # pushed there first. The test-build above keeps a lock that
+              # does not build from ever reaching the remote.
+              mkdir -p -- "$(dirname -- "$PENDING_FILE")"
+              touch -- "$PENDING_FILE"
+              if [ "$LOCK_CHANGED" -eq 1 ]; then
+                git commit --only -m "nix: auto-update" -- flake.lock
+              fi
 
-          PUSH_FAILED=0
-          if [ "$LOCK_CHANGED" -eq 1 ]; then
-            git commit --only -m "nix: auto-update" -- flake.lock
-            if [ "$HAS_UPSTREAM" -eq 1 ] && ! git push; then
-              PUSH_FAILED=1
-            fi
-          fi
+              if [ "$HAS_UPSTREAM" -eq 0 ]; then
+                notify_failure \
+                  "NixOS Auto-Update Not Installed" \
+                  "${host.flakePath} has no upstream branch, so the update cannot reach ${remoteFlake}. Push it, then run auto-upgrade again."
+                exit 1
+              fi
 
-          BODY="System rebuilt for next boot. Switch now to apply without rebooting."
-          if [ "$PUSH_FAILED" -eq 1 ]; then
-            BODY="System rebuilt for next boot (git push failed — push manually). Switch now to apply without rebooting."
-          fi
+              # A pending lock commit from an earlier run may not be pushed yet
+              if { [ "$LOCK_CHANGED" -eq 1 ] || [ "$WAS_PENDING" -eq 1 ]; } && ! git push; then
+                notify_failure \
+                  "NixOS Auto-Update Not Installed" \
+                  "flake.lock was committed, but git push failed. Push manually, then run auto-upgrade again."
+                exit 1
+              fi
+
+              # Installing is only right if root will build exactly this commit.
+              # GitHub's API caches the head for up to 60 seconds after a push.
+              LOCAL_HEAD="$(git rev-parse HEAD)"
+              REMOTE_HEAD=""
+              for attempt in 1 2 3 4 5; do
+                REMOTE_HEAD="$(nix flake metadata --refresh --json ${lib.escapeShellArg remoteFlake} | jq -r '.locked.rev // empty' || true)"
+                if [ "$REMOTE_HEAD" = "$LOCAL_HEAD" ] || [ "$attempt" -eq 5 ]; then
+                  break
+                fi
+                sleep 20
+              done
+
+              if [ "$REMOTE_HEAD" != "$LOCAL_HEAD" ]; then
+                notify_failure \
+                  "NixOS Auto-Update Not Installed" \
+                  "${remoteFlake} is at ''${REMOTE_HEAD:-an unknown commit}, not at local HEAD $LOCAL_HEAD. Push or pull ${host.flakePath}, then run auto-upgrade again."
+                exit 1
+              fi
+
+              if ! systemctl --no-ask-password start auto-upgrade-boot.service; then
+                notify_failure \
+                  "NixOS Auto-Update Boot Failed" \
+                  "Building or installing the pushed configuration failed. Check journalctl -u auto-upgrade-boot."
+                exit 1
+              fi
+              rm -f -- "$PENDING_FILE"
+
+              BODY="System rebuilt for next boot. Switch now to apply without rebooting."
+            ''
+            else ''
+              if ! /run/wrappers/bin/sudo -n ${bootHelper} "$SYSTEM_PATH"; then
+                restore_lock
+                notify_failure \
+                  "NixOS Auto-Update Boot Failed" \
+                  "Test-build passed, but installing the boot generation failed. Check journalctl --user -u auto-upgrade."
+                exit 1
+              fi
+
+              PUSH_FAILED=0
+              if [ "$LOCK_CHANGED" -eq 1 ]; then
+                git commit --only -m "nix: auto-update" -- flake.lock
+                if [ "$HAS_UPSTREAM" -eq 1 ] && ! git push; then
+                  PUSH_FAILED=1
+                fi
+              fi
+
+              BODY="System rebuilt for next boot. Switch now to apply without rebooting."
+              if [ "$PUSH_FAILED" -eq 1 ]; then
+                BODY="System rebuilt for next boot (git push failed — push manually). Switch now to apply without rebooting."
+              fi
+            ''
+          }
 
           RESPONSE="$(
             ${scripts.nixos-notify} \

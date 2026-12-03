@@ -35,6 +35,7 @@
 
   hardware.bluetooth.enable = lib.mkForce false;
   services.blueman.enable = lib.mkForce false;
+  services.configured.auto-upgrade.flake = "github:m4r1vs/NixConfig";
 
   /*
   Extra Nvidia Settings

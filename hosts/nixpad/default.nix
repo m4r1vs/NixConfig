@@ -21,6 +21,8 @@
   };
 
   services = {
+    configured.auto-upgrade.flake = "github:m4r1vs/NixConfig";
+
     /*
     Blinking ThinkPad LED
     */

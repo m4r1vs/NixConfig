@@ -8,6 +8,16 @@
   cfg = config.services.configured.auto-upgrade;
   hostRegex = "^/nix/store/[a-z0-9]{32}-nixos-system-${lib.escapeRegex systemArgs.hostname}-[^/]+$";
 
+  # "github:owner/repo" builds nixosConfigurations.<hostname>, "…#name" picks
+  # another attribute, as with nixos-rebuild --flake
+  flakeParts = lib.splitString "#" cfg.flake;
+  flakeUri = lib.head flakeParts;
+  flakeAttr =
+    if lib.length flakeParts > 1
+    then lib.elemAt flakeParts 1
+    else systemArgs.hostname;
+  installable = "${flakeUri}#nixosConfigurations.${flakeAttr}.config.system.build.toplevel";
+
   bootHelper = pkgs.writeShellApplication {
     name = "auto-upgrade-boot";
     runtimeInputs = [
@@ -88,11 +98,28 @@
 in {
   options.services.configured.auto-upgrade = {
     enable = lib.mkEnableOption "Privileged boot and switch helpers for automated NixOS upgrades";
+    flake = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "github:owner/nixos-config";
+      description = ''
+        Flake this host is built from. When set, the auto-upgrade user service
+        pushes its flake.lock update and then starts auto-upgrade-boot.service,
+        which builds this flake's head as root and installs it for the next
+        boot. Root fetches it without credentials, so it must be public (or
+        otherwise readable by root). Without a fragment it builds
+        nixosConfigurations.<hostname>; "#name" picks another attribute.
+
+        When null, the user service builds the system itself and installs it
+        through a passwordless sudo helper, which lets any program running as
+        the user become root.
+      '';
+    };
     bootHelper = lib.mkOption {
       type = lib.types.package;
       readOnly = true;
       default = bootHelper;
-      description = "Locked-down root helper that installs a pre-built NixOS system closure for the next boot.";
+      description = "Locked-down root helper that installs a pre-built NixOS system closure for the next boot. Only granted while `flake` is null.";
     };
     switchHelper = lib.mkOption {
       type = lib.types.package;
@@ -102,21 +129,109 @@ in {
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    security.sudo.extraRules = [
-      {
-        users = [systemArgs.username];
-        commands = [
-          {
-            command = "${cfg.bootHelper}/bin/auto-upgrade-boot";
-            options = ["NOPASSWD"];
-          }
-          {
-            command = "${cfg.switchHelper}/bin/auto-upgrade-switch";
-            options = ["NOPASSWD"];
-          }
+  config = lib.mkIf cfg.enable (lib.mkMerge [
+    {
+      assertions = [
+        {
+          assertion = cfg.flake == null || lib.length flakeParts <= 2;
+          message = "services.configured.auto-upgrade.flake may contain at most one '#'.";
+        }
+      ];
+
+      # Only ever activates /nix/var/nix/profiles/system, which only root can
+      # change, so it cannot be pointed at a system the user built
+      security.sudo.extraRules = [
+        {
+          users = [systemArgs.username];
+          commands = [
+            {
+              command = "${cfg.switchHelper}/bin/auto-upgrade-switch";
+              options = ["NOPASSWD"];
+            }
+          ];
+        }
+      ];
+    }
+
+    (lib.mkIf (cfg.flake == null) {
+      warnings = [
+        (lib.concatStringsSep " " [
+          "services.configured.auto-upgrade.flake is not set, so auto-upgrade installs"
+          "a system built by ${systemArgs.username} through a passwordless sudo helper,"
+          "which lets any program running as ${systemArgs.username} become root."
+          "Set it to the flake this host is built from (for example"
+          "\"github:owner/nixos-config\"); the system is then built as root from"
+          "that remote instead."
+        ])
+      ];
+
+      security.sudo.extraRules = [
+        {
+          users = [systemArgs.username];
+          commands = [
+            {
+              command = "${cfg.bootHelper}/bin/auto-upgrade-boot";
+              options = ["NOPASSWD"];
+            }
+          ];
+        }
+      ];
+    })
+
+    (lib.mkIf (cfg.flake != null) {
+      /*
+      Builds and installs whatever the remote's head is. It takes no input
+      from the user who starts it, so starting it cannot install anything
+      that has not been pushed to the flake.
+      */
+      systemd.services.auto-upgrade-boot = {
+        description = "Build the pushed NixOS configuration and install it for the next boot";
+        restartIfChanged = false;
+        unitConfig.X-StopOnRemoval = false;
+        serviceConfig.Type = "oneshot";
+        environment =
+          config.nix.envVars
+          // {HOME = "/root";}
+          // config.networking.proxy.envVars;
+        path = [
+          pkgs.coreutils
+          pkgs.gitMinimal
+          pkgs.gnutar
+          pkgs.gzip
+          pkgs.xz.bin
+          config.nix.package.out
+          config.programs.ssh.package
         ];
-      }
-    ];
-  };
+        script = ''
+          set -o nounset -o pipefail
+
+          # --refresh: resolve the head that was pushed moments ago, not a cached one
+          SYSTEM_PATH="$(nix build --refresh --no-link --print-out-paths ${lib.escapeShellArg installable})"
+          HOST_RE='${hostRegex}'
+
+          if [[ ! "$SYSTEM_PATH" =~ $HOST_RE ]]; then
+            echo "Refusing a system that is not for ${systemArgs.hostname}: $SYSTEM_PATH" >&2
+            exit 1
+          fi
+
+          exec ${config.system.build.nixos-rebuild}/bin/nixos-rebuild boot --no-reexec --store-path "$SYSTEM_PATH"
+        '';
+      };
+
+      # The auto-upgrade user service may start that one unit and nothing else
+      security.polkit = {
+        enable = true;
+        extraConfig = ''
+          polkit.addRule(function (action, subject) {
+            if (action.id == "org.freedesktop.systemd1.manage-units" &&
+                action.lookup("unit") == "auto-upgrade-boot.service" &&
+                action.lookup("verb") == "start" &&
+                subject.user == ${builtins.toJSON systemArgs.username}) {
+              return polkit.Result.YES;
+            }
+          });
+        '';
+      };
+    })
+  ]);
 }

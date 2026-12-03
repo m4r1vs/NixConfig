@@ -113,6 +113,8 @@ in {
   };
 
   services = {
+    configured.auto-upgrade.flake = "github:m4r1vs/NixConfig";
+
     /*
     Face unlock via the internal IR camera
     */

@@ -25,6 +25,7 @@
     resolvconf.enable = false;
   };
   services.resolved.enable = false;
+  services.configured.auto-upgrade.flake = "github:m4r1vs/NixConfig";
 
   environment.etc."resolv.conf".text = ''
     search localdomain
