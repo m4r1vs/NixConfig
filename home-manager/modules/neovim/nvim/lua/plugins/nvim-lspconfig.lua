@@ -48,6 +48,18 @@ return {
       end,
     })
 
+    -- Tell every server what nvim-cmp can complete and that folds are line-based.
+    -- '*' is merged into each server's config when it starts, so this has to
+    -- be set before the first vim.lsp.enable() below.
+    local capabilities = require("cmp_nvim_lsp").default_capabilities()
+    capabilities.textDocument.foldingRange = {
+      dynamicRegistration = false,
+      lineFoldingOnly = true
+    }
+    vim.lsp.config("*", {
+      capabilities = capabilities
+    })
+
     -- Hyprland Configs
     vim.lsp.enable("hyprls")
     vim.filetype.add({
@@ -151,23 +163,5 @@ return {
     vim.lsp.enable("tinymist")
     vim.lsp.enable("ty")
     vim.lsp.enable("zls")
-
-    -- Make sure each server knows what can and cannot be done using nvim-cmp
-
-    local capabilities = require("cmp_nvim_lsp").default_capabilities()
-
-    capabilities.textDocument.foldingRange = {
-      dynamicRegistration = false,
-      lineFoldingOnly = true
-    }
-
-    local configs = require("lspconfig.configs")
-    for server, config in pairs(configs) do
-      if config.manager ~= nil then
-        vim.lsp.config(server, {
-          capabilities = capabilities
-        })
-      end
-    end
   end,
 }
