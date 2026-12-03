@@ -434,7 +434,7 @@ in {
     grafana = {
       enable = mkOption {
         type = types.bool;
-        default = systemArgs.useWorkProfileByDefault;
+        default = true;
         description = ''
           Whether to expose the Meetovo Grafana MCP server (read-only metrics,
           logs, and traces; VPN-only behind NetBird `grafana-users`, authenticated
