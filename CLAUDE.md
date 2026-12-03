@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Overview
 
-Multi-platform Nix flake configuring NixOS, nix-darwin, and WSL hosts with home-manager. Stable nixpkgs (`nixos-26.05`) is the base; selected packages come from unstable or overlays.
+Multi-platform Nix flake configuring NixOS, nix-darwin, and WSL hosts with home-manager. Stable nixpkgs (`nixos-26.11`) is the base; selected packages come from unstable or overlays.
 
 ## Commands
 

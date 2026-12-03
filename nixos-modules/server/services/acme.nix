@@ -80,7 +80,8 @@ in {
           domain = "*.${cfg.domain}";
           extraDomainNames = [cfg.domain] ++ cfg.additionalDomains;
           environmentFile = "/var/lib/secrets/certs.secret";
-          dnsPropagationCheck = false;
+          dnsAuthoritativePropagationCheck = false;
+          dnsRecursivePropagationCheck = false;
         };
       };
 

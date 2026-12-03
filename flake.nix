@@ -2,7 +2,7 @@
   description = "Marius' Nixos Configuration Flake";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.11";
     nixpkgs_unstable.url = "github:nixos/nixpkgs?ref=nixos-unstable";
     nixpkgs_master.url = "github:nixos/nixpkgs?ref=master";
     nixos-wsl = {
@@ -12,7 +12,7 @@
     };
     nix-darwin = {
       # Use this config to configure MacOS hosts
-      url = "github:nix-darwin/nix-darwin?ref=nix-darwin-26.05";
+      url = "github:nix-darwin/nix-darwin?ref=nix-darwin-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     comin = {
@@ -59,10 +59,8 @@
     };
     spotify-player = {
       # Fork: custom title, playlist page, podcasts in library
-      # Follows unstable: upstream uses Option::map_or_default, which the
-      # Rust in nixos-26.05 still treats as unstable.
       url = "github:m4r1vs/spotify-player?ref=master";
-      inputs.nixpkgs.follows = "nixpkgs_unstable";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
     helium = {
       # Helium web browser
@@ -76,12 +74,13 @@
     };
     homepage = {
       # My Homepage
+      # Deliberately NOT following our nixpkgs until gitlab:m4r1vs/homepage drops
+      # x86_64-darwin from its flake-parts systems (nixos-26.11 dropped x86_64-darwin).
       url = "gitlab:m4r1vs/homepage?ref=master";
-      inputs.nixpkgs.follows = "nixpkgs";
     };
     home-manager = {
       # Configure programs using nix
-      url = "github:nix-community/home-manager?ref=release-26.05";
+      url = "github:nix-community/home-manager?ref=release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     disko = {

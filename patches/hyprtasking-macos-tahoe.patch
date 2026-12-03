@@ -1,7 +1,8 @@
-diff -ruN a/src/globals.hpp b/src/globals.hpp
---- a/src/globals.hpp	2026-11-23 15:46:23.514361538 +0100
-+++ b/src/globals.hpp	2026-11-23 15:46:23.522694698 +0100
-@@ -20,8 +20,14 @@
+diff --git a/src/globals.hpp b/src/globals.hpp
+index 6260907..b278f8a 100644
+--- a/src/globals.hpp
++++ b/src/globals.hpp
+@@ -20,8 +20,14 @@ inline CFunctionHook* render_border2_hook = nullptr;
  inline CFunctionHook* blur_optimizations_hook = nullptr;
  inline CFunctionHook* should_render_window_hook = nullptr;
  inline CFunctionHook* is_solitary_blocked_hook = nullptr;
@@ -16,15 +17,17 @@ diff -ruN a/src/globals.hpp b/src/globals.hpp
  
  inline std::unique_ptr<HTManager> ht_manager;
  
-diff -ruN a/src/input.cpp b/src/input.cpp
---- a/src/input.cpp	2026-11-23 15:46:23.514361538 +0100
-+++ b/src/input.cpp	2026-11-23 15:46:23.523319372 +0100
-@@ -11,57 +11,53 @@
- #include "manager.hpp"
- #include "overview.hpp"
+diff --git a/src/input.cpp b/src/input.cpp
+index ee50b09..ed5a807 100644
+--- a/src/input.cpp
++++ b/src/input.cpp
+@@ -45,58 +45,53 @@ static void change_mouse_bind_mode(eMouseBindMode mode) {
+     g_layoutManager->beginDragTarget(window->layoutTarget(), mode);
+ }
  
 -bool HTManager::start_window_drag() {
--    const PHLMONITOR cursor_monitor = g_pCompositor->getMonitorFromCursor();
+-    const PHLMONITOR cursor_monitor =
+-        State::monitorState()->query().vec(g_pInputManager->getMouseCoordsInternal()).run();
 -    const PHTVIEW cursor_view = get_view_from_monitor(cursor_monitor);
 -    if (cursor_monitor == nullptr || cursor_view == nullptr || !cursor_view->active
 -        || cursor_view->closing)
@@ -38,7 +41,7 @@ diff -ruN a/src/input.cpp b/src/input.cpp
 -
 -    const Vector2D mouse_coords = g_pInputManager->getMouseCoordsInternal();
 -    const WORKSPACEID workspace_id = cursor_view->layout->get_ws_id_from_global(mouse_coords);
--    PHLWORKSPACE cursor_workspace = g_pCompositor->getWorkspaceByID(workspace_id);
+-    PHLWORKSPACE cursor_workspace = find_workspace(workspace_id);
 -
 -    // If left click on non-workspace workspace, do nothing
 +namespace {
@@ -53,7 +56,7 @@ diff -ruN a/src/input.cpp b/src/input.cpp
 +    const PHTVIEW& cursor_view,
 +    const Vector2D& current_mouse_coords
 +) {
-+    PHLWORKSPACE cursor_workspace = g_pCompositor->getWorkspaceByID(drag_start_ws);
++    PHLWORKSPACE cursor_workspace = find_workspace(drag_start_ws);
      if (cursor_workspace == nullptr)
 -        return false;
 +        return;
@@ -66,10 +69,10 @@ diff -ruN a/src/input.cpp b/src/input.cpp
 +        cursor_view->layout->global_to_local_ws_unscaled(drag_start_coords, drag_start_ws)
          + cursor_monitor->m_position;
  
-     g_pPointerManager->warpTo(workspace_coords);
-     g_pKeybindManager->changeMouseBindMode(MBIND_MOVE);
--    g_pPointerManager->warpTo(mouse_coords);
-+    g_pPointerManager->warpTo(current_mouse_coords);
+     Pointer::mgr()->warpTo(workspace_coords);
+     change_mouse_bind_mode(MBIND_MOVE);
+-    Pointer::mgr()->warpTo(mouse_coords);
++    Pointer::mgr()->warpTo(current_mouse_coords);
  
      const SP<Layout::ITarget> target = g_layoutManager->dragController()->target();
      if (target == nullptr)
@@ -80,12 +83,12 @@ diff -ruN a/src/input.cpp b/src/input.cpp
      if (dragged_window != nullptr) {
          if (g_layoutManager->dragController()->draggingTiled()) {
              const Vector2D pre_pos = cursor_view->layout->local_ws_unscaled_to_global(
-                 dragged_window->m_realPosition->value() - dragged_window->m_monitor->m_position,
+                 dragged_window->positionAnimation()->value() - dragged_window->m_monitor->m_position,
 -                workspace_id
 +                drag_start_ws
              );
              const Vector2D post_pos = cursor_view->layout->local_ws_unscaled_to_global(
-                 dragged_window->m_realPosition->goal() - dragged_window->m_monitor->m_position,
+                 dragged_window->positionAnimation()->goal() - dragged_window->m_monitor->m_position,
 -                workspace_id
 +                drag_start_ws
              );
@@ -98,9 +101,9 @@ diff -ruN a/src/input.cpp b/src/input.cpp
 +                (post_pos - current_mouse_coords) / cursor_view->layout->drag_window_scale()
 +                + current_mouse_coords;
  
-             dragged_window->m_realPosition->setValueAndWarp(mapped_pre_pos);
-             *dragged_window->m_realPosition = mapped_post_pos;
-@@ -69,14 +65,50 @@
+             dragged_window->positionAnimation()->setValueAndWarp(mapped_pre_pos);
+             *dragged_window->positionAnimation() = mapped_post_pos;
+@@ -104,14 +99,51 @@ bool HTManager::start_window_drag() {
              g_pInputManager->simulateMouseMovement();
          }
      }
@@ -110,7 +113,8 @@ diff -ruN a/src/input.cpp b/src/input.cpp
 -    // if (o_workspace != nullptr)
 -    //     cursor_monitor->changeWorkspace(o_workspace.lock(), true);
 +bool HTManager::start_window_drag() {
-+    const PHLMONITOR cursor_monitor = g_pCompositor->getMonitorFromCursor();
++    const PHLMONITOR cursor_monitor =
++        State::monitorState()->query().vec(g_pInputManager->getMouseCoordsInternal()).run();
 +    const PHTVIEW cursor_view = get_view_from_monitor(cursor_monitor);
 +    if (cursor_monitor == nullptr || cursor_view == nullptr || !cursor_view->active
 +        || cursor_view->closing) {
@@ -118,7 +122,7 @@ diff -ruN a/src/input.cpp b/src/input.cpp
 +        drag_active = false;
 +        return false;
 +    }
- 
++
 +    if (!cursor_view->layout->should_manage_mouse()) {
 +        // hide all views if clicking outside the workspace strip
 +        drag_pressed = false;
@@ -126,7 +130,7 @@ diff -ruN a/src/input.cpp b/src/input.cpp
 +        hide_all_views(true);
 +        return true;
 +    }
-+
+ 
 +    const Vector2D mouse_coords = g_pInputManager->getMouseCoordsInternal();
 +    const WORKSPACEID workspace_id = cursor_view->layout->get_ws_id_from_global(mouse_coords);
 +    if (workspace_id == WORKSPACE_INVALID) {
@@ -150,30 +154,31 @@ diff -ruN a/src/input.cpp b/src/input.cpp
 +    drag_pressed = false;
 +    drag_active = false;
 +
-     const PHLMONITOR cursor_monitor = g_pCompositor->getMonitorFromCursor();
+     const PHLMONITOR cursor_monitor =
+         State::monitorState()->query().vec(g_pInputManager->getMouseCoordsInternal()).run();
      const PHTVIEW cursor_view = get_view_from_monitor(cursor_monitor);
-     if (cursor_monitor == nullptr || cursor_view == nullptr) {
-@@ -90,6 +122,12 @@
+@@ -126,6 +158,12 @@ bool HTManager::end_window_drag() {
          return false;
      }
  
 +    // Plain left click on a workspace tile: activate it and close overview
 +    if (was_pressed && !was_dragging) {
-+        g_pKeybindManager->changeMouseBindMode(MBIND_INVALID);
++        change_mouse_bind_mode(MBIND_INVALID);
 +        return exit_to_workspace();
 +    }
 +
      // For linear layout: if dropping on big workspace, just pass on
      if (!cursor_view->layout->should_manage_mouse()) {
-         g_pKeybindManager->changeMouseBindMode(MBIND_INVALID);
-@@ -194,6 +232,23 @@
+         change_mouse_bind_mode(MBIND_INVALID);
+@@ -312,6 +350,24 @@ bool HTManager::on_key(IKeyboard::SKeyEvent event) {
  }
  
  bool HTManager::on_mouse_move() {
 +    if (!drag_pressed || drag_active)
 +        return false;
 +
-+    const PHLMONITOR cursor_monitor = g_pCompositor->getMonitorFromCursor();
++    const PHLMONITOR cursor_monitor =
++        State::monitorState()->query().vec(g_pInputManager->getMouseCoordsInternal()).run();
 +    const PHTVIEW cursor_view = get_view_from_monitor(cursor_monitor);
 +    if (cursor_monitor == nullptr || cursor_view == nullptr || !cursor_view->active
 +        || cursor_view->closing) {
@@ -190,10 +195,11 @@ diff -ruN a/src/input.cpp b/src/input.cpp
      return false;
  }
  
-diff -ruN a/src/layout/layout_base.hpp b/src/layout/layout_base.hpp
---- a/src/layout/layout_base.hpp	2026-11-23 15:46:23.514466293 +0100
-+++ b/src/layout/layout_base.hpp	2026-11-23 15:46:23.523729907 +0100
-@@ -41,6 +41,7 @@
+diff --git a/src/layout/layout_base.hpp b/src/layout/layout_base.hpp
+index 0dd6b47..733a1de 100644
+--- a/src/layout/layout_base.hpp
++++ b/src/layout/layout_base.hpp
+@@ -49,6 +49,7 @@ class HTLayoutBase {
  
      // Warp the show/hide animations to perc (from closed to open)
      virtual void close_open_lerp(float perc) = 0;
@@ -201,10 +207,11 @@ diff -ruN a/src/layout/layout_base.hpp b/src/layout/layout_base.hpp
      virtual void on_show(CallbackFun on_complete = nullptr) = 0;
      virtual void on_hide(CallbackFun on_complete = nullptr) = 0;
      virtual void
-diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
---- a/src/layout/linear.cpp	2026-11-23 15:46:23.514466293 +0100
-+++ b/src/layout/linear.cpp	2026-11-23 15:46:23.565329235 +0100
-@@ -1,6 +1,13 @@
+diff --git a/src/layout/linear.cpp b/src/layout/linear.cpp
+index 0ec2e85..4d1cb39 100644
+--- a/src/layout/linear.cpp
++++ b/src/layout/linear.cpp
+@@ -1,6 +1,14 @@
  #include "linear.hpp"
  
 +#include <algorithm>
@@ -213,22 +220,35 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +#include <set>
 +#include <vector>
  #include <hyprland/src/Compositor.hpp>
++#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 +#include <hyprland/src/render/pass/RendererHintsPassElement.hpp>
 +#include <wlr-layer-shell-unstable-v1.hpp>
  #include <hyprland/src/config/ConfigManager.hpp>
  #include <hyprland/src/config/ConfigValue.hpp>
  #include <hyprland/src/helpers/MiscFunctions.hpp>
-@@ -49,6 +56,18 @@
+@@ -9,9 +17,11 @@
+ #include <hyprland/src/animation/WorkspaceAnimationController.hpp>
+ #include <hyprland/src/config/shared/workspace/WorkspaceRuleManager.hpp>
+ #include <hyprland/src/layout/LayoutManager.hpp>
++#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+ #include <hyprland/src/managers/input/InputManager.hpp>
+ #include <hyprland/src/render/pass/BorderPassElement.hpp>
+ #include <hyprland/src/render/pass/RectPassElement.hpp>
++#include <hyprland/src/state/MonitorState.hpp>
+ #include <hyprland/src/state/WorkspaceState.hpp>
+ #include <hyprutils/math/Box.hpp>
+ #include <hyprutils/utils/ScopeGuard.hpp>
+@@ -50,6 +60,18 @@ HTLayoutLinear::HTLayoutLinear(VIEWID new_view_id) : HTLayoutBase(new_view_id) {
          anim_tree->getAnimationPropertyConfig("fadeDim"),
          AVARDAMAGE_NONE
      );
-+    g_pAnimationManager->createAnimation(
++    Animation::mgr()->createAnimation(
 +        Vector2D {0.f, 0.f},
 +        static_zero_offset,
 +        anim_tree->getAnimationPropertyConfig("workspaces"),
 +        AVARDAMAGE_NONE
 +    );
-+    g_pAnimationManager->createAnimation(
++    Animation::mgr()->createAnimation(
 +        1.f,
 +        static_full_alpha,
 +        anim_tree->getAnimationPropertyConfig("workspaces"),
@@ -237,7 +257,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
  
      init_position();
  }
-@@ -57,6 +76,16 @@
+@@ -58,6 +80,16 @@ std::string HTLayoutLinear::layout_name() {
      return "linear";
  }
  
@@ -254,7 +274,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
  void HTLayoutLinear::close_open_lerp(float perc) {
      const PHLMONITOR monitor = get_monitor();
      if (monitor == nullptr)
-@@ -88,15 +117,25 @@
+@@ -89,15 +121,25 @@ void HTLayoutLinear::on_show(CallbackFun on_complete) {
  }
  
  void HTLayoutLinear::on_hide(CallbackFun on_complete) {
@@ -284,7 +304,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
      *view_offset = 0;
      *blur_strength = 0;
      *dim_opacity = 0;
-@@ -196,16 +235,36 @@
+@@ -197,16 +239,38 @@ bool HTLayoutLinear::should_manage_mouse() {
  }
  
  bool HTLayoutLinear::should_render_window(PHLWINDOW window) {
@@ -302,19 +322,21 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +    if (rendering_thumbnail_ws != WORKSPACE_INVALID) {
 +        if (window->m_workspace == nullptr)
 +            return false;
-+        return window->m_workspace->m_id == rendering_thumbnail_ws;
++        return get_ws_id(window->m_workspace) == rendering_thumbnail_ws;
 +    }
 +
 +    if (rendering_neighbor_ws != WORKSPACE_INVALID) {
-+        if (window->m_workspace == nullptr || window->m_pinned)
++        if (window->m_workspace == nullptr
++            || (window->m_state & Desktop::View::WINDOW_STATE_PINNED))
 +            return false;
-+        if (window->m_workspace->m_id != rendering_neighbor_ws)
++        if (get_ws_id(window->m_workspace) != rendering_neighbor_ws)
 +            return false;
-+        if (!window->visibleOnMonitor(monitor))
++        if (!window->presentation().visibleOnMonitor(monitor))
 +            return false;
-+        if (window->m_workspace->m_hasFullscreenWindow && !window->isAllowedOverFullscreen()
-+            && window->alphaValue(Desktop::View::WINDOW_ALPHA_FADE)
-+                * window->alphaValue(Desktop::View::WINDOW_ALPHA_FULLSCREEN)
++        if (Fullscreen::controller()->hasFullscreen(window->m_workspace)
++            && !window->isAllowedOverFullscreen()
++            && window->presentation().alphaValue(Desktop::View::WINDOW_ALPHA_FADE)
++                * window->presentation().alphaValue(Desktop::View::WINDOW_ALPHA_FULLSCREEN)
 +                == 0.f)
 +            return false;
 +        return true;
@@ -324,19 +346,19 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
      if (rendering_standard_ws)
          return ori_result;
  
-@@ -289,19 +348,122 @@
+@@ -290,19 +354,125 @@ void HTLayoutLinear::build_overview_layout(HTViewStage stage) {
              continue;
-         monitor_workspaces.push_back(workspace->m_id);
+         monitor_workspaces.push_back(get_ws_id(workspace));
      }
 +    // Always include all empty numbered workspaces 1..9
 +    for (WORKSPACEID id = 1; id <= 9; ++id) {
-+        if (g_pCompositor->getWorkspaceByID(id) == nullptr)
++        if (find_workspace(id) == nullptr)
 +            monitor_workspaces.push_back(id);
 +    }
      std::sort(monitor_workspaces.begin(), monitor_workspaces.end());
  
--    WORKSPACEID big_id = monitor_workspaces.back();
--    while (g_pCompositor->getWorkspaceByID(big_id) != nullptr)
+-    WORKSPACEID big_id = monitor_workspaces.empty() ? 1 : monitor_workspaces.back();
+-    while (find_workspace(big_id) != nullptr)
 -        big_id++;
 -    monitor_workspaces.push_back(big_id);
 +    const float GAP_SIZE = HTConfig::value<Config::FLOAT>("gap_size") * monitor->m_scale;
@@ -366,10 +388,11 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +
 +    if (!use_r) {
 +        std::vector<WORKSPACEID> monitor_ws_ids;
-+        for (const PHLWORKSPACE& ws : g_pCompositor->getWorkspacesCopy()) {
-+            if (ws == nullptr || ws->m_isSpecialWorkspace || ws->m_monitor != monitor)
++        for (const PHLWORKSPACE& ws : State::workspaceState()->workspacesCopy()) {
++            const WORKSPACEID id = get_ws_id(ws);
++            if (id == WORKSPACE_INVALID || ws->m_monitor != monitor)
 +                continue;
-+            monitor_ws_ids.push_back(ws->m_id);
++            monitor_ws_ids.push_back(id);
 +        }
 +        std::sort(monitor_ws_ids.begin(), monitor_ws_ids.end());
 +
@@ -385,19 +408,21 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +
 +    std::set<WORKSPACEID> invalid_ws_ids;
 +    std::vector<WORKSPACEID> named_ws_ids;
-+    for (const PHLWORKSPACE& ws : g_pCompositor->getWorkspacesCopy()) {
-+        if (ws == nullptr)
++    for (const PHLWORKSPACE& ws : State::workspaceState()->workspacesCopy()) {
++        const WORKSPACEID id = get_ws_id(ws);
++        if (id == WORKSPACE_INVALID)
 +            continue;
-+        if (ws->m_isSpecialWorkspace || ws->m_monitor != monitor) {
-+            invalid_ws_ids.insert(ws->m_id);
-+        } else if (ws->m_id < 0) {
-+            named_ws_ids.push_back(ws->m_id);
++        if (ws->m_monitor != monitor) {
++            invalid_ws_ids.insert(id);
 +        }
 +    }
 +    for (const auto& rule : Config::workspaceRuleMgr()->getAllWorkspaceRules()) {
-+        const auto rule_mon = g_pCompositor->getMonitorFromString(rule.m_monitor);
-+        if (rule_mon && rule_mon->m_id != monitor->m_id)
-+            invalid_ws_ids.insert(rule.m_workspaceId);
++        if (!rule)
++            continue;
++        const auto rule_mon = State::monitorState()->query().selector(rule->m_monitor).run();
++        const WORKSPACEID rid = rule_ws_id(*rule);
++        if (rule_mon && rule_mon->m_id != monitor->m_id && rid != WORKSPACE_INVALID)
++            invalid_ws_ids.insert(rid);
 +    }
 +    std::sort(named_ws_ids.begin(), named_ws_ids.end());
 +
@@ -448,43 +473,42 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +}
 +} // namespace
 +
- void HTLayoutLinear::render() {
-     HTLayoutBase::render();
-     CScopeGuard x([this] { post_render(); });
-@@ -328,55 +490,241 @@
+ void HTLayoutLinear::render(CRenderContext& ctx) {
+     HTLayoutBase::render(ctx);
+     CScopeGuard x([this, &ctx] { post_render(ctx); });
+@@ -329,56 +499,265 @@ void HTLayoutLinear::render(CRenderContext& ctx) {
      g_pHyprRenderer->damageMonitor(monitor);
-     g_pHyprRenderer->m_renderData.pMonitor->m_blurFBShouldRender = true;
+     ctx.m_data.pMonitor->m_blurFBShouldRender = true;
  
 -    // Do a dance with active workspaces: Hyprland will only properly render the
 -    // current active one so make the workspace active before rendering it, etc
      const PHLWORKSPACE start_workspace = monitor->m_activeWorkspace;
--    g_pDesktopAnimationManager->startAnimation(
+-    Animation::Workspace::startAnimation(
 -        start_workspace,
--        CDesktopAnimationManager::ANIMATION_TYPE_OUT,
+-        Animation::Workspace::ANIMATION_TYPE_OUT,
 -        false,
 -        true
 -    );
--    start_workspace->m_visible = false;
--
--    const PHLWORKSPACE big_ws = monitor->m_activeWorkspace;
+-    start_workspace->setVisible(false);
 +    const PHLWORKSPACE big_ws = start_workspace;
  
+-    const PHLWORKSPACE big_ws = monitor->m_activeWorkspace;
 +    const bool linear_blur = (bool)HTConfig::value<Config::INTEGER>("linear:blur");
 +    const bool linear_top = (bool)HTConfig::value<Config::INTEGER>("linear:top");
 +    const float progress = HEIGHT > 0.f ? std::clamp(view_offset->value() / HEIGHT, 0.f, 1.f) : 0.f;
-+
+ 
 +    // Render main zoomed-out workspace using Hyprland's untouched live m_renderOffset,
 +    // m_alpha, m_visible, and m_forceRendering so horizontal workspace swipes & slides
 +    // animate smoothly without freezing or flickering.
      rendering_standard_ws = true;
 -    monitor->m_activeWorkspace = big_ws;
--    g_pDesktopAnimationManager->startAnimation(
+-    Animation::Workspace::startAnimation(
 -        start_workspace,
--        CDesktopAnimationManager::ANIMATION_TYPE_IN,
+-        Animation::Workspace::ANIMATION_TYPE_IN,
 -        false,
 -        true
 -    );
--    big_ws->m_visible = true;
+-    big_ws->setVisible(true);
 +    rendering_thumbnail_ws = WORKSPACE_INVALID;
 +    rendering_neighbor_ws = WORKSPACE_INVALID;
  
@@ -493,6 +517,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 -    // Render the current workspace on the screen
 -    ((render_workspace_t)(render_workspace_hook->m_original))(
 -        g_pHyprRenderer.get(),
+-        ctx,
 -        monitor,
 -        big_ws,
 -        time,
@@ -505,24 +530,28 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 -    blur_data.box = mon_box;
 -    blur_data.blur = (bool)HTConfig::value<Config::INTEGER>("linear:blur");
 -    blur_data.blurA = blur_strength->value();
--    g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(blur_data));
+-    IHyprRenderer::addPassElement(ctx, makeUnique<CRectPassElement>(blur_data));
 -
--    g_pDesktopAnimationManager->startAnimation(
+-    Animation::Workspace::startAnimation(
 -        start_workspace,
--        CDesktopAnimationManager::ANIMATION_TYPE_OUT,
+-        Animation::Workspace::ANIMATION_TYPE_OUT,
 -        false,
 -        true
 -    );
--    big_ws->m_visible = false;
+-    big_ws->setVisible(false);
 +    // 1. Static full-size wallpaper and bottom layers (1:1 scale, never zoomed)
-+    ((render_background_t)render_background)(g_pHyprRenderer.get(), monitor);
++    ((render_background_t)render_background)(g_pHyprRenderer.get(), ctx, monitor);
 +    for (auto const& ls : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND]) {
 +        if (auto locked = ls.lock())
-+            ((render_layer_t)render_layer)(g_pHyprRenderer.get(), locked, monitor, time, false, false);
++            ((render_layer_t)render_layer)(
++                g_pHyprRenderer.get(), ctx, locked, monitor, time, false, false, false
++            );
 +    }
 +    for (auto const& ls : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM]) {
 +        if (auto locked = ls.lock())
-+            ((render_layer_t)render_layer)(g_pHyprRenderer.get(), locked, monitor, time, false, false);
++            ((render_layer_t)render_layer)(
++                g_pHyprRenderer.get(), ctx, locked, monitor, time, false, false, false
++            );
 +    }
 +
 +    // 2. Optional backdrop dim/blur over wallpaper only (default: crisp wallpaper, no dimming)
@@ -534,7 +563,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +        bg_fx.box = mon_box;
 +        bg_fx.blur = ws_blur;
 +        bg_fx.blurA = blur_strength->value();
-+        g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(bg_fx));
++        IHyprRenderer::addPassElement(ctx, makeUnique<CRectPassElement>(bg_fx));
 +    }
 +
 +    // 3. Zoomed-out active workspace windows (crisp, with clean margin below picker & above Waybar)
@@ -569,7 +598,8 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +
 +    // Render neighboring workspaces peeking into the zoomed-out margins on the left/right
 +    // so they are always visible rather than popping in only once a 3-finger swipe starts.
-+    if (apply_zoom && big_ws != nullptr && !big_ws->m_isSpecialWorkspace) {
++    const WORKSPACEID big_ws_id = get_ws_id(big_ws);
++    if (apply_zoom && big_ws != nullptr && big_ws_id != WORKSPACE_INVALID) {
 +        static auto PWORKSPACEGAP = CConfigValue<Config::INTEGER>("general:gaps_workspaces");
 +        const std::string anim_style = big_ws->m_renderOffset->getStyle();
 +        const bool vert_anims =
@@ -583,10 +613,11 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +            const bool use_r = true;
 +
 +            std::vector<PHLWORKSPACE> native_workspaces;
-+            for (const PHLWORKSPACE& ws : g_pCompositor->getWorkspacesCopy()) {
-+                if (ws == nullptr || ws->m_monitor != monitor || ws->m_isSpecialWorkspace)
++            for (const PHLWORKSPACE& ws : State::workspaceState()->workspacesCopy()) {
++                if (ws == nullptr || ws->m_monitor != monitor
++                    || ws->type() == Workspace::eWorkspaceType::SPECIAL)
 +                    continue;
-+                if (ws == big_ws || ws->m_visible || ws->m_forceRendering
++                if (ws == big_ws || ws->visible() || ws->m_forceRendering
 +                    || ws->m_renderOffset->isBeingAnimated() || ws->m_alpha->isBeingAnimated()) {
 +                    native_workspaces.push_back(ws);
 +                }
@@ -611,13 +642,13 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +                    continue;
 +
 +                const WORKSPACEID neighbor_id =
-+                    get_neighbor_workspace_id(monitor, big_ws->m_id, k, use_r);
++                    get_neighbor_workspace_id(monitor, big_ws_id, k, use_r);
 +                if (neighbor_id == WORKSPACE_INVALID)
 +                    continue;
 +
-+                const PHLWORKSPACE neighbor_ws = g_pCompositor->getWorkspaceByID(neighbor_id);
++                const PHLWORKSPACE neighbor_ws = find_workspace(neighbor_id);
 +                if (neighbor_ws == nullptr || neighbor_ws->m_monitor != monitor
-+                    || neighbor_ws->m_isSpecialWorkspace)
++                    || neighbor_ws->type() == Workspace::eWorkspaceType::SPECIAL)
 +                    continue;
 +
 +                const Vector2D desired_offset = {
@@ -648,9 +679,12 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +                    SRenderModifData::eRenderModifType::RMOD_TYPE_SCALE,
 +                    cur_scale
 +                );
-+                g_pHyprRenderer->m_renderPass.add(makeUnique<CRendererHintsPassElement>(
-+                    CRendererHintsPassElement::SData {neighbor_modif}
-+                ));
++                IHyprRenderer::addPassElement(
++                    ctx,
++                    makeUnique<CRendererHintsPassElement>(
++                        CRendererHintsPassElement::SData {neighbor_modif}
++                    )
++                );
 +
 +                rendering_neighbor_ws = neighbor_id;
 +                std::swap(neighbor_ws->m_alpha, static_full_alpha);
@@ -659,13 +693,13 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +                    rendering_neighbor_ws = WORKSPACE_INVALID;
 +                });
 +
-+                if (neighbor_ws->m_hasFullscreenWindow)
++                if (Fullscreen::controller()->hasFullscreen(neighbor_ws))
 +                    ((render_workspace_windows_t)render_workspace_windows_fullscreen)(
-+                        g_pHyprRenderer.get(), monitor, neighbor_ws, time
++                        g_pHyprRenderer.get(), ctx, monitor, neighbor_ws, time
 +                    );
 +                else
 +                    ((render_workspace_windows_t)render_workspace_windows)(
-+                        g_pHyprRenderer.get(), monitor, neighbor_ws, time
++                        g_pHyprRenderer.get(), ctx, monitor, neighbor_ws, time
 +                    );
 +            }
 +        }
@@ -681,61 +715,76 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +            SRenderModifData::eRenderModifType::RMOD_TYPE_SCALE,
 +            cur_scale
 +        );
-+        g_pHyprRenderer->m_renderPass.add(
++        IHyprRenderer::addPassElement(
++            ctx,
 +            makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData {zoom_modif})
 +        );
 +    }
 +
-+    if (big_ws->m_hasFullscreenWindow)
++    if (Fullscreen::controller()->hasFullscreen(big_ws))
 +        ((render_workspace_windows_t)render_workspace_windows_fullscreen)(
-+            g_pHyprRenderer.get(), monitor, big_ws, time
++            g_pHyprRenderer.get(), ctx, monitor, big_ws, time
 +        );
 +    else
 +        ((render_workspace_windows_t)render_workspace_windows)(
-+            g_pHyprRenderer.get(), monitor, big_ws, time
++            g_pHyprRenderer.get(), ctx, monitor, big_ws, time
 +        );
 +
-+    for (auto const& ws : g_pCompositor->getWorkspaces()) {
-+        if (ws->m_alpha->value() <= 0.f || !ws->m_isSpecialWorkspace)
++    for (auto const& ws : State::workspaceState()->workspaces()) {
++        if (ws->m_alpha->value() <= 0.f || ws->type() != Workspace::eWorkspaceType::SPECIAL)
 +            continue;
-+        if (ws->m_hasFullscreenWindow)
++        if (Fullscreen::controller()->hasFullscreen(ws.lock()))
 +            ((render_workspace_windows_t)render_workspace_windows_fullscreen)(
-+                g_pHyprRenderer.get(), monitor, ws.lock(), time
++                g_pHyprRenderer.get(), ctx, monitor, ws.lock(), time
 +            );
 +        else
 +            ((render_workspace_windows_t)render_workspace_windows)(
-+                g_pHyprRenderer.get(), monitor, ws.lock(), time
++                g_pHyprRenderer.get(), ctx, monitor, ws.lock(), time
 +            );
 +    }
 +
-+    for (auto const& w : g_pCompositor->m_windows) {
-+        if (w->isHidden() && !w->m_isMapped && !w->m_fadingOut)
++    for (auto const& w : Desktop::viewState()->windows()) {
++        if (w->isHidden() && !w->mapped())
 +            continue;
-+        if (!w->m_pinned || !w->m_isFloating)
++        if (!(w->m_state & Desktop::View::WINDOW_STATE_PINNED) || !w->isFloating())
 +            continue;
 +        if (!g_pHyprRenderer->shouldRenderWindow(w, monitor))
 +            continue;
 +        ((render_window_t)render_window)(
-+            g_pHyprRenderer.get(), w, monitor, time, true, RENDER_PASS_ALL, false, false
++            g_pHyprRenderer.get(),
++            ctx,
++            w,
++            monitor,
++            w->presentation().renderPresentation(),
++            time,
++            true,
++            RENDER_PASS_ALL,
++            false,
++            false
 +        );
 +    }
 +
 +    if (apply_zoom) {
-+        g_pHyprRenderer->m_renderPass.add(makeUnique<CRendererHintsPassElement>(
-+            CRendererHintsPassElement::SData {SRenderModifData {}}
-+        ));
++        IHyprRenderer::addPassElement(
++            ctx,
++            makeUnique<CRendererHintsPassElement>(
++                CRendererHintsPassElement::SData {SRenderModifData {}}
++            )
++        );
 +    }
 +
 +    // 4. Crisp, unzoomed top layers (e.g. Waybar anchored at bottom)
 +    for (auto const& ls : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP]) {
 +        if (auto locked = ls.lock())
-+            ((render_layer_t)render_layer)(g_pHyprRenderer.get(), locked, monitor, time, false, false);
++            ((render_layer_t)render_layer)(
++                g_pHyprRenderer.get(), ctx, locked, monitor, time, false, false, false
++            );
 +    }
 +
      rendering_standard_ws = false;
  
      CBox view_box = {
-@@ -385,59 +733,126 @@
+@@ -387,59 +766,131 @@ void HTLayoutLinear::render(CRenderContext& ctx) {
      };
  
      CRectPassElement::SRectData data;
@@ -744,46 +793,36 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
      data.box = view_box;
 +    data.blur = linear_blur;
 +    data.blurA = blur_strength->value();
-     g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(data));
+     IHyprRenderer::addPassElement(ctx, makeUnique<CRectPassElement>(data));
  
 -    build_overview_layout(HT_VIEW_ANIMATING);
--
--    CBox global_mon_box = {monitor->m_position, monitor->m_transformedSize};
--    for (const auto& [ws_id, ws_layout] : overview_layout) {
--        // Could be nullptr, in which we render only layers
--        const PHLWORKSPACE workspace = g_pCompositor->getWorkspaceByID(ws_id);
 +    const float edge_h = std::max(1.f, std::round(monitor->m_scale));
 +    const float edge_y = linear_top ? (view_box.y + view_box.h - edge_h) : view_box.y;
 +    CRectPassElement::SRectData edge_data;
 +    edge_data.color = CHyprColor(1.f, 1.f, 1.f, 0.16f * progress);
 +    edge_data.box = CBox {{0.f, edge_y}, {(float)monitor->m_transformedSize.x, edge_h}};
-+    g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(edge_data));
++    IHyprRenderer::addPassElement(ctx, makeUnique<CRectPassElement>(edge_data));
  
+-    CBox global_mon_box = {monitor->m_position, monitor->m_transformedSize};
+-    for (const auto& [ws_id, ws_layout] : overview_layout) {
+-        // Could be nullptr, in which we render only layers
+-        const PHLWORKSPACE workspace = find_workspace(ws_id);
+-
 -        CBox global_box = {ws_layout.box.pos() + monitor->m_position, ws_layout.box.size()};
 -        if (global_box.intersection(global_mon_box).empty())
 -            continue;
 -
 -        const Config::CGradientValueData border_col = workspace == big_ws ? *ACTIVECOL : *INACTIVECOL;
 -        CBox border_box = ws_layout.box;
-+    build_overview_layout(HT_VIEW_ANIMATING);
- 
+-
 -        CBorderPassElement::SBorderData data;
 -        data.box = border_box;
 -        data.grad1 = border_col;
 -        data.borderSize = BORDERSIZE;
--        g_pHyprRenderer->m_renderPass.add(makeUnique<CBorderPassElement>(data));
--
--        render_workspace_at_box(monitor, workspace, time, ws_layout.box);
--    }
--
--    monitor->m_activeWorkspace = start_workspace;
--    g_pDesktopAnimationManager->startAnimation(
--        start_workspace,
--        CDesktopAnimationManager::ANIMATION_TYPE_IN,
--        false,
--        true
--    );
--    start_workspace->m_visible = true;
+-        IHyprRenderer::addPassElement(ctx, makeUnique<CBorderPassElement>(data));
++    build_overview_layout(HT_VIEW_ANIMATING);
+ 
+-        render_workspace_at_box(ctx, monitor, workspace, time, ws_layout.box);
 +    const WORKSPACEID hovered_ws = should_manage_mouse()
 +        ? get_ws_id_from_global(g_pInputManager->getMouseCoordsInternal())
 +        : WORKSPACE_INVALID;
@@ -797,11 +836,12 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +            bool force_rendering;
 +        };
 +        std::vector<SavedWSFlags> saved_ws_flags;
-+        for (PHLWORKSPACE ws : g_pCompositor->getWorkspacesCopy()) {
-+            if (ws == nullptr || ws->m_monitor != monitor || ws->m_isSpecialWorkspace)
++        for (PHLWORKSPACE ws : State::workspaceState()->workspacesCopy()) {
++            if (ws == nullptr || ws->m_monitor != monitor
++                || ws->type() == Workspace::eWorkspaceType::SPECIAL)
 +                continue;
-+            saved_ws_flags.push_back({ws, ws->m_visible, ws->m_forceRendering});
-+            ws->m_visible = false;
++            saved_ws_flags.push_back({ws, ws->visible(), ws->m_forceRendering});
++            ws->setVisible(false);
 +            ws->m_forceRendering = false;
 +        }
 +
@@ -810,7 +850,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +            for (const auto& entry : saved_ws_flags) {
 +                if (entry.ws == nullptr)
 +                    continue;
-+                entry.ws->m_visible = entry.visible;
++                entry.ws->setVisible(entry.visible);
 +                entry.ws->m_forceRendering = entry.force_rendering;
 +            }
 +            monitor->m_activeWorkspace = start_workspace;
@@ -819,7 +859,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +        CBox global_mon_box = {monitor->m_position, monitor->m_transformedSize};
 +        for (const auto& [ws_id, ws_layout] : overview_layout) {
 +            // Could be nullptr, in which we render only layers
-+            const PHLWORKSPACE workspace = g_pCompositor->getWorkspaceByID(ws_id);
++            const PHLWORKSPACE workspace = find_workspace(ws_id);
 +
 +            CBox global_box = {ws_layout.box.pos() + monitor->m_position, ws_layout.box.size()};
 +            if (global_box.intersection(global_mon_box).empty())
@@ -839,7 +879,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +            bdata.round = 0;
 +            bdata.outerRound = std::round(4.f * monitor->m_scale);
 +            bdata.roundingPower = 4.f;
-+            g_pHyprRenderer->m_renderPass.add(makeUnique<CBorderPassElement>(bdata));
++            IHyprRenderer::addPassElement(ctx, makeUnique<CBorderPassElement>(bdata));
 +
 +            const float ws_scale = ws_layout.box.w / monitor->m_transformedSize.x;
 +            CBox render_box = {ws_layout.box.pos() / ws_scale, ws_layout.box.size()};
@@ -850,22 +890,31 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +            if (workspace != nullptr) {
 +                std::swap(workspace->m_renderOffset, static_zero_offset);
 +                std::swap(workspace->m_alpha, static_full_alpha);
-+                workspace->m_visible = true;
++                workspace->setVisible(true);
 +                monitor->m_activeWorkspace = workspace;
 +            }
 +
 +            ((render_workspace_t)(render_workspace_hook->m_original))(
-+                g_pHyprRenderer.get(), monitor, workspace, time, render_box
++                g_pHyprRenderer.get(), ctx, monitor, workspace, time, render_box
 +            );
 +
 +            if (workspace != nullptr) {
-+                workspace->m_visible = false;
++                workspace->setVisible(false);
 +                std::swap(workspace->m_renderOffset, static_zero_offset);
 +                std::swap(workspace->m_alpha, static_full_alpha);
 +            }
 +        }
-+    }
+     }
  
+-    monitor->m_activeWorkspace = start_workspace;
+-    Animation::Workspace::startAnimation(
+-        start_workspace,
+-        Animation::Workspace::ANIMATION_TYPE_IN,
+-        false,
+-        true
+-    );
+-    start_workspace->setVisible(true);
+-
      // Render dragged window at mouse cursor
      const PHTVIEW cursor_view = ht_manager->get_view_from_cursor();
 -    if (cursor_view == nullptr)
@@ -884,7 +933,7 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 +                                        .scale(cursor_view->layout->drag_window_scale())
 +                                        .translate(mouse_coords);
 +            if (!window_box.intersection(monitor->logicalBox()).empty())
-+                render_window_at_box(dragged_window, monitor, time, window_box);
++                render_window_at_box(ctx, dragged_window, monitor, time, window_box);
 +        }
 +    }
  
@@ -897,21 +946,26 @@ diff -ruN a/src/layout/linear.cpp b/src/layout/linear.cpp
 -                                .scale(cursor_view->layout->drag_window_scale())
 -                                .translate(mouse_coords);
 -    if (!window_box.intersection(monitor->logicalBox()).empty())
--        render_window_at_box(dragged_window, monitor, time, window_box);
+-        render_window_at_box(ctx, dragged_window, monitor, time, window_box);
 +    // 6. Overlay layers (e.g. swaync notifications) always render on top of the overview strip
 +    for (auto const& ls : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
 +        if (auto locked = ls.lock())
-+            ((render_layer_t)render_layer)(g_pHyprRenderer.get(), locked, monitor, time, false, false);
++            ((render_layer_t)render_layer)(
++                g_pHyprRenderer.get(), ctx, locked, monitor, time, false, false, false
++            );
 +    }
 +    for (auto const& ls : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
 +        if (auto locked = ls.lock())
-+            ((render_layer_t)render_layer)(g_pHyprRenderer.get(), locked, monitor, time, true, false);
++            ((render_layer_t)render_layer)(
++                g_pHyprRenderer.get(), ctx, locked, monitor, time, true, false, false
++            );
 +    }
  }
-diff -ruN a/src/layout/linear.hpp b/src/layout/linear.hpp
---- a/src/layout/linear.hpp	2026-11-23 15:46:23.514466293 +0100
-+++ b/src/layout/linear.hpp	2026-11-23 15:46:23.524848602 +0100
-@@ -9,8 +9,12 @@
+diff --git a/src/layout/linear.hpp b/src/layout/linear.hpp
+index 19e5214..ead130e 100644
+--- a/src/layout/linear.hpp
++++ b/src/layout/linear.hpp
+@@ -9,8 +9,12 @@ class HTLayoutLinear: public HTLayoutBase {
      PHLANIMVAR<float> view_offset;
      PHLANIMVAR<float> blur_strength;
      PHLANIMVAR<float> dim_opacity;
@@ -924,7 +978,7 @@ diff -ruN a/src/layout/linear.hpp b/src/layout/linear.hpp
  
    public:
      HTLayoutLinear(VIEWID view_id);
-@@ -21,6 +25,7 @@
+@@ -21,6 +25,7 @@ class HTLayoutLinear: public HTLayoutBase {
      virtual CBox calculate_ws_box(int x, int y, HTViewStage stage);
  
      virtual void close_open_lerp(float perc);
@@ -932,9 +986,10 @@ diff -ruN a/src/layout/linear.hpp b/src/layout/linear.hpp
      virtual void on_show(CallbackFun on_complete);
      virtual void on_hide(CallbackFun on_complete);
      virtual void on_move(WORKSPACEID old_id, WORKSPACEID new_id, CallbackFun on_complete);
-diff -ruN a/src/main.cpp b/src/main.cpp
---- a/src/main.cpp	2026-11-23 15:46:23.514466293 +0100
-+++ b/src/main.cpp	2026-11-23 15:46:23.525819422 +0100
+diff --git a/src/main.cpp b/src/main.cpp
+index 94513c2..9dc7c57 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
 @@ -1,6 +1,13 @@
  #include <linux/input-event-codes.h>
  
@@ -949,7 +1004,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
  #include <hyprland/src/Compositor.hpp>
  #include <hyprland/src/SharedDefs.hpp>
-@@ -470,6 +477,108 @@
+@@ -434,6 +441,109 @@ static uint32_t hook_is_solitary_blocked(void* thisptr, bool full) {
      return (*(origIsSolitaryBlocked)is_solitary_blocked_hook->m_original)(thisptr, full);
  }
  
@@ -1024,7 +1079,8 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +    // multi-space swiping continues across empty gaps (e.g. 1..4 -> 5 -> 6).
 +    auto* swipe = static_cast<CUnifiedWorkspaceSwipeGesture*>(thisptr);
 +    if (forever_active && swipe != nullptr && swipe->isGestureInProgress()) {
-+        const PHLMONITOR monitor = g_pCompositor->getMonitorFromCursor();
++        const PHLMONITOR monitor =
++            State::monitorState()->query().vec(g_pInputManager->getMouseCoordsInternal()).run();
 +        const PHLWORKSPACE ws = monitor ? monitor->m_activeWorkspace : nullptr;
 +        if (ws != nullptr && ws->m_renderOffset) {
 +            static auto PWORKSPACEGAP = CConfigValue<Config::INTEGER>("general:gaps_workspaces");
@@ -1043,7 +1099,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +    }
 +}
 +
-+static void hook_workspace_swipe_end(void* thisptr) {
++static bool hook_workspace_swipe_end(void* thisptr) {
 +    std::optional<ScopedConfigBoolOverride> use_r_override;
 +    std::optional<ScopedConfigBoolOverride> create_new_override;
 +
@@ -1052,20 +1108,29 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +        create_new_override.emplace("gestures:workspace_swipe_create_new", true);
 +    }
 +
-+    ((workspace_swipe_end_t)(workspace_swipe_end_hook->m_original))(thisptr);
++    return ((workspace_swipe_end_t)(workspace_swipe_end_hook->m_original))(thisptr);
 +}
 +
  static void on_mouse_button(IPointer::SButtonEvent e, Event::SCallbackInfo& info) {
      if (ht_manager == nullptr)
          return;
-@@ -519,7 +628,184 @@
- static void on_swipe_end(IPointer::SSwipeEndEvent e, Event::SCallbackInfo& info) {
+@@ -456,12 +566,6 @@ static void on_mouse_button(IPointer::SButtonEvent e, Event::SCallbackInfo& info
+     }
+ }
+ 
+-static void on_key(IKeyboard::SKeyEvent e, Event::SCallbackInfo& info) {
+-    if (ht_manager == nullptr)
+-        return;
+-    info.cancelled = ht_manager->on_key(e);
+-}
+-
+ static void on_mouse_move(Vector2D c, Event::SCallbackInfo& info) {
      if (ht_manager == nullptr)
          return;
--    info.cancelled = ht_manager->swipe_end();
-+    ht_manager->swipe_end();
-+}
-+
+@@ -500,6 +604,193 @@ static void on_swipe_end(IPointer::SSwipeEndEvent e, Event::SCallbackInfo& info)
+     ht_manager->swipe_end();
+ }
+ 
 +namespace {
 +struct VerticalSample {
 +    uint32_t timeMs = 0;
@@ -1129,7 +1194,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +        view->layout->close_open_lerp(progress);
 +        if (const PHLMONITOR mon = view->get_monitor()) {
 +            g_pHyprRenderer->damageMonitor(mon);
-+            g_pCompositor->scheduleFrameForMonitor(mon);
++            mon->scheduleFrame();
 +        }
 +    }
 +
@@ -1186,12 +1251,18 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +void register_vertical_gesture() {
 +    if (!g_pTrackpadGestures)
 +        return;
-+    g_pTrackpadGestures->removeGesture(3, TRACKPAD_GESTURE_DIR_VERTICAL, 0, 1.f, false);
++    g_pTrackpadGestures->removeGesture(
++        3,
++        TRACKPAD_GESTURE_DIR_VERTICAL,
++        Input::HL_MODIFIER_NONE,
++        1.f,
++        false
++    );
 +    const auto res = g_pTrackpadGestures->addGesture(
 +        makeUnique<CHTVerticalGesture>(),
 +        3,
 +        TRACKPAD_GESTURE_DIR_VERTICAL,
-+        0,
++        Input::HL_MODIFIER_NONE,
 +        1.f,
 +        false
 +    );
@@ -1229,22 +1300,28 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +        if (swallowed_esc_keycode.has_value() && *swallowed_esc_keycode == e.keycode) {
 +            swallowed_esc_keycode.reset();
 +            info.cancelled = true;
++            return;
 +        }
-+        return;
 +    }
 +
-+    if (ht_manager == nullptr || !ht_manager->has_active_view())
++    if (ht_manager == nullptr)
 +        return;
 +
-+    if (e.state == WL_KEYBOARD_KEY_STATE_PRESSED && is_escape_key(e.keycode)) {
++    if (e.state == WL_KEYBOARD_KEY_STATE_PRESSED && ht_manager->has_active_view()
++        && is_escape_key(e.keycode)) {
 +        swallowed_esc_keycode = e.keycode;
 +        ht_manager->hide_all_views(true);
 +        info.cancelled = true;
++        return;
 +    }
- }
- 
++
++    info.cancelled = ht_manager->on_key(e);
++}
++
  static void cancel_event(Event::SCallbackInfo& info) {
-@@ -580,6 +866,7 @@
+     if (ht_manager == nullptr || !ht_manager->cursor_view_active())
+         return;
+@@ -560,6 +851,7 @@ static void on_config_reloaded() {
      }
  
      ht_manager->refresh_all_grid_caches();
@@ -1252,13 +1329,13 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  }
  
  static void init_functions() {
-@@ -669,6 +956,38 @@
+@@ -655,6 +947,38 @@ static void init_functions() {
          fail_exit("No renderWindow");
      render_window = FNS3[0].address;
  
 +    static auto FNS_BG = HyprlandAPI::findFunctionsByName(
 +        PHANDLE,
-+        "_ZN6Render13IHyprRenderer16renderBackgroundEN9Hyprutils6Memory14CSharedPointerI8CMonitorEE"
++        "_ZN6Render13IHyprRenderer16renderBackgroundERNS_14CRenderContextEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEE"
 +    );
 +    if (FNS_BG.empty())
 +        fail_exit("No renderBackground");
@@ -1266,7 +1343,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +
 +    static auto FNS_LAYER = HyprlandAPI::findFunctionsByName(
 +        PHANDLE,
-+        "_ZN6Render13IHyprRenderer11renderLayerEN9Hyprutils6Memory14CSharedPointerIN7Desktop4View13CLayerSurfaceEEENS3_I8CMonitorEERKNSt6chrono10time_pointINSA_3_V212steady_clockENSA_8durationIlSt5ratioILl1ELl1000000000EEEEEEbb"
++        "_ZN6Render13IHyprRenderer11renderLayerERNS_14CRenderContextEN9Hyprutils6Memory14CSharedPointerIN7Desktop4View13CLayerSurfaceEEENS5_IN7Monitor8CMonitorEEERKNSt6chrono10time_pointINSD_3_V212steady_clockENSD_8durationIlSt5ratioILl1ELl1000000000EEEEEEbbb"
 +    );
 +    if (FNS_LAYER.empty())
 +        fail_exit("No renderLayer");
@@ -1274,7 +1351,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +
 +    static auto FNS_WSW = HyprlandAPI::findFunctionsByName(
 +        PHANDLE,
-+        "_ZN6Render13IHyprRenderer22renderWorkspaceWindowsEN9Hyprutils6Memory14CSharedPointerI8CMonitorEENS3_I10CWorkspaceEERKNSt6chrono10time_pointINS8_3_V212steady_clockENS8_8durationIlSt5ratioILl1ELl1000000000EEEEEE"
++        "_ZN6Render13IHyprRenderer22renderWorkspaceWindowsERNS_14CRenderContextEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEENS5_IN9Workspace12CHLWorkspaceEEERKNSt6chrono10time_pointINSC_3_V212steady_clockENSC_8durationIlSt5ratioILl1ELl1000000000EEEEEE"
 +    );
 +    if (FNS_WSW.empty())
 +        fail_exit("No renderWorkspaceWindows");
@@ -1282,7 +1359,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +
 +    static auto FNS_WSWF = HyprlandAPI::findFunctionsByName(
 +        PHANDLE,
-+        "_ZN6Render13IHyprRenderer32renderWorkspaceWindowsFullscreenEN9Hyprutils6Memory14CSharedPointerI8CMonitorEENS3_I10CWorkspaceEERKNSt6chrono10time_pointINS8_3_V212steady_clockENS8_8durationIlSt5ratioILl1ELl1000000000EEEEEE"
++        "_ZN6Render13IHyprRenderer32renderWorkspaceWindowsFullscreenERNS_14CRenderContextEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEENS5_IN9Workspace12CHLWorkspaceEEERKNSt6chrono10time_pointINSC_3_V212steady_clockENSC_8durationIlSt5ratioILl1ELl1000000000EEEEEE"
 +    );
 +    if (FNS_WSWF.empty())
 +        fail_exit("No renderWorkspaceWindowsFullscreen");
@@ -1291,8 +1368,8 @@ diff -ruN a/src/main.cpp b/src/main.cpp
      static auto FNS4 = HyprlandAPI::findFunctionsByName(PHANDLE, "isSolitaryBlocked");
      if (FNS4.empty())
          fail_exit("No isSolitaryBlocked");
-@@ -678,6 +997,34 @@
-     Log::logger->log(LOG, "[Hyprtasking] Attempting hook {}", FNS4[0].signature);
+@@ -664,6 +988,34 @@ static void init_functions() {
+     Log::logger->log(LOG, std::format("[Hyprtasking] Attempting hook {}", FNS4[0].signature));
      success = is_solitary_blocked_hook->hook() && success;
  
 +    static auto FNS_WS_SWIPE = HyprlandAPI::findFunctionsByName(
@@ -1311,10 +1388,10 @@ diff -ruN a/src/main.cpp b/src/main.cpp
 +
 +    static auto FNS_WS_SWIPE_END = HyprlandAPI::findFunctionsByName(
 +        PHANDLE,
-+        "_ZN29CUnifiedWorkspaceSwipeGesture3endEv"
++        "_ZN29CUnifiedWorkspaceSwipeGesture10endSegmentEv"
 +    );
 +    if (FNS_WS_SWIPE_END.empty())
-+        fail_exit("No CUnifiedWorkspaceSwipeGesture::end");
++        fail_exit("No CUnifiedWorkspaceSwipeGesture::endSegment");
 +    workspace_swipe_end_hook = HyprlandAPI::createFunctionHook(
 +        PHANDLE,
 +        FNS_WS_SWIPE_END[0].address,
@@ -1326,15 +1403,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
      if (!success)
          fail_exit("Failed initializing hooks");
  }
-@@ -686,6 +1033,7 @@
-     static auto P1 = Event::bus()->m_events.input.mouse.button.listen(on_mouse_button);
-     static auto P2 = Event::bus()->m_events.input.mouse.move.listen(on_mouse_move);
-     static auto P3 = Event::bus()->m_events.input.mouse.axis.listen(on_mouse_axis);
-+    static auto PKEY = Event::bus()->m_events.input.keyboard.key.listen(on_key);
- 
-     // TODO: support touch
-     static auto P4 = Event::bus()->m_events.input.touch.down.listen([&] (ITouch::SDownEvent e, Event::SCallbackInfo i) { cancel_event(i); } );
-@@ -762,6 +1110,7 @@
+@@ -753,6 +1105,7 @@ static void init_config() {
      addConfigValue(CIntValue, "gestures:open_fingers", "open fingers", 4);
      addConfigValue(CFloatValue, "gestures:open_distance", "open distance", 300.0);
      addConfigValue(CIntValue, "gestures:open_positive", "open positive", 1);
@@ -1342,7 +1411,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
      // grid specific
      addConfigValue(CIntValue, "grid:rows", "rows", 3);
-@@ -776,6 +1125,10 @@
+@@ -767,6 +1120,10 @@ static void init_config() {
      addConfigValue(CFloatValue, "linear:height", "height", 300.f);
      addConfigValue(CFloatValue, "linear:scroll_speed", "scroll speed", 1.f);
      addConfigValue(CIntValue, "linear:top", "top", 0);
@@ -1353,7 +1422,7 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
      // HyprlandAPI::reloadConfig();
  }
-@@ -799,6 +1152,7 @@
+@@ -790,6 +1147,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
      register_callbacks();
      init_functions();
      register_monitors();
@@ -1361,19 +1430,26 @@ diff -ruN a/src/main.cpp b/src/main.cpp
  
      Log::logger->log(LOG, "[Hyprtasking] Plugin initialized");
  
-@@ -806,6 +1160,8 @@
+@@ -797,6 +1155,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
  }
  
  APICALL EXPORT void PLUGIN_EXIT() {
 +    if (g_pTrackpadGestures)
-+        g_pTrackpadGestures->removeGesture(3, TRACKPAD_GESTURE_DIR_VERTICAL, 0, 1.f, false);
++        g_pTrackpadGestures->removeGesture(
++            3,
++            TRACKPAD_GESTURE_DIR_VERTICAL,
++            Input::HL_MODIFIER_NONE,
++            1.f,
++            false
++        );
      Log::logger->log(LOG, "[Hyprtasking] Plugin exiting");
      // prevent crashes
      ht_manager->hide_all_views();
-diff -ruN a/src/manager.cpp b/src/manager.cpp
---- a/src/manager.cpp	2026-11-23 15:46:23.514466293 +0100
-+++ b/src/manager.cpp	2026-11-23 15:46:23.526295934 +0100
-@@ -98,11 +98,11 @@
+diff --git a/src/manager.cpp b/src/manager.cpp
+index 69ea6c8..e45d178 100644
+--- a/src/manager.cpp
++++ b/src/manager.cpp
+@@ -103,11 +103,11 @@ void HTManager::show_all_views() {
      }
  }
  
@@ -1383,14 +1459,15 @@ diff -ruN a/src/manager.cpp b/src/manager.cpp
          if (view == nullptr)
              continue;
 -        view->hide(false);
-+        view->hide(false, force_active_ws);
++        view->hide(false, std::nullopt, force_active_ws);
      }
  }
  
-diff -ruN a/src/manager.hpp b/src/manager.hpp
---- a/src/manager.hpp	2026-11-23 15:46:23.514466293 +0100
-+++ b/src/manager.hpp	2026-11-23 15:46:23.527692582 +0100
-@@ -20,7 +20,7 @@
+diff --git a/src/manager.hpp b/src/manager.hpp
+index 2bd37bf..6e91b09 100644
+--- a/src/manager.hpp
++++ b/src/manager.hpp
+@@ -22,7 +22,7 @@ class HTManager {
      void reset();
  
      void show_all_views();
@@ -1399,10 +1476,11 @@ diff -ruN a/src/manager.hpp b/src/manager.hpp
      void show_cursor_view();
  
      void refresh_all_grid_caches();
-diff -ruN a/src/overview.cpp b/src/overview.cpp
---- a/src/overview.cpp	2026-11-23 15:46:23.514466293 +0100
-+++ b/src/overview.cpp	2026-11-23 15:46:23.528109990 +0100
-@@ -44,7 +44,7 @@
+diff --git a/src/overview.cpp b/src/overview.cpp
+index e4bf268..992a0a7 100644
+--- a/src/overview.cpp
++++ b/src/overview.cpp
+@@ -47,7 +47,7 @@ void HTView::change_layout(const std::string& layout_name) {
      }
  }
  
@@ -1411,20 +1489,17 @@ diff -ruN a/src/overview.cpp b/src/overview.cpp
      const PHLMONITOR monitor = get_monitor();
      if (monitor == nullptr) //???
          return;
-@@ -60,8 +60,9 @@
+@@ -64,7 +64,7 @@ void HTView::do_exit_behavior(bool exit_on_mouse) {
  
      const int EXIT_ON_HOVERED = HTConfig::value<Config::INTEGER>("exit_on_hovered");
  
--    const WORKSPACEID ws_id =
--        (exit_on_mouse || EXIT_ON_HOVERED) ? try_get_hover_id() : monitor->m_activeWorkspace->m_id;
+-    const WORKSPACEID ws_id = (exit_on_mouse || EXIT_ON_HOVERED)
 +    const WORKSPACEID ws_id = (!force_active_ws && (exit_on_mouse || EXIT_ON_HOVERED))
-+        ? try_get_hover_id()
-+        : monitor->m_activeWorkspace->m_id;
-     PHLWORKSPACE workspace = g_pCompositor->getWorkspaceByID(ws_id);
- 
-     if (workspace == nullptr && ws_id != WORKSPACE_INVALID)
-@@ -72,6 +73,20 @@
-     monitor->changeWorkspace(workspace);
+         ? try_get_hover_id()
+         : get_ws_id(monitor->m_activeWorkspace);
+     PHLWORKSPACE workspace = find_workspace(ws_id);
+@@ -78,6 +78,20 @@ void HTView::do_exit_behavior(bool exit_on_mouse) {
+     workspace->ready();
  }
  
 +void HTView::begin_gesture_open() {
@@ -1436,36 +1511,41 @@ diff -ruN a/src/overview.cpp b/src/overview.cpp
 +    closing = false;
 +    navigating = false;
 +    layout->init_position();
-+    Cursor::overrideController->setOverride("left_ptr", Cursor::CURSOR_OVERRIDE_UNKNOWN);
++    Pointer::Cursor::overrideController->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
 +    g_pHyprRenderer->damageMonitor(monitor);
-+    g_pCompositor->scheduleFrameForMonitor(monitor);
++    monitor->scheduleFrame();
 +}
 +
  void HTView::show(bool recalculate) {
      const PHLMONITOR monitor = get_monitor();
      if (monitor == nullptr)
-@@ -95,7 +110,7 @@
-     g_pCompositor->scheduleFrameForMonitor(monitor);
+@@ -101,7 +115,11 @@ void HTView::show(bool recalculate) {
+     monitor->scheduleFrame();
  }
  
--void HTView::hide(bool exit_on_mouse) {
-+void HTView::hide(bool exit_on_mouse, bool force_active_ws) {
+-void HTView::hide(bool exit_on_mouse, std::optional<WORKSPACEID> target_workspace) {
++void HTView::hide(
++    bool exit_on_mouse,
++    std::optional<WORKSPACEID> target_workspace,
++    bool force_active_ws
++) {
      const PHLMONITOR monitor = get_monitor();
      if (monitor == nullptr)
          return;
-@@ -103,7 +118,7 @@
-     if (active_workspace == nullptr)
-         return;
- 
--    do_exit_behavior(exit_on_mouse);
-+    do_exit_behavior(exit_on_mouse, force_active_ws);
+@@ -118,7 +136,7 @@ void HTView::hide(bool exit_on_mouse, std::optional<WORKSPACEID> target_workspac
+         monitor->changeWorkspace(workspace);
+         workspace->ready();
+     } else {
+-        do_exit_behavior(exit_on_mouse);
++        do_exit_behavior(exit_on_mouse, force_active_ws);
+     }
  
      active = true;
-     closing = true;
-diff -ruN a/src/overview.hpp b/src/overview.hpp
---- a/src/overview.hpp	2026-11-23 15:46:23.514466293 +0100
-+++ b/src/overview.hpp	2026-11-23 15:46:23.528376828 +0100
-@@ -26,13 +26,14 @@
+diff --git a/src/overview.hpp b/src/overview.hpp
+index 4ea32c6..a5a0c50 100644
+--- a/src/overview.hpp
++++ b/src/overview.hpp
+@@ -27,13 +27,18 @@ class HTView {
  
      SP<HTLayoutBase> layout;
  
@@ -1477,35 +1557,45 @@ diff -ruN a/src/overview.hpp b/src/overview.hpp
  
 +    void begin_gesture_open();
      void show(bool recalculate = true);
--    void hide(bool exit_on_mouse);
-+    void hide(bool exit_on_mouse, bool force_active_ws = false);
+-    void hide(bool exit_on_mouse, std::optional<WORKSPACEID> target_workspace = std::nullopt);
++    void hide(
++        bool exit_on_mouse,
++        std::optional<WORKSPACEID> target_workspace = std::nullopt,
++        bool force_active_ws = false
++    );
  
      void move_id(WORKSPACEID ws_id, bool move_window);
      // arg is up, down, left, right;
-diff -ruN a/src/types.hpp b/src/types.hpp
---- a/src/types.hpp	2026-11-23 15:46:23.514791890 +0100
-+++ b/src/types.hpp	2026-11-23 15:46:23.528484969 +0100
-@@ -27,4 +27,23 @@
+diff --git a/src/types.hpp b/src/types.hpp
+index 346ba7a..d1ba3a4 100644
+--- a/src/types.hpp
++++ b/src/types.hpp
+@@ -34,6 +34,28 @@ typedef void (*render_window_t)(
      bool standalone
  );
  
-+typedef void (*render_background_t)(void* thisptr, PHLMONITOR pMonitor);
++typedef void (*render_background_t)(void* thisptr, CRenderContext& ctx, PHLMONITOR pMonitor);
 +typedef void (*render_layer_t)(
 +    void* thisptr,
++    CRenderContext& ctx,
 +    PHLLS pLayer,
 +    PHLMONITOR pMonitor,
 +    const Time::steady_tp& time,
 +    bool popups,
-+    bool lockscreen
++    bool lockscreen,
++    bool workspaceScene
 +);
 +typedef void (*render_workspace_windows_t)(
 +    void* thisptr,
++    CRenderContext& ctx,
 +    PHLMONITOR pMonitor,
 +    PHLWORKSPACE pWorkspace,
 +    const Time::steady_tp& time
 +);
 +
 +typedef void (*workspace_swipe_update_t)(void* thisptr, double delta);
-+typedef void (*workspace_swipe_end_t)(void* thisptr);
++typedef bool (*workspace_swipe_end_t)(void* thisptr);
 +
  typedef long VIEWID;
+ 
+ // Hyprland 0.57 replaced integer workspace IDs with a numbered/special variant.

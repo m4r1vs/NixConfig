@@ -16,7 +16,7 @@ in {
     programs.fastfetch = {
       enable = true;
       # The full build pulls in imagemagick, chafa and vulkan
-      package = mkIf host.isHeadless pkgs.fastfetchMinimal;
+      package = mkIf host.isHeadless pkgs.fastfetch-unwrapped;
       settings = {
         logo = {
           type = "builtin";

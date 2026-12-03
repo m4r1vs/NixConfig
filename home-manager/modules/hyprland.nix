@@ -720,7 +720,6 @@ in {
                 "hyprland.start"
                 (mkLuaInline ''
                   function()
-                    hl.exec_cmd(${toLua "${scripts.hyprland-session-lock}"})
                     ${optionalString has1Password "hl.exec_cmd(${toLua "${pkgs._1password-gui}/bin/1password --silent"})"}
                     hl.exec_cmd(${toLua startupCommand})
                     hl.exec_cmd(${toLua "${scripts.firmware-update-check}"})

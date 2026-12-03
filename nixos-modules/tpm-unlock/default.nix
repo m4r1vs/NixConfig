@@ -17,9 +17,9 @@ Both values come from the machine itself (see TPM_HARDENINGS.md):
   sudo btrfs inspect-internal map-swapfile -r /swap/swapfile   # resumeOffset
   # volumeKeyId: systemd-cryptsetup prints it when given a wrong one
 
-The LUKS2 header itself is not authenticated, and systemd-cryptsetup 260
-checks only the key: a header copy with its segment turned into a plain
-mapping, or a volume mid-reencryption, would pass. fixate-header-check.patch
+The LUKS2 header itself is not authenticated, and systemd-cryptsetup 260–262
+(GHSA-xp8r-3hv2-5qp5) checks only the key: a header copy with its segment turned
+into a plain mapping, or a volume mid-reencryption, would pass. fixate-header-check.patch
 makes it also insist on exactly one encrypted segment. Only the initrd gets the
 patched systemd, so it is built locally whenever nixpkgs moves systemd, and a
 patch that stops applying fails the build instead of booting unprotected.

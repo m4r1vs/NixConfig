@@ -1,7 +1,6 @@
 {
   lib,
   config,
-  pkgs,
   ...
 }:
 with lib; let
@@ -15,14 +14,10 @@ in {
       enable = true;
       enableZshIntegration = true;
       nix-direnv.enable = true;
-      mise.enable = true;
       silent = true;
       config.whitelist.prefix = [
         "${config.home.homeDirectory}/Projects"
       ];
     };
-    home.packages = [
-      pkgs.mise
-    ];
   };
 }

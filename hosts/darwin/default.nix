@@ -99,7 +99,7 @@ in {
 
     system = {
       configurationRevision = self.rev or self.dirtyRev or null;
-      stateVersion = 6;
+      stateVersion = 7;
       primaryUser = systemArgs.username;
       defaults = {
         LaunchServices.LSQuarantine = false; # Disable "This file was downloaded from the internet" warning

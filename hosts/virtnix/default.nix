@@ -24,6 +24,7 @@
     # resolv.conf is written by hand below
     resolvconf.enable = false;
   };
+  services.resolved.enable = false;
 
   environment.etc."resolv.conf".text = ''
     search localdomain

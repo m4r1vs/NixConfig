@@ -17,16 +17,14 @@ in {
     };
   };
   config = mkIf cfg.enable {
+    fonts.packages = [pkgs.nerd-fonts.jetbrains-mono];
+    services.getty.autologinUser = mkIf cfg.autologin systemArgs.username;
     services.kmscon = {
       enable = true;
-      fonts = [
-        {
-          name = "JetBrainsMono Nerd Font Mono";
-          package = pkgs.nerd-fonts.jetbrains-mono;
-        }
-      ];
-      autologinUser = mkIf cfg.autologin "${systemArgs.username}";
-      extraOptions = "--term xterm-256color";
+      config = {
+        font-name = "JetBrainsMono Nerd Font Mono";
+        term = "xterm-256color";
+      };
     };
   };
 }

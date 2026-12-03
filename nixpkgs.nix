@@ -165,7 +165,10 @@ in {
               defusedxml
               email-validator
               fastapi
-              fastmcp
+              # fastmcp 3.4.7 requires mcp < 2 (nixos-26.11 bumped default mcp to 2.x, marking fastmcp-slim broken)
+              (fastmcp.override {
+                fastmcp-slim = fastmcp-slim.override {mcp = mcp_1;};
+              })
               google-api-python-client
               google-auth-httplib2
               google-auth-oauthlib
@@ -309,47 +312,20 @@ in {
 
           inherit (pkgsMaster) claude-code;
           inherit (pkgsMaster) antigravity-cli;
-          clippy-darwin = pkgsUnstable.clippy-copy;
           ghostty =
             if isDarwin
             then pkgsUnstable.ghostty-bin
             else pkgsUnstable.ghostty;
-          inherit (pkgsUnstable) hyprsunset;
-          inherit (pkgsUnstable) inter-nerdfont;
           inherit (pkgsUnstable) neovim;
           inherit (pkgsUnstable) neovim-unwrapped;
-          inherit (pkgsUnstable) nerd-font-patcher;
-          inherit (pkgsUnstable) nerd-fonts;
           inherit (pkgsUnstable) mcp-nixos;
-          inherit (pkgsUnstable) opencode;
           inherit (pkgsUnstable) openhue-cli;
-          inherit (pkgsUnstable) swayimg;
-          inherit (pkgsUnstable) tlrc;
 
           /*
           Temporary Fixes / Updates
           */
 
-          # zathura builds with appstream, which since 1.2.3 on nixos-unstable needs
-          # wayland, and nixpkgs has no wayland on darwin: nixbook stops evaluating.
-          # Fixed on master by NixOS/nixpkgs#591085; back to
-          # `inherit (pkgsUnstable) zathura;` once nixos-unstable has it.
-          zathura =
-            if isDarwin
-            then pkgsMaster.zathura
-            else pkgsUnstable.zathura;
-
-          # Waybar 0.15.0 sends legacy `dispatch workspace N` on workspace click, which
-          # Hyprland's Lua config rejects. Backport of Alexays/Waybar#5013 (first commit,
-          # via Gentoo's hyproverlay), released in 0.16.0; delete this and the patch once
-          # nixpkgs has it.
-          waybar =
-            if lib.versionOlder prev.waybar.version "0.16.0"
-            then
-              prev.waybar.overrideAttrs (oldAttrs: {
-                patches = (oldAttrs.patches or []) ++ [./patches/waybar-0.15.0-hyprland-lua-ipc.patch];
-              })
-            else prev.waybar;
+          clippy-darwin = prev.clippy-copy;
 
           # awww 0.12.1 never drops a torn-down wallpaper, so every output removal (monitor
           # sleep/replug) leaks one full-resolution wl_shm memfd, ~56 MiB on a 5K screen.
@@ -363,33 +339,48 @@ in {
               })
             else prev.awww;
 
-          # Hyprtasking is not packaged in nixos-26.05 (and unstable targets Hyprland 0.57+);
-          # build the v0.55.4-pinned commit against our Hyprland with macOS Tahoe linear styling.
+          # Hyprland 0.57.2 plugin fixes:
+          # - hyprtasking in nixos-26.11 (2026-09-20) still targets Hyprland 0.56; bump to
+          #   upstream's 0.57 commit and apply our macOS Tahoe linear styling patch.
+          # - hypr-dynamic-cursors in nixos-26.11 (2026-07-21) lacks the 0.57 render context
+          #   fix (landed on nixpkgs master as 2026-10-05).
           hyprlandPlugins =
             prev.hyprlandPlugins
-            // lib.optionalAttrs (!(prev.hyprlandPlugins ? hyprtasking)) {
-              hyprtasking = prev.hyprlandPlugins.mkHyprlandPlugin {
-                pluginName = "hyprtasking";
-                version = "0-unstable-2026-06-11";
+            // {
+              hyprtasking = prev.hyprlandPlugins.hyprtasking.overrideAttrs (oldAttrs: {
+                version = "0-unstable-2026-12-01";
                 src = fetchFromGitHub {
                   owner = "raybbian";
                   repo = "hyprtasking";
-                  rev = "765575445ce34989575a99f304d0b279e6a980b6";
-                  hash = "sha256-7CvSvTEk6rAX/K56QoPbWe7tr+9KGBAugXYJGc6eOEg=";
+                  rev = "ad97f082d661f521f783749c50caad9e2509f9d8";
+                  hash = "sha256-Wmby6ZVAKaYbJU1m1ADIjKKcPcGl8fYTtaWuNHtaGRw=";
                 };
-                patches = [./patches/hyprtasking-macos-tahoe.patch];
-                nativeBuildInputs = [
-                  meson
-                  ninja
-                ];
-                meta = {
-                  homepage = "https://github.com/raybbian/hyprtasking";
-                  description = "Powerful workspace management plugin for Hyprland";
-                  license = lib.licenses.bsd3;
-                  platforms = lib.platforms.linux;
-                };
-              };
+                patches = (oldAttrs.patches or []) ++ [./patches/hyprtasking-macos-tahoe.patch];
+              });
+              hypr-dynamic-cursors =
+                if lib.versionOlder prev.hyprlandPlugins.hypr-dynamic-cursors.version "0-unstable-2026-10-05"
+                then
+                  prev.hyprlandPlugins.hypr-dynamic-cursors.overrideAttrs (_oldAttrs: {
+                    version = "0-unstable-2026-10-05";
+                    src = fetchFromGitHub {
+                      owner = "VirtCode";
+                      repo = "hypr-dynamic-cursors";
+                      rev = "2a8d0b735328d874a78ca93b2f201649f712a74a";
+                      hash = "sha256-PSt/SRtemvsoGYNFJ7YLiXGxT8EJe3AhmGwt5Vt79aA=";
+                    };
+                  })
+                else prev.hyprlandPlugins.hypr-dynamic-cursors;
             };
+
+          # Obsidian 1.15.1 ships with Electron 43.8.9 and dereferences `details.frame.origin`
+          # unconditionally in its `app://` webRequest.onBeforeRequest hook; under nixos-26.11's
+          # Electron 45.4.1 `details.frame` can be undefined at startup, throwing an uncaught
+          # TypeError in the main process. Pin to electron_43 until upstream Obsidian moves past 43
+          # or guards `details.frame`.
+          obsidian =
+            if prev.stdenv.hostPlatform.isLinux && prev.obsidian.version == "1.15.1"
+            then prev.obsidian.override {electron = prev.electron_43;}
+            else prev.obsidian;
 
           # Fix cursor landing N columns right of target on tmux 3.7+ (schasse/tmux-jump#50)
           tmuxPlugins =
@@ -421,11 +412,11 @@ in {
           };
 
           # Add support for zsh-vi-mode
-          oh-my-posh = pkgsUnstable.buildGo126Module (finalAttrs: {
+          oh-my-posh = prev.buildGo126Module (finalAttrs: {
             pname = "oh-my-posh";
             version = "29.9.1";
 
-            src = pkgsUnstable.fetchFromGitHub {
+            src = prev.fetchFromGitHub {
               owner = "m4r1vs";
               repo = "oh-my-posh";
               rev = "a483019234881c039e5b51ac0d61094bbd3d6857";
@@ -494,7 +485,7 @@ in {
           );
 
           # # Add fn-X and fn-Y shortcuts to resize/move windows
-          yabai = pkgsUnstable.yabai.overrideAttrs {
+          yabai = prev.yabai.overrideAttrs {
             version = "7.1.25";
             src = fetchFromGitHub {
               owner = "m4r1vs";
@@ -509,9 +500,8 @@ in {
           */
 
           # Silence premature in-app arrival chimes (SwayNC plays the single notification
-          # sound when the held/enriched card actually renders) and retain Electron
-          # Notification instances in a bounded Set until "close" so V8 GC does not
-          # destroy notifications and break click actions after ~6s.
+          # sound when the held/enriched card actually renders). Upstream 1.2.10 already
+          # retains Notification instances until click/close.
           whatsapp-electron =
             if stdenv.hostPlatform.isLinux
             then
@@ -529,61 +519,35 @@ in {
                   ln -s "${prev.whatsapp-electron}/share/icons" "$out/share/icons"
                   ln -s "${prev.whatsapp-electron}/share/whatsapp-electron/locales" "$out/share/whatsapp-electron/locales"
                   ln -s "${prev.whatsapp-electron}/share/whatsapp-electron/resources.pak" "$out/share/whatsapp-electron/resources.pak"
+                  ln -s "${prev.whatsapp-electron}/share/whatsapp-electron/resources/default_app.asar" "$out/share/whatsapp-electron/resources/default_app.asar"
 
                   asar extract "${prev.whatsapp-electron}/share/whatsapp-electron/resources/app.asar" ./app
 
                   python3 - <<'PY'
                   from pathlib import Path
 
-                  index_path = Path("app/src/index.js")
-                  index_src = index_path.read_text(encoding="utf-8")
+                  main_path = Path("app/src/main.js")
+                  main_src = main_path.read_text(encoding="utf-8")
 
-                  old_noti = """\t\tipcMain.on(Constants.event.newRendererNotification, (event, data) => {
-                  \t\t\t//console.log("New Renderer Notification...", data);
-                  \t\t\tconst n = new Notification({
-                  \t\t\t\ttitle: `[''${this.instances[data.id].name}] :: ''${data.title}`,
-                  \t\t\t\tbody: data.options.body,
-                  \t\t\t\ticon: nativeImage.createFromDataURL(data.icon)
-                  \t\t\t});
-                  \t\t\tn.on("click", (event) => {
-                  \t\t\t\t//console.log("Notification Clicked...", data.id, data.options.tag);
-                  \t\t\t\tthis.showHide(false);
-                  \t\t\t\tthis.setCurrentView(data.id);
-                  \t\t\t\tthis.instances[data.id].view.webContents.send(Constants.event.fireNotificationClick, data.options.tag);
-                  \t\t\t});
-                  \t\t\tn.show();
-                  \t\t});"""
-
-                  new_noti = """\t\tipcMain.on(Constants.event.newRendererNotification, (event, data) => {
-                  \t\t\t//console.log("New Renderer Notification...", data);
-                  \t\t\tconst n = new Notification({
+                  old_noti = """\t\t\tconst n = new Notification({
                   \t\t\t\ttitle: `[''${this.instances[data.id].name}] :: ''${data.title}`,
                   \t\t\t\tbody: data.options.body,
                   \t\t\t\ticon: nativeImage.createFromDataURL(data.icon),
+                  \t\t\t\turgency: "normal"
+                  \t\t\t});"""
+
+                  new_noti = """\t\t\tconst n = new Notification({
+                  \t\t\t\ttitle: `[''${this.instances[data.id].name}] :: ''${data.title}`,
+                  \t\t\t\tbody: data.options.body,
+                  \t\t\t\ticon: nativeImage.createFromDataURL(data.icon),
+                  \t\t\t\turgency: "normal",
                   \t\t\t\tsilent: true
-                  \t\t\t});
-                  \t\t\tthis.activeNotifications = this.activeNotifications || new Set();
-                  \t\t\tthis.activeNotifications.add(n);
-                  \t\t\twhile (this.activeNotifications.size > 50) {
-                  \t\t\t\tconst oldest = this.activeNotifications.values().next().value;
-                  \t\t\t\tthis.activeNotifications.delete(oldest);
-                  \t\t\t}
-                  \t\t\tn.once("close", () => {
-                  \t\t\t\tthis.activeNotifications.delete(n);
-                  \t\t\t});
-                  \t\t\tn.on("click", (event) => {
-                  \t\t\t\t//console.log("Notification Clicked...", data.id, data.options.tag);
-                  \t\t\t\tthis.showHide(false);
-                  \t\t\t\tthis.setCurrentView(data.id);
-                  \t\t\t\tthis.instances[data.id].view.webContents.send(Constants.event.fireNotificationClick, data.options.tag);
-                  \t\t\t});
-                  \t\t\tn.show();
-                  \t\t});"""
+                  \t\t\t});"""
 
-                  assert old_noti in index_src, "whatsapp-electron newRendererNotification block not found"
-                  index_path.write_text(index_src.replace(old_noti, new_noti, 1), encoding="utf-8")
+                  assert old_noti in main_src, "whatsapp-electron new Notification block not found"
+                  main_path.write_text(main_src.replace(old_noti, new_noti, 1), encoding="utf-8")
 
-                  preload_path = Path("app/src/preload-bv.js")
+                  preload_path = Path("app/src/whatsapp-preload.js")
                   preload_src = preload_path.read_text(encoding="utf-8")
 
                   audio_guard = """// Suppress automatic message-notification arrival chimes while preserving
@@ -687,8 +651,8 @@ in {
                   preload_path.write_text(preload_src, encoding="utf-8")
                   PY
 
-                  node --check app/src/index.js
-                  node --check app/src/preload-bv.js
+                  node --check app/src/main.js
+                  node --check app/src/whatsapp-preload.js
 
                   asar pack ./app "$out/share/whatsapp-electron/resources/app.asar" --unpack-dir assets
 
@@ -783,37 +747,22 @@ in {
               echo "NoDisplay=true" >> ./data/rofi.desktop
             '';
           });
-
-          /*
-          tuxedo-drivers 4.20.1 doesn't build on Linux 7.3 (NixOS/nixpkgs#576266).
-          Turns itself off once the 26.05 backport (NixOS/nixpkgs#583561) lands.
-          */
-          kernelPackagesExtensions =
-            prev.kernelPackagesExtensions
-            ++ [
-              (_kfinal: kprev: {
-                tuxedo-drivers =
-                  if versionOlder kprev.tuxedo-drivers.version "4.25.0"
-                  then
-                    kprev.tuxedo-drivers.overrideAttrs (old: {
-                      version = "4.25.0";
-                      src = fetchFromGitLab {
-                        group = "tuxedocomputers";
-                        owner = "development/packages";
-                        repo = "tuxedo-drivers";
-                        rev = "v4.25.0";
-                        hash = "sha256-AER+JPl3lem1OFV51VdOZAnr3Uy1BFSpEJNrE+shYis=";
-                      };
-                      # upstream moved usr/ to files/usr/ in 4.21.0
-                      postInstall = builtins.replaceStrings ["usr/lib/udev"] ["files/usr/lib/udev"] old.postInstall;
-                    })
-                  else kprev.tuxedo-drivers;
-              })
-            ];
         })
 
       # hyprlandPlugins.macos-zoom, built against the Hyprland above
       inputs.hyprland-macos-zoom.overlays.default
+      (_final: prev: {
+        # Hyprland 0.57 moved HL_MODIFIER_* into Input::ModifierMask and stubbed
+        # out HyprlandAPI::addDispatcherV2 (always returns false).
+        # Drop once github:m4r1vs/hyprland-macos-zoom merges the 0.57 fix.
+        hyprlandPlugins =
+          prev.hyprlandPlugins
+          // {
+            macos-zoom = prev.hyprlandPlugins.macos-zoom.overrideAttrs (oldAttrs: {
+              patches = (oldAttrs.patches or []) ++ [./patches/hyprland-macos-zoom-0.57.patch];
+            });
+          };
+      })
     ];
   };
 }

@@ -24,7 +24,7 @@ in {
     sessionVariables = lib.mkIf host.isWayland {
       NIXOS_OZONE_WL = "1";
     };
-    stateVersion = "24.05";
+    stateVersion = "26.11";
   };
 
   services = {

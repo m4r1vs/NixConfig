@@ -81,8 +81,8 @@ in {
       programs.rofi = {
         enable = true;
         package = pkgs.rofi;
-        terminal = "${pkgs.ghostty}/bin/ghostty";
-        extraConfig = {
+        settings = {
+          terminal = "${pkgs.ghostty}/bin/ghostty";
           display-drun = "";
           display-dmenu = "";
           font = "SFProDisplay Nerd Font Medium 13";

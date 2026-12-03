@@ -99,6 +99,19 @@ in {
       };
     };
 
+    # NixOS 26.11 requires security.wrappers targets to be ELF executables, whereas
+    # keypress-visualizer-rust currently wraps its binary with a bash makeWrapper script.
+    # Drop once github:m4r1vs/keypress-visualizer-rust switches to makeBinaryWrapper.
+    security.wrappers.keypress-visualizer-rust.source = let
+      kvPkg = config.programs.keypress-visualizer.package;
+    in
+      lib.mkForce "${pkgs.runCommand "keypress-visualizer-rust-elf-wrapper" {
+          nativeBuildInputs = [pkgs.makeBinaryWrapper];
+        } ''
+          makeBinaryWrapper "${kvPkg}/bin/.keypress-visualizer-rust-wrapped" "$out" \
+            --set KEYPRESS_VISUALIZER_CONFIG "${kvPkg}/share/keypress-visualizer-rust/default_config.toml"
+        ''}";
+
     configured = {
       limine.enable = true;
       system-sounds.enable = true;
@@ -290,7 +303,7 @@ in {
         enable = true;
         implementation = "broker";
         packages = with pkgs; [
-          gcr
+          gcr_4
           gnome-settings-daemon
         ];
       };
@@ -391,10 +404,6 @@ in {
         if isX86
         then ["aarch64-linux"]
         else ["x86_64-linux"];
-      initrd = {
-        verbose = false;
-        systemd.enable = true;
-      };
       consoleLogLevel = 0;
       plymouth = {
         enable = true;
@@ -435,23 +444,11 @@ in {
 
     networking = {
       firewall = {
-        allowedTCPPortRanges = [
-          {
-            # KDE Connect
-            from = 1714;
-            to = 1764;
-          }
-        ];
         allowedUDPPortRanges = [
           {
             # Apple AirPlay
             from = 6001;
             to = 6002;
-          }
-          {
-            # KDE Connect
-            from = 1714;
-            to = 1764;
           }
         ];
       };

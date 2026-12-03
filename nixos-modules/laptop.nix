@@ -183,7 +183,7 @@ in {
       fwupd-refresh = mkIf config.services.fwupd.enable {
         unitConfig.ConditionACPower = true;
       };
-      "btrfs-scrub--" = mkIf (config.services.btrfs.autoScrub.enable && builtins.elem "/" config.services.btrfs.autoScrub.fileSystems) {
+      "btrfs-scrub@" = mkIf config.services.btrfs.autoScrub.enable {
         unitConfig.ConditionACPower = true;
       };
     };

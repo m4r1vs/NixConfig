@@ -20,9 +20,9 @@ in {
       # Resolve *.local through NSS (ssh, ping, ...); IPv4 only, since
       # nssmdns6 makes lookups stall on networks without IPv6 mDNS.
       nssmdns4 = true;
-      publish = {
-        enable = true;
-        addresses = true;
+      settings.publish = {
+        "disable-publishing" = false;
+        publish-addresses = true;
       };
       # Opens UDP 5353 (on by default, stated for clarity).
       openFirewall = true;
