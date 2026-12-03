@@ -2,7 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**Never commit anything.** Leave all git commits to the user.
+## Commits
+
+**Commit your changes** once they are complete and verified, grouping related work into focused commits. Prefix subjects with `<scope>: ` (or `fix(<scope>): ` for bug fixes) using the affected module, script, or program followed by a concise, lowercase imperative summary without a trailing period. Omit the body for trivial changes; for non-trivial changes, add a short body explaining why the change was needed and any notable behavior changes or caveats.
 
 ## Repository Overview
 
