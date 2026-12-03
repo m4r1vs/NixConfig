@@ -1,7 +1,12 @@
-{pkgs, ...}: {
-  ls-git =
-    pkgs.writeShellScript "ls-git"
-    ''
+{
+  pkgs,
+  helpers,
+  ...
+}: {
+  ls-git = helpers.mkScript {
+    name = "ls-git";
+    runtimeInputs = [pkgs.coreutils];
+    text = ''
       # ls-git: like `ls`, but only lists git repositories together with their branch.
       # Usage: ls-git [-a] [DIRECTORY]
       shopt -s nullglob
@@ -56,4 +61,5 @@
         printf '%s\n' "''${blue} ''${bold}''${name}''${reset} ''${grey}—''${reset} ''${green} ''${branch}''${reset}"
       done
     '';
+  };
 }

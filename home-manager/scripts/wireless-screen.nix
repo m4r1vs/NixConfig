@@ -7,6 +7,7 @@
   wireless-screen = helpers.mkScript {
     name = "wireless-screen";
     runtimeInputs = [
+      pkgs.coreutils
       pkgs.gnome-network-displays
       pkgs.hyprland
       pkgs.jq

@@ -1,0 +1,44 @@
+def _load_valid_creds(store, email: str):
+    """(creds, None), or (None, "missing_credentials" | "api_error")."""
+    if not email:
+        return None, "missing_credentials"
+    try:
+        creds = store.get_credential(email)
+    except Exception:
+        return None, "missing_credentials"
+    if creds is None:
+        return None, "missing_credentials"
+    if not creds.valid:
+        if creds.expired and creds.refresh_token:
+            try:
+                import requests
+                from google.auth.transport.requests import Request as GoogleAuthRequest
+
+                class _TimeoutSession(requests.Session):
+                    def __init__(self, timeout: float = 5.0) -> None:
+                        super().__init__()
+                        self._timeout = timeout
+
+                    def request(self, *args, **kwargs):
+                        kwargs.setdefault("timeout", self._timeout)
+                        return super().request(*args, **kwargs)
+
+                creds.refresh(GoogleAuthRequest(session=_TimeoutSession(timeout=5.0)))
+                creds_path = store._get_credential_path(email)
+                @writeJson@(
+                    creds_path,
+                    {
+                        "token": creds.token,
+                        "refresh_token": creds.refresh_token,
+                        "token_uri": creds.token_uri,
+                        "client_id": creds.client_id,
+                        "client_secret": creds.client_secret,
+                        "scopes": list(creds.scopes) if creds.scopes is not None else None,
+                        "expiry": creds.expiry.isoformat() if creds.expiry else None,
+                    },
+                )
+            except Exception:
+                return None, "api_error"
+        else:
+            return None, "missing_credentials"
+    return creds, None

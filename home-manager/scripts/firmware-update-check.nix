@@ -95,7 +95,7 @@ in {
                 ${scripts.nixos-notify} -u normal -t 0 \
                   -h string:synchronous:firmware-update \
                   "Restarting 󰜉 " "Firmware updates are installed or staged for the restart."
-                exec ${scripts.gracefull-run "systemctl reboot"}
+                exec ${scripts.graceful-run "systemctl reboot"}
                 ;;
               2)
                 ${scripts.nixos-notify} -u low -t 5000 \

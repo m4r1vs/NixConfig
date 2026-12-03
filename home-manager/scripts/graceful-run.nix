@@ -10,13 +10,15 @@
   browsers = config.home-manager.users.${systemArgs.username}.programs.configured.browser.resolved.all;
   processNames = lib.unique (map (b: b.processName) browsers);
 in {
-  gracefull-run = command:
+  graceful-run = command:
     helpers.mkScript {
-      name = "gracefull-run";
+      name = "graceful-run";
       runtimeInputs = [
         pkgs.coreutils
         pkgs.psmisc
         pkgs.procps
+        # systemctl, for the commands this runs
+        pkgs.systemd
       ];
       text = ''
         ${helpers.timeGreeting {

@@ -1,5 +1,6 @@
 {
   config,
+  helpers,
   pkgs,
   systemArgs,
   ...
@@ -9,20 +10,21 @@ in {
   # `mpris-hyprlock --title|--artist|...` prints one field. `--write-cache DIR`
   # computes everything once and writes one file per field, which is what the
   # hyprlock-mpris-cache service does on every player change.
-  mpris-hyprlock =
-    pkgs.writeShellScript "mpris-hyprlock"
-    ''
+  mpris-hyprlock = helpers.mkScript {
+    name = "mpris-hyprlock";
+    runtimeInputs = [pkgs.coreutils pkgs.gawk pkgs.gnugrep];
+    text = ''
       # Cheap path for hyprlock labels: just print what the cache service wrote
       if [ "''${1-}" = "--read" ]; then
-        exec ${pkgs.coreutils}/bin/cat "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris/$2" 2>/dev/null
+        exec ${pkgs.coreutils}/bin/cat "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris/''${2-}" 2>/dev/null
       fi
 
-      players=$(${pkgs.playerctl}/bin/playerctl -l 2>/dev/null)
+      players=$(${pkgs.playerctl}/bin/playerctl -l 2>/dev/null || true)
 
       if [ -z "$players" ]; then
         if [ "''${1-}" = "--write-cache" ]; then
           for field in title artist length source arturl; do
-            : > "$2/$field"
+            : > "''${2-}/$field"
           done
           exit 0
         fi
@@ -34,7 +36,7 @@ in {
       SOURCE_ICON="   "
 
       for player in $players; do
-        status=$(${pkgs.playerctl}/bin/playerctl -p "$player" status 2>/dev/null)
+        status=$(${pkgs.playerctl}/bin/playerctl -p "$player" status 2>/dev/null || true)
         if [ "$status" = "Playing" ]; then
           PLAYER="$player"
           break
@@ -43,7 +45,7 @@ in {
 
       if [[ -z "$PLAYER" ]]; then
         for player in $players; do
-          status=$(${pkgs.playerctl}/bin/playerctl -p "$player" status 2>/dev/null)
+          status=$(${pkgs.playerctl}/bin/playerctl -p "$player" status 2>/dev/null || true)
           if [ "$status" = "Paused" ]; then
             PLAYER="$player"
             break
@@ -52,16 +54,21 @@ in {
       fi
 
       if [[ -z "$PLAYER" ]]; then
-      	PLAYER="$(${pkgs.playerctl}/bin/playerctl metadata | head -n 1 | awk -F' ' '{print $1}')"
+      	PLAYER="$(${pkgs.playerctl}/bin/playerctl metadata | head -n 1 | awk -F' ' '{print $1}' || true)"
       fi
 
+      # Empty output, not a failure, when the player lacks the field
       get_metadata() {
-      	${pkgs.playerctl}/bin/playerctl --player=$PLAYER metadata --format "{{ $1 }}" 2>/dev/null
+      	${pkgs.playerctl}/bin/playerctl --player=$PLAYER metadata --format "{{ $1 }}" 2>/dev/null || true
+      }
+
+      # grep reads all of playerctl's output, so pipefail can't trip on SIGPIPE
+      is_playing() {
+        ${pkgs.playerctl}/bin/playerctl --player=$PLAYER status | grep "Playing" >/dev/null
       }
 
       get_status_icon() {
-        OUTPUT=$(${pkgs.playerctl}/bin/playerctl --player=$PLAYER status | grep -q "Playing")
-        if [[ $? -eq 0 ]]; then
+        if is_playing; then
           echo "  "
         else
           echo "  "
@@ -69,8 +76,7 @@ in {
       }
 
       get_status_text() {
-        OUTPUT=$(${pkgs.playerctl}/bin/playerctl --player=$PLAYER status | grep -q "Playing")
-        if [[ $? -eq 0 ]]; then
+        if is_playing; then
           echo ""
         else
           echo "(paused)"
@@ -99,12 +105,12 @@ in {
         elif [[ "$url" == http* ]]; then
           url_hash=$(echo -n "$url" | sha256sum | cut -d ' ' -f 1)
           ART_DIR="''${XDG_CACHE_HOME:-$HOME/.cache}/hyprlock-art"
-          mkdir -p "$ART_DIR"
+          mkdir -p "$ART_DIR" || true
           ART_PATH="$ART_DIR/''${url_hash}.jpeg"
           if [ ! -f "$ART_PATH" ]; then
-            tmp=$(mktemp "$ART_DIR/.dl.XXXXXX")
+            tmp=$(mktemp "$ART_DIR/.dl.XXXXXX" || true)
             if ${pkgs.wget}/bin/wget -q --timeout=2 --tries=1 -O "$tmp" "$url"; then
-              mv "$tmp" "$ART_PATH"
+              mv "$tmp" "$ART_PATH" || true
             else
               rm -f "$tmp"
               ART_PATH=""
@@ -114,11 +120,11 @@ in {
       fi
 
       if [[ -n "$ART_PATH" && -f "$ART_PATH" ]]; then
-        dimensions=$(${pkgs.imagemagick}/bin/identify -format "%w %h" "$ART_PATH" 2>/dev/null)
+        dimensions=$(${pkgs.imagemagick}/bin/identify -format "%w %h" "$ART_PATH" 2>/dev/null || true)
         if [[ -n "$dimensions" ]]; then
           width=$(echo "$dimensions" | cut -d ' ' -f 1)
           height=$(echo "$dimensions" | cut -d ' ' -f 2)
-          is_widescreen=$(echo "scale=2; $width / $height > 1.4" | ${pkgs.bc}/bin/bc)
+          is_widescreen=$(echo "scale=2; $width / $height > 1.4" | ${pkgs.bc}/bin/bc || true)
           if [[ "$is_widescreen" -eq 1 ]]; then
             SPACING="                     "
           fi
@@ -182,13 +188,14 @@ in {
       esac
       }
 
-      if [ "$1" = "--write-cache" ]; then
+      if [ "''${1-}" = "--write-cache" ]; then
         for name in title artist length source arturl; do
-          field "--$name" > "$2/.$name.tmp"
-          mv "$2/.$name.tmp" "$2/$name"
+          field "--$name" > "''${2-}/.$name.tmp"
+          mv "''${2-}/.$name.tmp" "''${2-}/$name"
         done
       else
-        field "$1"
+        field "''${1-}"
       fi
     '';
+  };
 }

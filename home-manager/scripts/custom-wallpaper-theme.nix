@@ -6,10 +6,11 @@
   systemArgs,
   ...
 }: {
-  custom-wallpaper-theme =
-    pkgs.writeShellScript "custom-wallpaper-theme"
-    ''
-      case "$1" in
+  custom-wallpaper-theme = helpers.mkScript {
+    name = "custom-wallpaper-theme";
+    runtimeInputs = [pkgs.coreutils];
+    text = ''
+      case "''${1:-}" in
         New_York_from_Staten_Island.jpg)
           PRIMARY_COLOR_HEX="#E8A88C"
           SECONDARY_COLOR_HEX="#9F8FB5"
@@ -224,10 +225,11 @@
         printf "set -g @jump-fg-color '%s'\n" "\\e[1m\\e[38;2;''${PRIMARY_RGB_SEMICOLON}m"
       } > "$HOME/.theme/tmux/colors.conf"
 
-      export TMUX_TMPDIR="/run/user/$(id -u)"
+      TMUX_TMPDIR="/run/user/$(id -u)"
+      export TMUX_TMPDIR
       if ${lib.getExe pkgs.tmux} info &> /dev/null; then
-        ${lib.getExe pkgs.tmux} source-file "$HOME/.config/tmux/tmux.conf"
-        ${lib.getExe pkgs.tmux} refresh-client -S
+        ${lib.getExe pkgs.tmux} source-file "$HOME/.config/tmux/tmux.conf" || true
+        ${lib.getExe pkgs.tmux} refresh-client -S || true
       fi
 
       OBSIDIAN_APPEARANCE_JSON="$HOME/Documents/${systemArgs.obsidianVault or "Obsidian Vault"}/.obsidian/appearance.json"
@@ -254,4 +256,5 @@
           ${pkgs.swaynotificationcenter}/bin/swaync-client -rs
         ''}
     '';
+  };
 }

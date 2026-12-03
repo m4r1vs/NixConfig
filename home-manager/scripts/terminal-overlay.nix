@@ -14,7 +14,7 @@
   */
   terminal-overlay = helpers.mkScript {
     name = "terminal-overlay";
-    runtimeInputs = [pkgs.hyprland pkgs.jq pkgs.procps];
+    runtimeInputs = [pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.hyprland pkgs.jq pkgs.procps];
     text = ''
       class=$1
       shift

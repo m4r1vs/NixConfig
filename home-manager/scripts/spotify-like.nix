@@ -6,7 +6,7 @@
 }: {
   spotify-like = helpers.mkScript {
     name = "spotify-like";
-    runtimeInputs = [pkgs.spotify-player pkgs.jq];
+    runtimeInputs = [pkgs.coreutils pkgs.spotify-player pkgs.jq];
     text = ''
       notify() {
         ${scripts.nixos-notify} \

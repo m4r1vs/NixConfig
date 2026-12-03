@@ -32,7 +32,6 @@ in {
     runtimeInputs = [
       pkgs.coreutils
       pkgs.jq
-      pkgs.libnotify
       pkgs.procps
     ];
     text =
@@ -135,9 +134,9 @@ in {
           if speak_json=$(${heyComputer} speak toggle --json 2>/dev/null); then
             enabled=$(jq -r '.enabled // false' <<<"$speak_json" 2>/dev/null || printf 'false')
             if [ "$enabled" = "true" ]; then
-              notify-send -e --app-name=hey-computer --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: ON" || true
+              ${scripts.nixos-notify} -e --app-name=hey-computer --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: ON" || true
             else
-              notify-send -e --app-name=hey-computer --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: OFF" || true
+              ${scripts.nixos-notify} -e --app-name=hey-computer --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: OFF" || true
             fi
           fi
           wake_watcher

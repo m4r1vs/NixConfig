@@ -1,6 +1,7 @@
 {
   pkgs,
   helpers,
+  scripts,
   ...
 }: {
   volume-change-notify = helpers.mkScript {
@@ -8,7 +9,6 @@
     runtimeInputs = [
       pkgs.coreutils
       pkgs.gawk
-      pkgs.libnotify
       pkgs.pulseaudio
       pkgs.wireplumber
     ];
@@ -33,10 +33,10 @@
                   device_name=$(wpctl inspect @DEFAULT_SINK@ 2>/dev/null | awk -F'"' '/node\.description/ && !found { print $2; found = 1 }' || true)
                   device_name="''${device_name:-Audio}"
                   if [[ "$volume_output" == *"[MUTED]"* ]]; then
-                    notify-send -u low -e -t 1600 -h int:value:0 -h string:synchronous:volume-change-notify "$device_name" "Muted  " || true
+                    ${scripts.nixos-notify} -u low -e -t 1600 -h int:value:0 -h string:synchronous:volume-change-notify "$device_name" "Muted  " || true
                   elif [[ "$volume_output" =~ ^Volume:\ ([0-9]+)\.([0-9]{2}) ]]; then
                     vol_pct=$((10#''${BASH_REMATCH[1]}''${BASH_REMATCH[2]}))
-                    notify-send -u low -e -t 1600 -h "int:value:$vol_pct" -h string:synchronous:volume-change-notify "$device_name" "''${vol_pct}%" || true
+                    ${scripts.nixos-notify} -u low -e -t 1600 -h "int:value:$vol_pct" -h string:synchronous:volume-change-notify "$device_name" "''${vol_pct}%" || true
                   fi
                 fi
                 ;;

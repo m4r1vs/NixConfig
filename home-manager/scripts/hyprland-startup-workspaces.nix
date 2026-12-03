@@ -13,8 +13,9 @@
   apps = lib.filter (app: app.command != null) cfg.startupApps;
   # With the Lua config, `hyprctl dispatch X` evaluates `hl.dispatch(X)`, so the
   # argument must be a Lua dispatcher expression. hyprctl prints Lua errors but
-  # still exits 0.
-  dispatch = lua: "hyprctl dispatch ${lib.escapeShellArg lua}";
+  # still exits 0. It fails only without a Hyprland socket, which must not stop
+  # the rest of the startup.
+  dispatch = lua: "hyprctl dispatch ${lib.escapeShellArg lua} || true";
   exec = cmd: dispatch "hl.dsp.exec_cmd(${toLua cmd})";
   workspace = ws: dispatch "hl.dsp.focus({ workspace = ${toString ws} })";
   # An app that no window rule recognises is put on its workspace as it starts
@@ -34,54 +35,55 @@
       else "1"
     }'';
 in {
-  hyprland-startup-workspaces =
-    pkgs.writeShellScript "hyprland-startup-workspaces"
-    # bash
-    ''
-      export PATH=${lib.makeBinPath [pkgs.hyprland pkgs.gnugrep]}:$PATH
+  hyprland-startup-workspaces = helpers.mkScript {
+    name = "hyprland-startup-workspaces";
+    runtimeInputs = [pkgs.hyprland pkgs.coreutils];
+    text =
+      # bash
+      ''
+        ${helpers.timeGreeting {
+          slots = [
+            {
+              from = 5;
+              to = 12;
+              text = "Good Morning  ";
+            }
+            {
+              from = 12;
+              to = 18;
+              text = "Good Afternoon  ";
+            }
+            {
+              from = 18;
+              to = 23;
+              text = "Good Evening 󰖚 ";
+            }
+          ];
+          night = "Hello, Nightowl 󰖔 ";
+        }}
+        ${helpers.keyringState}
+        WELCOME_STRING=$(time_greeting)
 
-      ${helpers.timeGreeting {
-        slots = [
-          {
-            from = 5;
-            to = 12;
-            text = "Good Morning  ";
-          }
-          {
-            from = 12;
-            to = 18;
-            text = "Good Afternoon  ";
-          }
-          {
-            from = 18;
-            to = 23;
-            text = "Good Evening 󰖚 ";
-          }
-        ];
-        night = "Hello, Nightowl 󰖔 ";
-      }}
-      ${helpers.keyringState}
-      WELCOME_STRING=$(time_greeting)
+        # Wait until keyring is unlocked to avoid gnome-keyring popup
+        until [ "$(keyring_state)" = unlocked ]; do
+          if [ -z "''${asked_to_unlock-}" ]; then
+            ${scripts.nixos-notify} -u low -i "${../../assets/nix-flake/at-door.svg}" -e -t 12000 -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..." || true
+            asked_to_unlock=1
+          fi
+          sleep 0.5
+        done
 
-      # Wait until keyring is unlocked to avoid gnome-keyring popup
-      until [ "$(keyring_state)" = unlocked ]; do
-        if [ -z "''${asked_to_unlock-}" ]; then
-          ${scripts.nixos-notify} -u low -i "${../../assets/nix-flake/at-door.svg}" -e -t 12000 -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..."
-          asked_to_unlock=1
-        fi
-        sleep 0.5
-      done
+        ${scripts.nixos-notify} -u low -e -t 12000 -h string:synchronous:startup-script "$WELCOME_STRING" "Let me get everything running for you..." || true
 
-      ${scripts.nixos-notify} -u low -e -t 12000 -h string:synchronous:startup-script "$WELCOME_STRING" "Let me get everything running for you..."
+        ${exec (lib.getExe pkgs.waybar)}
+        ${lib.concatMapStringsSep "\n" launch apps}
 
-      ${exec (lib.getExe pkgs.waybar)}
-      ${lib.concatMapStringsSep "\n" launch apps}
+        sleep 2
+        ${lib.concatStringsSep "\n" (lib.imap0 visit stops)}
+        ${lib.optionalString (numbered != []) (workspace (lib.head numbered))}
+        ${scripts.nixos-notify} -u low -e -t 3000 -h string:synchronous:startup-script "You're ready to go 󱓟 " || true
 
-      sleep 2
-      ${lib.concatStringsSep "\n" (lib.imap0 visit stops)}
-      ${lib.optionalString (numbered != []) (workspace (lib.head numbered))}
-      ${scripts.nixos-notify} -u low -e -t 3000 -h string:synchronous:startup-script "You're ready to go 󱓟 "
-
-      exit 0
-    '';
+        exit 0
+      '';
+  };
 }

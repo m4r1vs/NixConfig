@@ -1,12 +1,13 @@
 {
+  helpers,
   host,
   pkgs,
   systemArgs,
   ...
 }: {
-  nixos-notify =
-    pkgs.writeShellScript "nixos-notify"
-    (
+  nixos-notify = helpers.mkScript {
+    name = "nixos-notify";
+    text =
       if host.isDarwin
       then
         # bash
@@ -55,6 +56,6 @@
         #bash
         ''
           ${pkgs.libnotify}/bin/notify-send --app-name="${systemArgs.hostname}" "$@"
-        ''
-    );
+        '';
+  };
 }

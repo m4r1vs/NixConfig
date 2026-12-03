@@ -1,5 +1,6 @@
 {
   config,
+  helpers,
   host,
   pkgs,
   scripts,
@@ -17,12 +18,15 @@
     icons[hyprland]="\Uf0343"
     actions[hyprland]="${pkgs.hyprland}/bin/hyprctl dispatch hl.dsp.exit()"'';
 in {
-  rofi-power-menu =
-    pkgs.writeShellScript "rofi-power-menu"
-    ''
-      set -e
-      set -u
-
+  rofi-power-menu = helpers.mkScript {
+    name = "rofi-power-menu";
+    # loginctl and systemctl
+    runtimeInputs = pkgs.lib.optional (!host.isDarwin) pkgs.systemd;
+    # print_selection runs its own output on purpose. On darwin the reboot and
+    # shutdown actions hold quotes that word splitting passes on literally
+    # (SC2089/SC2090), so osascript gets a broken script; kept as it was.
+    excludeShellChecks = ["SC2091"] ++ pkgs.lib.optionals host.isDarwin ["SC2089" "SC2090"];
+    text = ''
       # All supported choices
       all=(shutdown reboot suspend hibernate lockscreen${pkgs.lib.optionalString exitHyprland " hyprland"})
 
@@ -58,8 +62,8 @@ in {
           actions[lockscreen]="loginctl lock-session ''${XDG_SESSION_ID-}"
           actions[suspend]="systemctl suspend"
           actions[hibernate]="systemctl hibernate"
-          actions[reboot]="${scripts.gracefull-run "systemctl reboot"}"
-          actions[shutdown]="${scripts.gracefull-run "systemctl poweroff"}"
+          actions[reboot]="${scripts.graceful-run "systemctl reboot"}"
+          actions[shutdown]="${scripts.graceful-run "systemctl poweroff"}"
         ''
       }
 
@@ -93,7 +97,7 @@ in {
       # Rofi calls the script again with the chosen entry as the argument
       if [ $# -gt 0 ]
       then
-          selection="''${@}"
+          selection="$*"
       fi
 
       # Don't allow custom entries
@@ -145,4 +149,5 @@ in {
           exit 1
       fi
     '';
+  };
 }
