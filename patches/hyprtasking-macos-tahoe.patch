@@ -209,7 +209,7 @@ index 0dd6b47..733a1de 100644
      virtual void on_hide(CallbackFun on_complete = nullptr) = 0;
      virtual void
 diff --git a/src/layout/linear.cpp b/src/layout/linear.cpp
-index 0ec2e85..4d1cb39 100644
+index 0ec2e85..dfd334b 100644
 --- a/src/layout/linear.cpp
 +++ b/src/layout/linear.cpp
 @@ -1,6 +1,14 @@
@@ -510,11 +510,9 @@ index 0ec2e85..4d1cb39 100644
 -        true
 -    );
 -    big_ws->setVisible(true);
-+    rendering_thumbnail_ws = WORKSPACE_INVALID;
-+    rendering_neighbor_ws = WORKSPACE_INVALID;
- 
-     // use pixel size for geometry
-     CBox mon_box = {{0, 0}, monitor->m_pixelSize};
+-
+-    // use pixel size for geometry
+-    CBox mon_box = {{0, 0}, monitor->m_pixelSize};
 -    // Render the current workspace on the screen
 -    ((render_workspace_t)(render_workspace_hook->m_original))(
 -        g_pHyprRenderer.get(),
@@ -524,22 +522,12 @@ index 0ec2e85..4d1cb39 100644
 -        time,
 -        mon_box
 -    );
- 
--    // add blur/dim over the original workspace
--    CRectPassElement::SRectData blur_data;
--    blur_data.color = CHyprColor(0, 0, 0, dim_opacity->value());
--    blur_data.box = mon_box;
--    blur_data.blur = (bool)HTConfig::value<Config::INTEGER>("linear:blur");
--    blur_data.blurA = blur_strength->value();
--    IHyprRenderer::addPassElement(ctx, makeUnique<CRectPassElement>(blur_data));
--
--    Animation::Workspace::startAnimation(
--        start_workspace,
--        Animation::Workspace::ANIMATION_TYPE_OUT,
--        false,
--        true
--    );
--    big_ws->setVisible(false);
++    rendering_thumbnail_ws = WORKSPACE_INVALID;
++    rendering_neighbor_ws = WORKSPACE_INVALID;
++
++    // use transformed size for geometry (matches Hyprland 0.57+ render space)
++    CBox mon_box = {{0, 0}, monitor->m_transformedSize};
++
 +    // 1. Static full-size wallpaper and bottom layers (1:1 scale, never zoomed)
 +    ((render_background_t)render_background)(g_pHyprRenderer.get(), ctx, monitor);
 +    for (auto const& ls : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND]) {
@@ -781,11 +769,26 @@ index 0ec2e85..4d1cb39 100644
 +                g_pHyprRenderer.get(), ctx, locked, monitor, time, false, false, false
 +            );
 +    }
-+
+ 
+-    // add blur/dim over the original workspace
+-    CRectPassElement::SRectData blur_data;
+-    blur_data.color = CHyprColor(0, 0, 0, dim_opacity->value());
+-    blur_data.box = mon_box;
+-    blur_data.blur = (bool)HTConfig::value<Config::INTEGER>("linear:blur");
+-    blur_data.blurA = blur_strength->value();
+-    IHyprRenderer::addPassElement(ctx, makeUnique<CRectPassElement>(blur_data));
+-
+-    Animation::Workspace::startAnimation(
+-        start_workspace,
+-        Animation::Workspace::ANIMATION_TYPE_OUT,
+-        false,
+-        true
+-    );
+-    big_ws->setVisible(false);
      rendering_standard_ws = false;
  
      CBox view_box = {
-@@ -387,59 +766,131 @@ void HTLayoutLinear::render(CRenderContext& ctx) {
+@@ -387,59 +766,129 @@ void HTLayoutLinear::render(CRenderContext& ctx) {
      };
  
      CRectPassElement::SRectData data;
@@ -884,8 +887,6 @@ index 0ec2e85..4d1cb39 100644
 +
 +            const float ws_scale = ws_layout.box.w / monitor->m_transformedSize.x;
 +            CBox render_box = {ws_layout.box.pos() / ws_scale, ws_layout.box.size()};
-+            if (monitor->m_transform % 2 == 1)
-+                std::swap(render_box.w, render_box.h);
 +
 +            rendering_thumbnail_ws = ws_id;
 +            if (workspace != nullptr) {
