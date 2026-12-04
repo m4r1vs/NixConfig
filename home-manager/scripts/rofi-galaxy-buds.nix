@@ -21,6 +21,8 @@
     text =
       # bash
       ''
+        ${helpers.rofiPlaceholder}
+
         default_mac="8C:A3:EC:E5:8C:99"
         gbc="${pkgs.galaxy-buds-client}/bin/GalaxyBudsClient"
         icon="${pkgs.papirus-icon-theme}/share/icons/Papirus/48x48/devices/audio-headset.svg"
@@ -133,7 +135,7 @@
           fi
         fi
 
-        # Build status header for Rofi placeholder
+        # Build status header for Rofi -mesg banner
         status_parts=("$dev_name")
         if [ "$connected" = "true" ]; then
           if [ -n "$gbc_battery" ]; then
@@ -147,7 +149,7 @@
         else
           status_parts+=("Disconnected")
         fi
-        status_label=$(IFS='·'; printf '%s' "''${status_parts[*]}" | sed 's/·/ · /g; s/"//g')
+        status_label=$(IFS='|'; printf '%s' "''${status_parts[*]}" | sed 's/|/ • /g')
 
         # Build menu rows: Connect/Disconnect is ALWAYS first for instant quick-connect
         entries=()
@@ -229,7 +231,8 @@
         fi
 
         chosen=$(printf '%s\n' "''${entries[@]}" | rofi -dmenu -i -p "Galaxy Buds" \
-          -theme-str "entry {placeholder:\"''${status_label}\";}window{padding: 32% 36%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}") || exit 0
+          -mesg "$(pango_escape "$status_label")" \
+          -theme-str 'entry {placeholder:"Galaxy Buds...";}mainbox{padding: 32% 36%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}') || exit 0
 
         [ -z "$chosen" ] && exit 0
 
@@ -264,8 +267,10 @@
               | "\(.name)\t\(.description)"
             ')
 
+            codec_mesg="$dev_name''${cur_codec:+ • Current: $cur_codec}"
             picked_profile=$(printf '%s\n' "''${profile_entries[@]}" | rofi -dmenu -i -p "Audio Codec" \
-              -theme-str "entry {placeholder:\"Select profile for ''${dev_name}...\";}window{padding: 34% 34%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}") || exit 0
+              -mesg "$(pango_escape "$codec_mesg")" \
+              -theme-str 'entry {placeholder:"Select audio profile...";}mainbox{padding: 34% 34%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}') || exit 0
             [ -z "$picked_profile" ] && exit 0
             if [ -n "''${profile_map[$picked_profile]+x}" ]; then
               exec ${scripts.connect-galaxy-buds} profile "''${profile_map[$picked_profile]}"

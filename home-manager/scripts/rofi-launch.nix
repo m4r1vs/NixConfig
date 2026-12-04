@@ -17,7 +17,7 @@
     ''window { fullscreen: true; padding: 0px; orientation: vertical; children: [ dummy-top, center-row, dummy-bottom ]; }''
     ''dummy-top, dummy-bottom, dummy-left, dummy-right { expand: true; background-color: transparent; }''
     ''center-row { orientation: horizontal; expand: false; background-color: transparent; children: [ dummy-left, mainbox, dummy-right ]; }''
-    ''mainbox { expand: false; width: 680px; children: [ inputbar, listview ]; }''
+    ''mainbox { expand: false; width: 680px; padding: 0px; children: [ inputbar, listview ]; }''
     ''inputbar { padding: 10px 14px; margin: 0px; children: [ entry ]; }''
     ''entry { padding: 0px; margin: 0px; }''
     ''icon-current-entry { enabled: false; }''
@@ -39,7 +39,7 @@ in {
         export PATH="${pkgs.rofi}/bin:/usr/bin:$PATH"
         case "''${1:-}" in
           ssh)
-            ${pkgs.rofi}/bin/rofi -show ssh -theme-str "entry{placeholder:\"SSH into a Remote...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}window{padding: 38% 42%;}"
+            ${pkgs.rofi}/bin/rofi -show ssh -theme-str "entry{placeholder:\"SSH into a Remote...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 42%;}"
             ;;
           search)
             ${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"
@@ -60,7 +60,7 @@ in {
             ${scripts.rofi-wallpaper}
             ;;
           power)
-            ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu} -theme-str "entry {placeholder:\"Power Menu...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}window{padding: 38% 44%;}"
+            ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu} -theme-str "entry {placeholder:\"Power Menu...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 44%;}"
             ;;
           ${lib.optionalString (!host.isDarwin) ''
           bluetooth)
@@ -79,7 +79,7 @@ in {
             ${scripts.rofi-nightlight}
             ;;
           lights)
-            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 50;}window{padding: 32% 36%;}"
+            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"
             ;;
           wifi)
             ${scripts.rofi-wifi}
@@ -308,16 +308,16 @@ in {
             HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"Ask Computer...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
             ;;
           history | tasks)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"Ask Computer History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}window{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"Ask Computer History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
           schedules)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+p" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi schedules:${scripts.rofi-hey-computer-schedules} -show schedules -theme-str "entry {placeholder:\"Scheduled Actions...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}window{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+p" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi schedules:${scripts.rofi-hey-computer-schedules} -show schedules -theme-str "entry {placeholder:\"Scheduled Actions...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
           projects)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+o" -kb-custom-3 "Alt+p" -kb-custom-4 "Alt+a" -kb-custom-5 "Alt+m" -modi projects:${scripts.rofi-hey-computer-projects} -show projects -theme-str "entry {placeholder:\"Ask Computer Projects...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}window{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+o" -kb-custom-3 "Alt+p" -kb-custom-4 "Alt+a" -kb-custom-5 "Alt+m" -modi projects:${scripts.rofi-hey-computer-projects} -show projects -theme-str "entry {placeholder:\"Ask Computer Projects...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
           coding-history | coding)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+c" -kb-custom-2 "Alt+m" -modi coding:${scripts.rofi-coding-history} -show coding -theme-str "entry {placeholder:\"Ask Computer Coding History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}window{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+c" -kb-custom-2 "Alt+m" -modi coding:${scripts.rofi-coding-history} -show coding -theme-str "entry {placeholder:\"Ask Computer Coding History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
         ''}
           obsidian)

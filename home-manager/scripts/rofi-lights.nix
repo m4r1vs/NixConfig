@@ -122,14 +122,16 @@
         render_setup_menu() {
           printf '\000data\037setup\n'
           printf '\000no-custom\037true\n'
-          set_placeholder "Hue Bridge not configured — press Enter to pair"
+          set_placeholder "Hue setup..."
+          set_message "Hue Bridge not configured • Press Enter to pair"
           printf '󰒓  Pair Philips Hue Bridge (openhue setup)\000info\037setup\n'
         }
 
         render_unreachable_menu() {
           printf '\000data\037error\n'
           printf '\000no-custom\037true\n'
-          set_placeholder "Hue Bridge unreachable''${bridge:+ ($bridge)}"
+          set_placeholder "Hue Bridge..."
+          set_message "Hue Bridge unreachable''${bridge:+ ($bridge)}"
           printf '󰑐  Retry connecting to Hue Bridge\000info\037retry\n'
           printf '󰒓  Re-run openhue setup\000info\037setup\n'
         }
@@ -139,6 +141,17 @@
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
           set_placeholder "Select a room..."
+
+          local total_rooms on_rooms
+          total_rooms=$(jq -r '.rooms | length' "$state_file" 2>/dev/null || printf '0')
+          on_rooms=$(jq -r '[.rooms[] | select(.on)] | length' "$state_file" 2>/dev/null || printf '0')
+          if [ "$total_rooms" -eq 0 ]; then
+            set_message "No Hue rooms found"
+          elif [ "$on_rooms" -eq 0 ]; then
+            set_message "All lights off (''${total_rooms} rooms)"
+          else
+            set_message "''${on_rooms} of ''${total_rooms} rooms on"
+          fi
 
           local any_on="false"
           local id name is_on bri active_scene
@@ -201,15 +214,16 @@
           printf '\000no-custom\037false\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
+          set_placeholder "Select action or type brightness %..."
           if [ "$is_on" = "true" ]; then
             if [ -n "$active_scene" ]; then
-              set_placeholder "''${name} · ''${bri}% · ''${active_scene} — or type %"
+              set_message "''${name} • ''${bri}% • ''${active_scene}"
             else
-              set_placeholder "''${name} · ''${bri}% — or type %"
+              set_message "''${name} • ''${bri}%"
             fi
             printf '󰌶  Turn lights off\000info\037off:%s\n' "$room_id"
           else
-            set_placeholder "''${name} · Off — or type %"
+            set_message "''${name} • Off"
             if [ -n "$default_smart" ]; then
               printf '󰌵  Turn lights on  (%s)\000info\037on:%s\n' "$default_smart" "$room_id"
             else

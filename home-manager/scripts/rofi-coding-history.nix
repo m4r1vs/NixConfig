@@ -168,13 +168,14 @@ in {
           printf '\000no-custom\037false\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
+          set_placeholder "Search coding sessions..."
           if [ -n "$search_query" ]; then
-            set_placeholder "Coding Search: ''${search_query} (''${total_count} hits) — Enter jump · Alt+c copy · Alt+m menu"
+            set_message "Search: ''${search_query} (''${total_count} hits) • Enter jump • Alt+c copy • Alt+m menu"
             printf '󰌍  Clear search (back to all coding sessions)\000info\037clear-search\037meta\037clear back reset recent\n'
           elif [ "$live_count" -gt 0 ]; then
-            set_placeholder "Coding History (''${live_count} live) — Enter jump · /search · Alt+c copy · Alt+m menu"
+            set_message "''${live_count} live • Enter jump • /search • Alt+c copy • Alt+m menu"
           else
-            set_placeholder "Coding History — Enter resume · /search · Alt+c copy · Alt+m menu"
+            set_message "Enter resume • /search • Alt+c copy • Alt+m menu"
           fi
 
           if [ "$total_count" -gt 0 ]; then
@@ -258,7 +259,8 @@ in {
           printf '\000data\037menu:%s:%s\n' "$idx" "$prev_data"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Actions (''${cli}): ''${title}"
+          set_placeholder "Session action..."
+          set_message "''${cli}: ''${title}"
 
           printf '󰌌  Jump / Open in tmux\000info\037act-jump:%s\n' "$idx"
           if [ -n "$hc_id" ] && [ "$managed_status" != "exited" ] && [ "$managed_status" != "failed" ]; then

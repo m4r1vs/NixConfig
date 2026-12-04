@@ -158,7 +158,7 @@ in {
             -kb-custom-4 "Alt+m" \
             -modi schedules:${scripts.rofi-hey-computer-schedules} \
             -show schedules \
-            -theme-str 'entry {placeholder:"Scheduled Actions...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}window{padding: 24% 22%;}' \
+            -theme-str 'entry {placeholder:"Scheduled Actions...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}' \
             </dev/null >/dev/null 2>&1 &
         }
 
@@ -222,13 +222,14 @@ in {
           printf '\000no-custom\037false\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
+          set_placeholder "Search history..."
           if [ -n "$search_query" ]; then
-            set_placeholder "Search: ''${search_query} (''${item_count} hits) — Enter open · Alt+r reply · Alt+m menu"
+            set_message "Search: ''${search_query} (''${item_count} hits) • Enter open • Alt+r reply • Alt+m menu"
             printf '󰌍  Clear search (back to recent chats)\000info\037clear-search\037meta\037clear back reset recent\n'
           elif [ "$active_count" -gt 0 ]; then
-            set_placeholder "History (''${active_count} active) — /search · Alt+x cancel · Alt+r reply · Alt+m menu"
+            set_message "''${active_count} active • /search • Alt+x cancel • Alt+r reply • Alt+m menu"
           else
-            set_placeholder "Ask Computer History — /search · Alt+r reply · Alt+c copy · Alt+m menu"
+            set_message "/search • Enter open • Alt+r reply • Alt+c copy • Alt+m menu"
           fi
 
           # Pinned top section: active & queued background tasks (only on main view, or when present)
@@ -354,7 +355,8 @@ in {
           printf '\000data\037task-menu:%s\n' "$task_id"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Task #''${task_id}''${title:+: $title}"
+          set_placeholder "Task action..."
+          set_message "Task #''${task_id}''${title:+ • $title}"
 
           printf '󰜺  Cancel task #%s\000info\037task-cancel:%s\n' "$task_id" "$task_id"
           printf '󰆏  Copy prompt\000info\037task-copy-prompt:%s\n' "$task_id"
@@ -376,7 +378,8 @@ in {
           printf '\000data\037chat-menu:%s\n' "$turn_id"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Actions for #''${turn_id}''${title:+: $title}"
+          set_placeholder "Chat action..."
+          set_message "Chat #''${turn_id}''${title:+ • $title}"
 
           printf '󰕮  Open in Viewer\000info\037chat-open:%s\n' "$turn_id"
           printf '󰏫  Open & Focus Follow-up Composer\000info\037chat-composer:%s\n' "$turn_id"

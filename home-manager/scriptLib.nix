@@ -181,8 +181,8 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     }
   '';
 
-  # Defines rasi_escape and set_placeholder, which sets the input placeholder
-  # of a rofi script mode
+  # Defines rasi_escape, pango_escape, set_placeholder, and set_message for
+  # rofi script modes
   rofiPlaceholder =
     # bash
     ''
@@ -192,6 +192,14 @@ Lives outside scripts/ so it isn't picked up as a script itself.
 
       set_placeholder() {
         printf '\000theme\037entry { placeholder: "%s"; }\n' "$(rasi_escape "$1")"
+      }
+
+      pango_escape() {
+        printf '%s' "$1" | ${pkgs.coreutils}/bin/tr '\r\n' '  ' | ${pkgs.gnused}/bin/sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
+      }
+
+      set_message() {
+        printf '\000message\037%s\n' "$(pango_escape "$1")"
       }
     '';
 

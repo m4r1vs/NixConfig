@@ -40,14 +40,15 @@
           "$opt_warmer" "$opt_cooler" "$opt_dim" "$opt_full")
 
         case "$mode" in
-          auto)   mode_label="Auto · ''${cur_t}K (sun ''${s_elev}°)" ;;
-          off)    mode_label="Off · 6500K" ;;
-          manual) mode_label="Manual · ''${cur_t}K · ''${cur_g}%" ;;
+          auto)   mode_label="Auto • ''${cur_t}K • Sun ''${s_elev}°" ;;
+          off)    mode_label="Off • 6500K" ;;
+          manual) mode_label="Manual • ''${cur_t}K • ''${cur_g}%" ;;
           *)      mode_label="''${cur_t}K" ;;
         esac
 
         chosen=$(printf '%s\n' "$options" | rofi -dmenu -i -p "Night Light" \
-          -theme-str "entry {placeholder:\"''${mode_label} — pick or type Kelvin...\";}window{padding: 32% 36%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}") || exit 0
+          -mesg "$mode_label" \
+          -theme-str 'entry {placeholder:"Pick preset or type Kelvin / %...";}mainbox{padding: 32% 36%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}') || exit 0
 
         [ -z "$chosen" ] && exit 0
 

@@ -67,73 +67,79 @@ in {
         fi
         attach_count=$(( ''${#attach_files[@]} + ''${#attach_images[@]} ))
 
-        # Initial invocation: emit only the dynamic placeholder (zero rows, like calc,
-        # unless HEY_COMPUTER_DEFAULT_PROMPT provides a 1-row Enter default).
+        # Initial invocation: emit dynamic placeholder + optional top message banner
+        # (zero rows, like calc, unless HEY_COMPUTER_DEFAULT_PROMPT provides a 1-row Enter default).
         if [ "$retv" -eq 0 ]; then
           prompt_prefix="''${HEY_COMPUTER_PROMPT_PREFIX:-}"
           default_prompt="''${HEY_COMPUTER_DEFAULT_PROMPT:-}"
           default_label="''${HEY_COMPUTER_DEFAULT_LABEL:-Overview (press Enter)}"
           placeholder="Ask Computer..."
-          if [ -n "$project" ]; then
-            placeholder="Ask Computer [''${project}]..."
-          fi
+          mesg=""
           if status_json=$(${heyComputer} status --json 2>/dev/null); then
-            if parsed=$(jq -r \
+            if mapfile -t parsed_lines < <(jq -r \
               --arg prompt_prefix "$prompt_prefix" \
               --arg reply_to "$reply_to" \
               --arg project "$project" \
               --argjson attach_count "$attach_count" '
-              (if (.background_running // 0) > 0 and (.background_queued // 0) > 0 then
-                  " [\(.background_running) bg, \(.background_queued) queued]"
-                elif (.background_running // 0) > 0 then
-                  " [\(.background_running) bg]"
-                elif (.background_queued // 0) > 0 then
-                  " [\(.background_queued) queued]"
-                else "" end) as $bg
-              | if $prompt_prefix != "" then
-                  if ($prompt_prefix | endswith("...")) then
-                    "\($prompt_prefix | .[0:-3])\($bg)..."
-                  else
-                    "\($prompt_prefix)\($bg)"
-                  end
+              (
+                if $prompt_prefix != "" then
+                  $prompt_prefix
                 elif $reply_to != "" then
-                  "Reply to #\($reply_to)\($bg)..."
-                elif $project != "" then
-                  if $attach_count == 1 then
-                    "Ask Computer [\($project)] about 1 attachment\($bg)..."
-                  elif $attach_count > 1 then
-                    "Ask Computer [\($project)] about \($attach_count) attachments\($bg)..."
-                  else
-                    "Ask Computer [\($project)]\($bg)..."
-                  end
+                  "Reply to #\($reply_to)..."
                 elif $attach_count == 1 then
-                  "Ask Computer about 1 attachment\($bg)..."
+                  "Ask Computer about 1 attachment..."
                 elif $attach_count > 1 then
-                  "Ask Computer about \($attach_count) attachments\($bg)..."
-                elif .running != null then
-                  "Ask Computer (replaces current, or /bg)\($bg)..."
+                  "Ask Computer about \($attach_count) attachments..."
                 elif .follow_up_secs != null then
-                  "Follow up\($bg)..."
-                elif .agent == "locked" then
-                  "Ask Computer (keyring locked)\($bg)..."
-                elif .agent == "starting" then
-                  "Ask Computer (starting…)\($bg)..."
-                elif .agent == "down" then
-                  "Ask Computer (offline)..."
+                  "Follow up..."
                 else
-                  "Ask Computer\($bg)..."
+                  "Ask Computer..."
                 end
-            ' <<<"$status_json" 2>/dev/null); then
-              placeholder="$parsed"
+              ) as $placeholder
+              | (
+                  [
+                    (if $project != "" then "Project: \($project)" else empty end),
+                    (
+                      if .agent == "down" then "Offline"
+                      elif .agent == "locked" then "Keyring locked"
+                      elif .agent == "starting" then "Starting…"
+                      elif .running != null then "Busy (replaces current, or /bg)"
+                      elif .follow_up_secs != null then "Follow-up (\(.follow_up_secs | floor)s)"
+                      else empty
+                      end
+                    ),
+                    (if (.background_running // 0) > 0 then "\(.background_running) bg" else empty end),
+                    (if (.background_queued // 0) > 0 then "\(.background_queued) queued" else empty end),
+                    (if (.speak // false) == true then "Speak: ON" else empty end),
+                    (if .agent != "down" then "/deep · /fast · /bg · !new · /speak" else empty end)
+                  ]
+                  | join(" • ")
+                ) as $mesg
+              | $placeholder, $mesg
+            ' <<<"$status_json" 2>/dev/null) && [ "''${#parsed_lines[@]}" -ge 1 ] && [ -n "''${parsed_lines[0]}" ]; then
+              placeholder="''${parsed_lines[0]}"
+              mesg="''${parsed_lines[1]:-}"
             fi
           else
+            if [ -n "$prompt_prefix" ]; then
+              placeholder="$prompt_prefix"
+            elif [ -n "$reply_to" ]; then
+              placeholder="Reply to #''${reply_to}..."
+            elif [ "$attach_count" -eq 1 ]; then
+              placeholder="Ask Computer about 1 attachment..."
+            elif [ "$attach_count" -gt 1 ]; then
+              placeholder="Ask Computer about ''${attach_count} attachments..."
+            fi
             if [ -n "$project" ]; then
-              placeholder="Ask Computer [''${project}] (offline)..."
+              mesg="Project: ''${project} • Offline"
             else
-              placeholder="Ask Computer (offline)..."
+              mesg="Offline"
             fi
           fi
           set_placeholder "$placeholder"
+          if [ -n "$mesg" ]; then
+            set_message "$mesg"
+          fi
           if [ -n "$default_prompt" ]; then
             printf '%s\0info\037__hc_default__\n' "$default_label"
           fi

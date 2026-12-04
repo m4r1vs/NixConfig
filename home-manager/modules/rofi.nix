@@ -81,6 +81,23 @@ in {
             }
           '';
       };
+      # Heal stale hard-linked store symlinks created by older custom-dark-light-theme (`ln -f`)
+      home.activation.fixRofiCurrentThemeLink = lib.hm.dag.entryAfter ["writeBoundary"] ''
+        rofi_current="$HOME/.theme/rofi/current.rasi"
+        if [ -L "$rofi_current" ]; then
+          target="$(readlink "$rofi_current" || true)"
+          case "$target" in
+            /nix/store/*)
+              mode="$(cat "$HOME/.theme/mode" 2>/dev/null || echo dark)"
+              case "$mode" in
+                light) mode="light" ;;
+                *) mode="dark" ;;
+              esac
+              run ln -sfn "$HOME/.theme/rofi/$mode.rasi" "$rofi_current"
+              ;;
+          esac
+        fi
+      '';
       xdg.desktopEntries = {
         rofi = {
           name = "Rofi";
@@ -131,11 +148,16 @@ in {
               transparency: "real";
               fullscreen: true;
               orientation: vertical;
-              padding: 27.5% 31.5%;
+              padding: 0px;
+              children: [ message, mainbox ];
             }
 
             mainbox {
+              expand: true;
+              background-color: transparent;
               border-radius: 4px;
+              padding: 27.5% 31.5%;
+              children: [ inputbar, listview ];
             }
 
             icon-current-entry {
@@ -195,6 +217,23 @@ in {
             }
 
             @import "${config.home.homeDirectory}/.theme/rofi/current.rasi"
+
+            message {
+              expand: false;
+              background-color: transparent;
+              border: 0px;
+              border-radius: 0px;
+              margin: 0px;
+              padding: 48px 16px 0px 16px;
+            }
+
+            textbox {
+              background-color: transparent;
+              text-color: #FFFFFF;
+              vertical-align: 0.5;
+              horizontal-align: 0.5;
+              highlight: none;
+            }
           '');
       };
     })

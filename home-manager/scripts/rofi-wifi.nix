@@ -8,6 +8,8 @@
     name = "rofi-wifi";
     runtimeInputs = with pkgs; [networkmanager rofi coreutils gnugrep gawk gnused];
     text = ''
+      ${helpers.rofiPlaceholder}
+
       # A failed notification or nmcli call never ends the menu early, and
       # cancelling rofi (exit 1) reads as an empty choice
       notify() {
@@ -17,7 +19,7 @@
       check_wifi_status() {
           status=$(nmcli radio wifi || true)
           if [ "$status" = "disabled" ]; then
-              chosen=$(echo -e "󰤮 Enable Wi-Fi\n󰈆 Exit" | rofi -dmenu -i -p "Wi-Fi is Off" -theme-str 'window {width: 15em;} listview {lines: 2;}' || true)
+              chosen=$(echo -e "󰤮 Enable Wi-Fi\n󰈆 Exit" | rofi -dmenu -i -p "Wi-Fi is Off" -mesg "Wi-Fi is Off" -theme-str 'window {width: 15em;} listview {lines: 2;}' || true)
               if [ "$chosen" = "󰤮 Enable Wi-Fi" ]; then
                   nmcli radio wifi on || true
                   sleep 2
@@ -92,10 +94,17 @@
               }
           }' | sort -t'|' -k1,1rn | cut -d'|' -f2- || true)
 
+          active_ssid=$(printf '%s\n' "$raw_list" | gawk -F'|' '$1 == "*" && $2 != "" { print $2; exit }' || true)
+          if [ -n "$active_ssid" ]; then
+              wifi_mesg="Connected: $active_ssid"
+          else
+              wifi_mesg="Not connected"
+          fi
+
           # Add manual options
           options="$formatted_list\n󰤮 Disable Wi-Fi\n󰈆 Exit"
 
-          chosen=$(echo -e "$options" | rofi -dmenu -i -p "Wi-Fi" -theme-str 'entry{placeholder:"󰖩  Search Networks...";} window{width: 30em;}' || true)
+          chosen=$(echo -e "$options" | rofi -dmenu -i -p "Wi-Fi" -mesg "$(pango_escape "$wifi_mesg")" -theme-str 'entry{placeholder:"󰖩  Search Networks...";} window{width: 30em;}' || true)
 
           if [ -z "$chosen" ] || [ "$chosen" = "󰈆 Exit" ]; then
               exit 0
@@ -133,7 +142,7 @@
           else
               # New network, check if secure
               if grep -q "" <<<"$chosen"; then
-                  PASSWORD=$(rofi -dmenu -password -p "Password for $SSID" -theme-str 'window{width: 20em;} listview{enabled: false;}' || true)
+                  PASSWORD=$(rofi -dmenu -password -p "Password for $SSID" -mesg "$(pango_escape "Password for $SSID")" -theme-str 'entry{placeholder:"Enter Wi-Fi password...";} window{width: 20em;} listview{enabled: false;}' || true)
                   if [ -z "$PASSWORD" ]; then
                       exit 0
                   fi

@@ -4,7 +4,11 @@
   ...
 }: {
   rofi-bluetooth = pkgs.writeShellScript "rofi-bluetooth" ''
-    export PATH=${lib.makeBinPath (with pkgs; [bluez util-linux procps coreutils gnugrep])}:$PATH
+    export PATH=${lib.makeBinPath (with pkgs; [bluez util-linux procps coreutils gnugrep gnused])}:$PATH
+
+    pango_escape() {
+        printf '%s' "$1" | tr '\r\n' '  ' | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
+    }
 
     divider=""
     goback="󰌍 Back"
@@ -174,18 +178,23 @@
         device_name=$(echo "$device" | cut -d ' ' -f 3-)
         mac=$(echo "$device" | cut -d ' ' -f 2)
 
-        # Build options
-        if device_connected "$mac"; then
+        # Build options and status banner
+        device_info=$(bluetoothctl info "$mac")
+        if echo "$device_info" | grep -q "Connected: yes"; then
             connected="󰄳 Connected"
+            conn_status="Connected"
         else
             connected="󰄰 Connected"
+            conn_status="Disconnected"
         fi
+        bat_pct=$(echo "$device_info" | sed -nE 's/.*Battery Percentage:.*\(([0-9]+)\).*/\1/p' | head -n 1)
+        device_mesg="$device_name • $conn_status''${bat_pct:+ • ''${bat_pct}%} • $mac"
         paired=$(device_paired "$mac")
         trusted=$(device_trusted "$mac")
         options="$connected\n$paired\n$trusted\n$goback\n󰈆 Exit"
 
         # Open rofi menu, read chosen option
-        chosen="$(echo -e "$options" | $rofi_command -dmenu -i -theme-str "entry{placeholder:\"󰂯 $device_name...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}window{padding: 40% 38%;}")"
+        chosen="$(echo -e "$options" | $rofi_command -dmenu -i -mesg "$(pango_escape "$device_mesg")" -theme-str "entry{placeholder:\"󰂯 Device actions...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}mainbox{padding: 40% 38%;}")"
         # Match chosen option to command
         case "$chosen" in
             "" | "$divider")
@@ -223,13 +232,27 @@
 
             # Options passed to rofi
             options="$devices\n$power\n$scan\n$pairable\n$discoverable\n󰈆 Exit"
+
+            connected_devs=$(bluetoothctl devices Connected 2>/dev/null | cut -d ' ' -f 3-)
+            connected_count=$(echo "$connected_devs" | grep -c . || true)
+            if [ "$connected_count" -eq 1 ]; then
+                menu_mesg="Bluetooth: On • Connected: $(echo "$connected_devs" | head -n 1)"
+            elif [ "$connected_count" -gt 1 ]; then
+                menu_mesg="Bluetooth: On • $connected_count connected"
+            else
+                menu_mesg="Bluetooth: On • No devices connected"
+            fi
+            if bluetoothctl show | grep -q "Discovering: yes"; then
+                menu_mesg="$menu_mesg • Scanning"
+            fi
         else
             power="󰄰 Power"
             options="$power\n󰈆 Exit"
+            menu_mesg="Bluetooth: Off"
         fi
 
         # Open rofi menu, read chosen option
-        chosen="$(echo -e "$options" | $rofi_command -dmenu -i -theme-str "entry{placeholder:\"󰂯 Select Device or Action...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}window{padding: 36% 38%;}")"
+        chosen="$(echo -e "$options" | $rofi_command -dmenu -i -mesg "$(pango_escape "$menu_mesg")" -theme-str "entry{placeholder:\"󰂯 Select Device or Action...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}mainbox{padding: 36% 38%;}")"
         # Match chosen option to command
         case "$chosen" in
             "" | "$divider")

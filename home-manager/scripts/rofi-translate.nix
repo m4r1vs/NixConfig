@@ -14,8 +14,12 @@
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
   placeholder =
     if hasHeyComputer
-    then "󰗊 text · lang: · lang!: · polish: · slack: · formal: · short:"
-    else "󰗊 Translate text (en) or lang:text (other language)";
+    then "󰗊 Translate or rewrite text..."
+    else "󰗊 Translate text...";
+  mesg =
+    if hasHeyComputer
+    then "lang: • lang!: (LLM) • polish: • slack: • formal: • casual: • short: • bullets:"
+    else "en (default) • lang:text for target language";
 in {
   rofi-translate = helpers.mkScript {
     name = "rofi-translate";
@@ -100,7 +104,7 @@ in {
         options+=("󰈆 Exit")
 
         # Using -p "Translate" and allowing custom typing
-        chosen=$(printf '%s\n' "''${options[@]}" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Translate" -theme-str 'entry {placeholder:"${placeholder}";} window {width: 600px;}' || true)
+        chosen=$(printf '%s\n' "''${options[@]}" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Translate" -mesg ${lib.escapeShellArg mesg} -theme-str 'entry {placeholder:"${placeholder}";} window {width: 600px;}' || true)
 
         if [ -z "$chosen" ] || [ "$chosen" = "󰈆 Exit" ]; then
           exit 0

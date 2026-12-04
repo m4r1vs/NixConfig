@@ -24,9 +24,9 @@ in {
         mkdir -p "$HOME/.theme"
         if [[ "''${1:-}" == "dark" ]]; then
           printf 'dark\n' > "$HOME/.theme/mode"
-          ${pkgs.coreutils}/bin/ln -f ~/.theme/rofi/dark.rasi ~/.theme/rofi/current.rasi || true
+          ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/rofi/dark.rasi" "$HOME/.theme/rofi/current.rasi" || true
           ${lib.optionalString hasSwaync ''
-          ${pkgs.coreutils}/bin/ln -f ~/.theme/swaync/style-dark.css ~/.config/swaync/style.css || true
+          ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/swaync/style-dark.css" "$HOME/.config/swaync/style.css" || true
         ''}
           ${lib.optionalString host.isDesktop ''
           HYPRTASKING_BG="0x94${darkBgHex}"
@@ -36,9 +36,9 @@ in {
           NOTIFY_STRING="I'm switching to dark mode 󰏒 "
         elif [[ "''${1:-}" == "light" ]]; then
           printf 'light\n' > "$HOME/.theme/mode"
-          ${pkgs.coreutils}/bin/ln -f ~/.theme/rofi/light.rasi ~/.theme/rofi/current.rasi || true
+          ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/rofi/light.rasi" "$HOME/.theme/rofi/current.rasi" || true
           ${lib.optionalString hasSwaync ''
-          ${pkgs.coreutils}/bin/ln -f ~/.theme/swaync/style-light.css ~/.config/swaync/style.css || true
+          ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/swaync/style-light.css" "$HOME/.config/swaync/style.css" || true
         ''}
           ${lib.optionalString host.isDesktop ''
           HYPRTASKING_BG="0xa8${lightBgHex}"

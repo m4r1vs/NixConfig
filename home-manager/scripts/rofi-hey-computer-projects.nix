@@ -75,13 +75,11 @@ in {
         # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix derivation cycle with rofi-launch.
         launch_rofi_ask_project() {
           local slug="$1"
-          local escaped_slug
-          escaped_slug=$(rasi_escape "$slug")
           nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
             env HEY_COMPUTER_PROJECT="$slug" ${pkgs.rofi}/bin/rofi \
             -modi ask:${scripts.rofi-ask} \
             -show ask \
-            -theme-str "entry {placeholder:\"Ask Computer [''${escaped_slug}]...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}" \
+            -theme-str 'entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}' \
             </dev/null >/dev/null 2>&1 &
         }
 
@@ -118,10 +116,11 @@ in {
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
+          set_placeholder "Search projects..."
           if [ "$view" = "all" ]; then
-            set_placeholder "Projects (all ''${total_count}) — Enter view · Alt+r ask · Alt+o note · Alt+p pin · Alt+a filter · Alt+m menu"
+            set_message "All ''${total_count} projects • Enter view • Alt+r ask • Alt+o note • Alt+p pin • Alt+a active • Alt+m menu"
           else
-            set_placeholder "Projects (''${active_count} active/planning) — Enter view · Alt+r ask · Alt+o note · Alt+p pin · Alt+a all · Alt+m menu"
+            set_message "''${active_count} active/planning • Enter view • Alt+r ask • Alt+o note • Alt+p pin • Alt+a all • Alt+m menu"
           fi
 
           jq -r --arg view "$view" '
@@ -206,7 +205,8 @@ in {
           printf '\000data\037menu:%s:%s\n' "$view" "$slug"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Actions for ''${title:-$slug} [''${status}]"
+          set_placeholder "Project action..."
+          set_message "''${title:-$slug} • ''${status}"
 
           printf '󰕮  Open in Viewer\000info\037act-view:%s\n' "$slug"
           printf '󰚩  Ask Computer in Project\000info\037act-ask:%s\n' "$slug"

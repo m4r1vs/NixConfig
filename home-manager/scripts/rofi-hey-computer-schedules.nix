@@ -151,13 +151,20 @@ in {
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
-          local count="0"
+          local count="0" enabled_count="0" paused_count="0"
           if [ -f "$state_file" ]; then
             count=$(jq -r 'length' "$state_file" 2>/dev/null || printf '0')
+            enabled_count=$(jq -r '[.[] | select(.enabled != false)] | length' "$state_file" 2>/dev/null || printf '0')
+            paused_count=$((count - enabled_count))
           fi
 
           if [ "$count" -gt 0 ]; then
-            set_placeholder "Scheduled Actions — Enter inspect · Alt+r run · Alt+p pause · Alt+m menu"
+            set_placeholder "Search schedules..."
+            local summary="''${enabled_count} active"
+            if [ "$paused_count" -gt 0 ]; then
+              summary="''${summary}, ''${paused_count} paused"
+            fi
+            set_message "''${summary} • Enter inspect • Alt+r run • Alt+p pause • Alt+m menu"
             jq -r '
               ${helpers.heyComputerJq}
               ${helpers.heyComputerScheduleJq}
@@ -225,7 +232,8 @@ in {
               | "\($icon)  \($badge) \($title)\($tail)\u0000info\u001fsched:\($name)\u001fmeta\u001f\($meta)"
             ' "$state_file" 2>/dev/null || true
           else
-            set_placeholder "No scheduled actions found"
+            set_placeholder "Scheduled Actions..."
+            set_message "No scheduled actions found"
           fi
 
           printf '󰕮  Open All Schedules Overview in Viewer\000info\037overview\037meta\037all schedules overview viewer\n'
@@ -242,7 +250,12 @@ in {
           printf '\000data\037sched-menu:%s\n' "$name"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "''${title} (''${name})"
+          set_placeholder "Schedule action..."
+          local status_label="Paused"
+          if [ "$enabled" = "true" ]; then
+            status_label="Active"
+          fi
+          set_message "''${title} (''${name}) • ''${status_label}"
 
           printf '󰕮  Open in Viewer (details & latest output)\000info\037act-open:%s\n' "$name"
           printf '󰐊  Run now\000info\037act-run:%s\n' "$name"
