@@ -265,14 +265,14 @@ in {
                 m = 30;
               };
               interval = 30;
-              format = " {avail}GiB";
+              format = " {avail:.0f}GiB";
               rotate = 0;
-              format-m = " {avail}GiB";
-              format-h = " {avail}GiB";
-              format-c = " {avail}GiB";
+              format-m = " {avail:.0f}GiB";
+              format-h = " {avail:.0f}GiB";
+              format-c = " {avail:.0f}GiB";
               max-length = 14;
               tooltip = true;
-              tooltip-format = " {percentage}%\n {used:0.1f}GB/{total:0.1f}GB";
+              tooltip-format = " {percentage}%\n {used:.0f}GB/{total:.0f}GB";
             };
 
             "custom/os-logo" = {
@@ -450,9 +450,9 @@ in {
 
             disk = {
               interval = 30;
-              format = "󰋊 {free}";
+              format = "󰋊 {free:i}";
               tooltip = true;
-              tooltip-format = "󰋊 {percentage_used}%\n {used}/{total}";
+              tooltip-format = "󰋊 {percentage_used}%\n {used:i}/{total:i}";
             };
 
             pulseaudio = {
