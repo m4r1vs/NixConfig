@@ -19,12 +19,17 @@ in rec {
     scale = 2;
     bitdepth = 10;
     vrr = 1;
-    sdrbrightness = 1.2;
+    sdrbrightness = 1;
     sdr_min_luminance = 0.005;
-    sdr_max_luminance = 300;
+    sdr_max_luminance = 380;
   };
+  # Lower bound for software SDR-in-HDR brightness scaling (upper 50% of the
+  # brightness slider maps 50%..100% -> hdrSdrMinMaxLuminance..settings.sdr_max_luminance).
+  hdrSdrMinMaxLuminance = 80;
+  baseFieldNames = ["output" "position" "scale" "bitdepth" "vrr" "sdrbrightness" "sdr_min_luminance"];
+  formatLuaFields = names:
+    lib.concatMapStringsSep ", " (name: "${name} = ${toLua (settings // {inherit output;}).${name}}") names;
   # `output` and `settings` as the fields of a Lua `hl.monitor({ ... })` call
-  luaFields =
-    lib.concatMapStringsSep ", " (name: "${name} = ${toLua (settings // {inherit output;}).${name}}")
-    ["output" "position" "scale" "bitdepth" "vrr" "sdrbrightness" "sdr_min_luminance" "sdr_max_luminance"];
+  luaFieldsWithoutSdrMax = formatLuaFields baseFieldNames;
+  luaFields = formatLuaFields (baseFieldNames ++ ["sdr_max_luminance"]);
 }

@@ -7,6 +7,7 @@
   lg = helpers.lgUltragear;
   monitorDesc = lg.description;
   monitorBase = lg.luaFields;
+  monitorBaseNoSdrMax = lg.luaFieldsWithoutSdrMax;
   sdrMode = lg.modes.sdr;
   hdrMode = lg.modes.hdr;
 in {
@@ -27,7 +28,7 @@ in {
           hyprctl monitors -j 2>/dev/null \
             | jq -r --arg desc "${monitorDesc}" '
                 [.[] | select(.description == $desc and (.disabled | not))]
-                | if length > 0 then "\(.[0].transform // 0)\t\(.[0].colorManagementPreset // "srgb")" else empty end
+                | if length > 0 then "\(.[0].transform // 0)\t\(.[0].colorManagementPreset // "srgb")\t\(.[0].sdrMaxLuminance // 380)" else empty end
               ' \
             || true
         )
@@ -37,12 +38,12 @@ in {
           exit 0
         fi
 
-        IFS=$'\t' read -r transform preset <<< "$monitor_info"
+        IFS=$'\t' read -r transform preset sdr_max <<< "$monitor_info"
 
         case "$preset" in
           hdr | hdredid)
             mode="${hdrMode}"
-            cm="hdr"
+            cm="$preset"
             ;;
           dp3 | dcip3)
             mode="${sdrMode}"
@@ -67,8 +68,16 @@ in {
             ;;
         esac
 
-        lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "%s", transform = %d })' \
-          '${monitorBase}' "$mode" "$cm" "$next_transform")
+        case "$cm" in
+          hdr | hdredid)
+            lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "%s", transform = %d, sdr_max_luminance = %d })' \
+              '${monitorBaseNoSdrMax}' "$mode" "$cm" "$next_transform" "$sdr_max")
+            ;;
+          *)
+            lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "%s", transform = %d })' \
+              '${monitorBase}' "$mode" "$cm" "$next_transform")
+            ;;
+        esac
         hyprctl eval "$lua_cmd" >/dev/null
         ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-orientation "$title" "$body"
       '';

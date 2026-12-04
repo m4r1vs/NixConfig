@@ -78,7 +78,7 @@ in {
             ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-p3 "SDR sRGB Enabled" "Switched LG 27GM950B-B to SDR sRGB"
             (
               sleep 0.5
-              ${scripts.sync-external-brightness}
+              ${scripts.sync-external-brightness} --force
             ) >/dev/null 2>&1 &
             ;;
           hdr | hdredid)
@@ -92,7 +92,7 @@ in {
               sleep 1.5
               set_osd_mode "${osdModeP3}"
               sleep 0.5
-              ${scripts.sync-external-brightness}
+              ${scripts.sync-external-brightness} --force
             ) >/dev/null 2>&1 &
             ;;
           *)
@@ -103,7 +103,7 @@ in {
             ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-p3 "SDR P3 Enabled" "Switched LG 27GM950B-B to SDR Display P3"
             (
               sleep 0.5
-              ${scripts.sync-external-brightness}
+              ${scripts.sync-external-brightness} --force
             ) >/dev/null 2>&1 &
             ;;
         esac

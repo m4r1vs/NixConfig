@@ -715,7 +715,7 @@ in {
                     hl.exec_cmd(${toLua startupCommand})
                     hl.exec_cmd(${toLua "${scripts.firmware-update-check}"})
                     ${optionalString host.hasPowerProfiles "hl.exec_cmd(${toLua "${scripts.powermode} apply"})"}
-                    ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --debounce"})"}
+                    ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --force --debounce"})"}
                     hl.exec_cmd("hyprctl setcursor Bibata-Modern-Ice 20")
                   end'')
               ];
@@ -727,7 +727,7 @@ in {
                 "monitor.added"
                 (mkLuaInline ''
                   function()
-                    ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --debounce"})"}
+                    ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --force --debounce"})"}
                     ${optionalString config.services.configured.hyprsunset.enable "hl.exec_cmd(${toLua "${scripts.nightlight} sync"})"}
                   end'')
               ];
