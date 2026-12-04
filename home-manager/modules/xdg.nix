@@ -643,6 +643,29 @@ in {
             type = "Application";
             categories = ["Settings" "Network"];
           };
+          rofi-airdrop = mkIf config.programs.configured.airdrop.enable {
+            name = "AirDrop";
+            comment = "Send and receive files or links with nearby Apple devices via Owly";
+            icon = "network-wireless";
+            exec = "${scripts.rofi-launch} airdrop";
+            type = "Application";
+            categories = ["Network" "Utility"];
+            settings = {
+              Keywords = "airdrop;owly;share;send;receive;apple;mac;iphone;nixbook;awdl;transfer;files;";
+            };
+          };
+          toggle-airdrop-visibility = mkIf config.programs.configured.airdrop.enable {
+            name = "Toggle AirDrop Visibility";
+            genericName = "Start or stop receiving via AirDrop";
+            comment = "Toggle AirDrop receive visibility and restore Wi-Fi when turned off";
+            icon = "network-wireless";
+            exec = "${scripts.rofi-airdrop} toggle-receive";
+            type = "Application";
+            categories = ["Network" "Utility"];
+            settings = {
+              Keywords = "airdrop;visibility;receive;toggle;owly;apple;mac;iphone;nixbook;";
+            };
+          };
           rofi-translate = {
             name = "Translator";
             genericName = "SUPER+Shift+T";

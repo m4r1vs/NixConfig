@@ -50,6 +50,13 @@ in {
       enable = true;
       server.enable = true;
     };
+    owly = {
+      enable = true;
+      settings = {
+        allow_untested = true;
+        country = "DE";
+      };
+    };
   };
 
   /*

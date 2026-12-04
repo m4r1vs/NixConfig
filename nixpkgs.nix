@@ -28,6 +28,7 @@ in {
 
         slack-mcp-server = prev.callPackage ./pkgs/slack-mcp-server.nix {};
         google-workspace-mcp = prev.callPackage ./pkgs/google-workspace-mcp {};
+        owly = prev.callPackage ./pkgs/owly.nix {};
         skhd-zig = prev.callPackage ./pkgs/skhd-zig.nix {};
 
         inherit

@@ -48,6 +48,7 @@ in {
 
   programs = {
     configured = {
+      airdrop.enable = (!host.isDarwin) && (osConfig.configured.owly.enable or false);
       antigravity-cli.enable = host.isDev;
       bat.enable = true;
       claude-code.enable = host.isDev;
