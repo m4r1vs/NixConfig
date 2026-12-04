@@ -80,6 +80,19 @@ in {
             })
           else prev.awww;
 
+        # hyprsunset 0.4.0 sends one global CTM to every output; on HDR outputs
+        # Hyprland applies the KMS CTM in ST.2084 PQ space where sRGB-gamma
+        # multipliers are ~4x too strong. Add per-output `output-scale <name> <scale>`
+        # IPC (upstream hyprwm/hyprsunset#78) so HDR outputs can be scaled without
+        # weakening nightlight on SDR outputs.
+        hyprsunset =
+          if prev.hyprsunset.version == "0.4.0"
+          then
+            prev.hyprsunset.overrideAttrs (oldAttrs: {
+              patches = (oldAttrs.patches or []) ++ [./patches/hyprsunset-0.4.0-per-output-scale.patch];
+            })
+          else prev.hyprsunset;
+
         # Hyprland 0.57.2 plugin fixes:
         # - hyprtasking in nixos-26.11 (2026-09-20) still targets Hyprland 0.56; bump to
         #   upstream's 0.57 commit and apply our macOS Tahoe linear styling patch.

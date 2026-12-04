@@ -721,13 +721,25 @@ in {
               ];
             }
           ]
-          ++ lib.optionals (osConfig.hardware.i2c.enable or false) [
+          ++ lib.optionals ((osConfig.hardware.i2c.enable or false) || config.services.configured.hyprsunset.enable) [
             {
               _args = [
                 "monitor.added"
                 (mkLuaInline ''
                   function()
-                    hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --debounce"})
+                    ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --debounce"})"}
+                    ${optionalString config.services.configured.hyprsunset.enable "hl.exec_cmd(${toLua "${scripts.nightlight} sync"})"}
+                  end'')
+              ];
+            }
+          ]
+          ++ lib.optionals config.services.configured.hyprsunset.enable [
+            {
+              _args = [
+                "monitor.removed"
+                (mkLuaInline ''
+                  function()
+                    hl.exec_cmd(${toLua "${scripts.nightlight} sync"})
                   end'')
               ];
             }

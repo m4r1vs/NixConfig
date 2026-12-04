@@ -13,6 +13,7 @@ in {
     runtimeInputs = [
       pkgs.coreutils
       pkgs.hyprland
+      pkgs.jq
       pkgs.python3
     ];
     text =
@@ -27,6 +28,7 @@ in {
         MIN_ELEV="${toString cfg.minElevation}"
         MAX_ELEV="${toString cfg.maxElevation}"
         NIGHT_GAMMA="${toString cfg.nightGamma}"
+        HDR_SCALE="${toString cfg.hdrScale}"
 
         # ensure_hypr_env lets hyprctl find the compositor when invoked from a
         # systemd timer or sleep hook. A missing instance does not make it fail;
@@ -121,6 +123,27 @@ in {
           fi
         }
 
+        # Hyprland forwards hyprsunset's CTM directly to KMS without PQ
+        # linearization; in ST.2084 PQ + BT.2020 space the same diagonal
+        # matrix is ~4x stronger perceptually. Sync per-output scales into our
+        # patched hyprsunset so HDR outputs get HDR_SCALE while SDR outputs
+        # keep full 1.0 warmth simultaneously.
+        sync_output_scales() {
+          local name preset scale
+          while IFS=$'\t' read -r name preset; do
+            [ -n "$name" ] || continue
+            case "$preset" in
+              hdr | hdredid) scale="$HDR_SCALE" ;;
+              *) scale="1" ;;
+            esac
+            hyprctl hyprsunset output-scale "$name" "$scale" >/dev/null 2>&1 || true
+          done < <(
+            hyprctl monitors -j 2>/dev/null \
+              | jq -r '.[] | select(.disabled | not) | "\(.name)\t\(.colorManagementPreset // "srgb")"' \
+              || true
+          )
+        }
+
         current_gamma() {
           local g
           # `|| true` inside: under pipefail a failing hyprctl would otherwise
@@ -130,7 +153,12 @@ in {
         }
 
         current_temp() {
-          local raw t
+          local ident raw t
+          ident=$(hyprctl hyprsunset identity get 2>/dev/null || true)
+          if [ "''${ident,,}" = "true" ]; then
+            echo "$DAY_TEMP"
+            return 0
+          fi
           raw=$(hyprctl hyprsunset temperature 2>/dev/null || true)
           if [[ "''${raw,,}" == *identity* ]]; then
             echo "$DAY_TEMP"
@@ -148,6 +176,8 @@ in {
           if [ "$target_temp" -ge "$DAY_TEMP" ]; then
             target_temp="$DAY_TEMP"
           fi
+
+          sync_output_scales
 
           local cur_t="" cur_g=""
           if [ "$force" != "1" ]; then

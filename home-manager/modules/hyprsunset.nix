@@ -46,6 +46,11 @@ in {
       default = 100;
       description = "Nighttime gamma percentage (100 = no software dimming).";
     };
+    hdrScale = mkOption {
+      type = types.float;
+      default = 0.25;
+      description = "Multiplier applied to temperature and gamma offsets while an HDR monitor is active (compensates for KMS CTM running in ST.2084 PQ space).";
+    };
   };
 
   config = mkIf cfg.enable {

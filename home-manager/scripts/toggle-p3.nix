@@ -1,5 +1,8 @@
 {
   pkgs,
+  lib,
+  config,
+  systemArgs,
   scripts,
   helpers,
   ...
@@ -7,6 +10,8 @@
   lg = helpers.lgUltragear;
   monitorDesc = lg.description;
   monitorBase = ''${lg.luaFields}, mode = "${lg.modes.sdr}"'';
+  hmCfg = config.home-manager.users.${systemArgs.username} or {};
+  hasHyprsunset = hmCfg.services.configured.hyprsunset.enable or false;
   # LG 27GM950B-B OSD Game Mode (VCP 0x15):
   #   0x0f = sRGB, 0x19 = DCI-P3
   osdModeSrgb = "0x0f";
@@ -80,6 +85,7 @@ in {
             lua_cmd=$(printf 'hl.monitor({ %s, cm = "dp3", transform = %d })' \
               '${monitorBase}' "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
+            ${lib.optionalString hasHyprsunset "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
             ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-p3 "SDR P3 Enabled" "Switched LG 27GM950B-B to SDR Display P3"
             # Wait briefly for the monitor to exit HDR mode before switching OSD mode & syncing brightness
             (

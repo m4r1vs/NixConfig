@@ -1,0 +1,251 @@
+diff --git a/src/Hyprsunset.cpp b/src/Hyprsunset.cpp
+index 31befd3..a02b0b9 100644
+--- a/src/Hyprsunset.cpp
++++ b/src/Hyprsunset.cpp
+@@ -41,34 +41,67 @@ static void timespecAddNs(timespec* pTimespec, int64_t delta) {
+ }
+ 
+ // kindly borrowed from https://tannerhelland.com/2012/09/18/convert-temperature-rgb-algorithm-code.html
+-static Mat3x3 matrixForKelvin(unsigned long long temp) {
++static Mat3x3 matrixForKelvin(double temp) {
+     float r = 1.F, g = 1.F, b = 1.F;
+ 
+-    temp /= 100;
++    temp /= 100.0;
+ 
+-    if (temp <= 66) {
++    if (temp <= 66.0) {
+         r = 255;
+         g = std::clamp(99.4708025861 * std::log(temp) - 161.1195681661, 0.0, 255.0);
+-        if (temp <= 19)
++        if (temp <= 19.0)
+             b = 0;
+         else
+-            b = std::clamp(std::log(temp - 10) * 138.5177312231 - 305.0447927307, 0.0, 255.0);
++            b = std::clamp(std::log(temp - 10.0) * 138.5177312231 - 305.0447927307, 0.0, 255.0);
+     } else {
+-        r = std::clamp(329.698727446 * (std::pow(temp - 60, -0.1332047592)), 0.0, 255.0);
+-        g = std::clamp(288.1221695283 * (std::pow(temp - 60, -0.0755148492)), 0.0, 255.0);
++        r = std::clamp(329.698727446 * (std::pow(temp - 60.0, -0.1332047592)), 0.0, 255.0);
++        g = std::clamp(288.1221695283 * (std::pow(temp - 60.0, -0.0755148492)), 0.0, 255.0);
+         b = 255;
+     }
+ 
+     return std::array<float, 9>{r / 255.F, 0, 0, 0, g / 255.F, 0, 0, 0, b / 255.F};
+ }
+ 
+-void SOutput::applyCTM(struct SState* state) {
+-    auto arr = state->ctm.getMatrix();
++void SOutput::applyCTM(struct SState* state, const Mat3x3& ctm) {
++    if (!state->pCTMMgr)
++        return;
++
++    auto arr = ctm.getMatrix();
+     state->pCTMMgr->sendSetCtmForOutput(output->resource(), wl_fixed_from_double(arr[0]), wl_fixed_from_double(arr[1]), wl_fixed_from_double(arr[2]), wl_fixed_from_double(arr[3]),
+                                         wl_fixed_from_double(arr[4]), wl_fixed_from_double(arr[5]), wl_fixed_from_double(arr[6]), wl_fixed_from_double(arr[7]),
+                                         wl_fixed_from_double(arr[8]));
+ }
+ 
++float CHyprsunset::getOutputScale(const std::string& outputName) const {
++    if (outputName.empty())
++        return 1.0f;
++
++    if (const auto it = outputScales.find(outputName); it != outputScales.end())
++        return it->second;
++
++    return 1.0f;
++}
++
++Mat3x3 CHyprsunset::calculateMatrixForOutput(const std::string& outputName) const {
++    const float scale    = getOutputScale(outputName);
++    const float effGamma = std::clamp(1.0f - (1.0f - GAMMA) * scale, 0.0f, MAX_GAMMA);
++
++    Mat3x3      ctm = Mat3x3::identity();
++    if (!identity) {
++        if (std::abs(scale - 1.0f) < 1e-4f) {
++            ctm = matrixForKelvin(static_cast<double>(KELVIN));
++        } else {
++            constexpr double DAY_K    = 6500.0;
++            const double     effK     = DAY_K - (DAY_K - static_cast<double>(KELVIN)) * static_cast<double>(scale);
++            const double     clampedK = std::clamp(effK, 1000.0, 20000.0);
++            ctm                       = matrixForKelvin(clampedK);
++        }
++    }
++
++    ctm.multiply(std::array<float, 9>{effGamma, 0, 0, 0, effGamma, 0, 0, 0, effGamma});
++    return ctm;
++}
++
+ void CHyprsunset::commitCTMs() {
+     g_pHyprsunset->state.pCTMMgr->sendCommit();
+ }
+@@ -132,12 +165,26 @@ int CHyprsunset::init() {
+                 return;
+ 
+             Debug::log(NONE, "┣ Found new output with ID {}, binding", name);
+-            auto o = state.outputs.emplace_back(
+-                makeShared<SOutput>(makeShared<CCWlOutput>((wl_proxy*)wl_registry_bind((wl_registry*)state.pRegistry->resource(), name, &wl_output_interface, 3)), name));
++            auto outputVersion = std::min(version, 4u);
++            auto o             = state.outputs.emplace_back(
++                makeShared<SOutput>(makeShared<CCWlOutput>((wl_proxy*)wl_registry_bind((wl_registry*)state.pRegistry->resource(), name, &wl_output_interface, outputVersion)), name));
++
++            o->output->setName([this, weakOut = WP<SOutput>(o)](CCWlOutput*, const char* outputName) {
++                auto out = weakOut.lock();
++                if (!out)
++                    return;
++                out->name = outputName ? outputName : "";
++                Debug::log(LOG, "┣ Output ID {} identified as {}", out->id, out->name);
++                if (state.initialized && state.pCTMMgr) {
++                    out->applyCTM(&state, calculateMatrixForOutput(out->name));
++                    commitCTMs();
++                    wl_display_flush(state.wlDisplay);
++                }
++            });
+ 
+             if (state.initialized) {
+                 Debug::log(NONE, "┣ already initialized, applying CTM instantly");
+-                o->applyCTM(&state);
++                o->applyCTM(&state, calculateMatrixForOutput(o->name));
+                 commitCTMs();
+             }
+         }
+@@ -145,6 +192,8 @@ int CHyprsunset::init() {
+ 
+     state.pRegistry->setGlobalRemove([this](CCWlRegistry* r, uint32_t name) { std::erase_if(state.outputs, [name](const auto& e) { return e->id == name; }); });
+ 
++    wl_display_roundtrip(state.wlDisplay);
++    // Second roundtrip delivers wl_output.name events for outputs bound above.
+     wl_display_roundtrip(state.wlDisplay);
+ 
+     if (!state.pCTMMgr) {
+@@ -276,10 +325,11 @@ void CHyprsunset::tick() {
+ }
+ 
+ void CHyprsunset::reload() {
+-    calculateMatrix();
++    if (!calculateMatrix())
++        return;
+ 
+     for (auto& o : state.outputs) {
+-        o->applyCTM(&state);
++        o->applyCTM(&state, calculateMatrixForOutput(o->name));
+     }
+ 
+     commitCTMs();
+diff --git a/src/Hyprsunset.hpp b/src/Hyprsunset.hpp
+index c6176d5..04e0548 100644
+--- a/src/Hyprsunset.hpp
++++ b/src/Hyprsunset.hpp
+@@ -1,5 +1,7 @@
+ #include <cmath>
++#include <string>
+ #include <sys/signal.h>
++#include <unordered_map>
+ #include <wayland-client.h>
+ #include <vector>
+ #include <mutex>
+@@ -19,7 +21,8 @@ using namespace Hyprutils::Memory;
+ struct SOutput {
+     SP<CCWlOutput> output;
+     uint32_t       id = 0;
+-    void           applyCTM(struct SState*);
++    std::string    name;
++    void           applyCTM(struct SState*, const Mat3x3&);
+ };
+ 
+ struct SState {
+@@ -48,11 +51,14 @@ class CHyprsunset {
+     float                         MAX_GAMMA = 1.0f; // default
+     float                         GAMMA     = 1.0f; // default
+     unsigned long long            KELVIN    = 6000; // default
+-    bool                          kelvinSet = false, identity = false;
+-    SState                        state;
+-    bool                          m_bTerminate = false;
++    bool                                   kelvinSet = false, identity = false;
++    SState                                 state;
++    bool                                   m_bTerminate = false;
++    std::unordered_map<std::string, float> outputScales;
+ 
+-    int                           calculateMatrix();
++    int                                    calculateMatrix();
++    float                                  getOutputScale(const std::string& outputName) const;
++    Mat3x3                                 calculateMatrixForOutput(const std::string& outputName) const;
+     int                           init();
+     void                          tick();
+     void                          loadCurrentProfile();
+diff --git a/src/IPCSocket.cpp b/src/IPCSocket.cpp
+index 464eefe..4fa498a 100644
+--- a/src/IPCSocket.cpp
++++ b/src/IPCSocket.cpp
+@@ -3,6 +3,7 @@
+ #include "helpers/Log.hpp"
+ 
+ #include <cerrno>
++#include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+@@ -246,6 +247,63 @@ bool CIPCSocket::mainThreadParseRequest() {
+         return false;
+     }
+ 
++    if (copy.find("output-scale") == 0) {
++        const auto spaceSeparator = copy.find_first_of(' ');
++        if (spaceSeparator == std::string::npos) {
++            if (g_pHyprsunset->outputScales.empty()) {
++                m_szReply = "none";
++            } else {
++                std::string out;
++                for (const auto& [name, scale] : g_pHyprsunset->outputScales) {
++                    if (!out.empty())
++                        out += '\n';
++                    out += std::format("{}={:.4g}", name, scale);
++                }
++                m_szReply = out;
++            }
++            return false;
++        }
++
++        const std::string args = copy.substr(spaceSeparator + 1);
++        if (args == "clear") {
++            const bool changed = !g_pHyprsunset->outputScales.empty();
++            g_pHyprsunset->outputScales.clear();
++            return changed;
++        }
++
++        const auto secondSpace = args.find_first_of(' ');
++        if (secondSpace == std::string::npos) {
++            m_szReply = "Usage: output-scale <output> <scale> | output-scale clear";
++            return false;
++        }
++
++        const std::string outName  = args.substr(0, secondSpace);
++        const std::string scaleStr = args.substr(secondSpace + 1);
++        float             scale    = 1.0f;
++        try {
++            scale = std::stof(scaleStr);
++        } catch (std::exception& e) {
++            m_szReply = "Invalid scale value (should be a float in range 0.0-2.0)";
++            return false;
++        }
++
++        if (!std::isfinite(scale) || scale < 0.0f || scale > 2.0f) {
++            m_szReply = "Invalid scale value (should be a float in range 0.0-2.0)";
++            return false;
++        }
++
++        if (std::abs(scale - 1.0f) < 1e-4f) {
++            return g_pHyprsunset->outputScales.erase(outName) > 0;
++        }
++
++        const auto it = g_pHyprsunset->outputScales.find(outName);
++        if (it != g_pHyprsunset->outputScales.end() && std::abs(it->second - scale) < 1e-4f)
++            return false;
++
++        g_pHyprsunset->outputScales[outName] = scale;
++        return true;
++    }
++
+     m_szReply = "invalid command";
+     return false;
+ }
