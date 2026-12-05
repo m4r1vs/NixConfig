@@ -25,6 +25,7 @@ in {
         gitlab-mcp = inputs.gitlab-mcp.packages.${system}.default;
         golazo = inputs.golazo.packages.${system}.default;
         hyprland-which-key = inputs.hyprland-which-key.packages.${system}.default;
+        nixos-browser-extension = inputs.browser-extension.packages.${system};
 
         slack-mcp-server = prev.callPackage ./pkgs/slack-mcp-server.nix {};
         google-workspace-mcp = prev.callPackage ./pkgs/google-workspace-mcp {};

@@ -72,6 +72,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
     };
+    browser-extension = {
+      # General-purpose NixOS Integration browser extension (Firefox/Zen + Chromium/Helium)
+      url = "github:m4r1vs/NixConfig-Browser-Extension";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     stummumschalterung = {
       # Cycle mute state of chrome tabs remotely
       url = "gitlab:m4r1vs/stummumschalterung?ref=trunk";
