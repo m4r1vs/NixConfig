@@ -2,14 +2,11 @@
   config,
   lib,
   pkgs,
-  host,
   ...
 }: let
   cfg = config.programs.configured.browser-integration;
   ext = pkgs.nixos-browser-extension;
-  hostName = "dev.niveri.nixos_integration";
   firefoxAddonId = "nixos-integration@niveri.dev";
-  chromiumNativeManifest = "${ext.native-host}/share/chromium/native-messaging-hosts/${hostName}.json";
 
   actionType = lib.types.submodule {
     options = {
@@ -35,7 +32,7 @@
   };
 in {
   options.programs.configured.browser-integration = {
-    enable = lib.mkEnableOption "NixOS Integration browser extension (Zen/Firefox & Helium/Chromium) and local Unix socket bridge";
+    enable = lib.mkEnableOption "NixOS Integration browser extension (Zen/Firefox) and local Unix socket bridge";
 
     actions = lib.mkOption {
       type = lib.types.attrsOf actionType;
@@ -49,23 +46,8 @@ in {
       ext.browser-ctl
     ];
 
-    xdg.configFile =
-      {
-        "nixos-browser-integration/actions.json".text = builtins.toJSON {
-          inherit (cfg) actions;
-        };
-      }
-      // lib.optionalAttrs config.programs.configured.helium.enable {
-        "net.imput.helium/NativeMessagingHosts/${hostName}.json".source = chromiumNativeManifest;
-        "chromium/NativeMessagingHosts/${hostName}.json".source = chromiumNativeManifest;
-      };
-
-    xdg.dataFile."nixos-browser-integration/chromium" = lib.mkIf host.isDarwin {
-      source = ext.chromium-unpacked;
-    };
-
-    home.file."Library/Application Support/net.imput.helium/NativeMessagingHosts/${hostName}.json" = lib.mkIf host.isDarwin {
-      source = chromiumNativeManifest;
+    xdg.configFile."nixos-browser-integration/actions.json".text = builtins.toJSON {
+      inherit (cfg) actions;
     };
 
     programs.zen-browser = lib.mkIf config.programs.configured.zen.enable {
@@ -74,12 +56,9 @@ in {
         install_url = "file://${ext.firefox-xpi}/nixos-integration.xpi";
         installation_mode = "force_installed";
       };
-    };
-
-    programs.helium = lib.mkIf config.programs.configured.helium.enable {
-      flags = lib.mkAfter [
-        "--load-extension=${ext.chromium-unpacked}"
-      ];
+      # Zen is compiled with MOZ_REQUIRE_SIGNING = false, but the runtime pref
+      # defaults to true; disable it so the Nix-built local .xpi is accepted.
+      profiles.default.settings."xpinstall.signatures.required" = false;
     };
   };
 }
