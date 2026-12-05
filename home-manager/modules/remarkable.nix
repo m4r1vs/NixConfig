@@ -1,0 +1,74 @@
+{
+  config,
+  lib,
+  pkgs,
+  scripts,
+  host,
+  ...
+}: let
+  cfg = config.programs.configured.remarkable;
+in {
+  options.programs.configured.remarkable = {
+    enable = lib.mkEnableOption "reMarkable tablet cloud sync (rmapi), Reforma 1969 article-to-PDF CLI, and desktop workflows";
+
+    readingDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/Reading";
+      description = "Default remote folder on reMarkable Cloud for web articles and converted Markdown files.";
+    };
+
+    inboxDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/Inbox";
+      description = "Default remote folder on reMarkable Cloud for direct PDF/EPUB uploads.";
+    };
+
+    downloadDir = lib.mkOption {
+      type = lib.types.str;
+      default = "~/Downloads/reMarkable";
+      description = "Local directory where documents pulled from reMarkable Cloud are saved.";
+    };
+
+    fontFamily = lib.mkOption {
+      type = lib.types.str;
+      default = "Reforma 1969";
+      description = "Primary serif body font family used when rendering articles and Markdown to PDF.";
+    };
+
+    sansFontFamily = lib.mkOption {
+      type = lib.types.str;
+      default = "Reforma 2018";
+      description = "Secondary sans-serif font family used for metadata, running headers, and page numbers.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    xdg.configFile."remarkable/config.json".text = builtins.toJSON {
+      inherit (cfg) readingDir inboxDir downloadDir fontFamily sansFontFamily;
+    };
+
+    programs.configured.browser-integration.actions."remarkable.send-article" = lib.mkIf config.programs.configured.browser-integration.enable {
+      label = "Send Page to reMarkable";
+      description = "Typeset article in ${cfg.fontFamily} and upload to ${cfg.readingDir}";
+      input = "extracted-article";
+      command = [
+        "${scripts.remarkable-ctl}"
+        "send-article"
+        "--stdin"
+        "--force"
+        "--notify"
+        "--json"
+      ];
+    };
+
+    home.packages =
+      [
+        pkgs.rmapi
+        (pkgs.writeShellScriptBin "remarkable-ctl" ''exec ${scripts.remarkable-ctl} "$@"'')
+      ]
+      ++ lib.optionals host.isDesktop [
+        (pkgs.writeShellScriptBin "rofi-remarkable" ''exec ${scripts.rofi-remarkable} "$@"'')
+        (pkgs.writeShellScriptBin "send-to-remarkable" ''exec ${scripts.send-to-remarkable} "$@"'')
+      ];
+  };
+}

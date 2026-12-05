@@ -51,6 +51,7 @@ in {
       airdrop.enable = (!host.isDarwin) && (osConfig.configured.owly.enable or false);
       antigravity-cli.enable = host.isDev;
       bat.enable = true;
+      browser-integration.enable = lib.mkDefault host.isGraphical;
       claude-code.enable = host.isDev;
       direnv.enable = true;
       docker-darwin.enable = host.isDarwin;
@@ -108,6 +109,7 @@ in {
       oh-my-posh.enable = true;
       opencode.enable = host.isDev;
       openhue.enable = host.isDesktop;
+      remarkable.enable = lib.mkDefault host.isGraphical;
       rofi.enable = host.isGraphical;
       spotify-player.enable = host.isGraphical || host.isWSL;
       ssh.enable = true;

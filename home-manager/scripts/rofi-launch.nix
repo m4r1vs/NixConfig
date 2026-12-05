@@ -14,6 +14,9 @@
   hasAirdrop =
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.airdrop.enable or false);
+  hasRemarkable =
+    (!host.isDarwin)
+    && (config.home-manager.users.${systemArgs.username}.programs.configured.remarkable.enable or false);
   # Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
   # on a single line, so two quoted strings on one line swallow everything between them.
   emojiThemeStr = lib.concatStringsSep "\n" [
@@ -91,6 +94,11 @@ in {
           ${lib.optionalString hasAirdrop ''
           airdrop)
             ${scripts.rofi-airdrop}
+            ;;
+        ''}
+          ${lib.optionalString hasRemarkable ''
+          remarkable)
+            ${scripts.rofi-remarkable}
             ;;
         ''}
           ${lib.optionalString hasHeyComputer ''
@@ -341,7 +349,7 @@ in {
             ${scripts.rofi-translate}
             ;;
           *)
-            echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|obsidian|gitlab|ocr|wifi|airdrop|translate|ask|history|tasks|schedules|projects|coding-history|coding}"
+            echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|obsidian|gitlab|ocr|wifi|airdrop|remarkable|translate|ask|history|tasks|schedules|projects|coding-history|coding}"
             exit 1
             ;;
         esac

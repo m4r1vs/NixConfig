@@ -666,6 +666,30 @@ in {
               Keywords = "airdrop;visibility;receive;toggle;owly;apple;mac;iphone;nixbook;";
             };
           };
+          rofi-remarkable = mkIf config.programs.configured.remarkable.enable {
+            name = "reMarkable";
+            genericName = "Send Articles, Files & Browse Cloud";
+            comment = "Send web pages, PDFs, EPUBs, or Markdown to reMarkable Cloud and pull documents";
+            icon = "accessories-ebook-reader";
+            exec = "${scripts.rofi-launch} remarkable";
+            type = "Application";
+            categories = ["Office" "Utility"];
+            settings = {
+              Keywords = "remarkable;tablet;eink;rmapi;pdf;epub;reading;send;pull;cloud;notes;";
+            };
+          };
+          send-to-remarkable = mkIf config.programs.configured.remarkable.enable {
+            name = "Send Page to reMarkable";
+            genericName = "Convert Active Browser Tab or URL to Reforma 1969 PDF";
+            comment = "Extract the active browser tab (via NixOS Integration) or prompted URL with defuddle, render as Reforma 1969 PDF, and upload to reMarkable Cloud";
+            icon = "accessories-ebook-reader";
+            exec = "${scripts.send-to-remarkable} %u";
+            type = "Application";
+            categories = ["Network" "Office" "Utility"];
+            settings = {
+              Keywords = "remarkable;browser;zen;helium;web;article;pdf;defuddle;read;send;tablet;reforma;eink;";
+            };
+          };
           rofi-translate = {
             name = "Translator";
             genericName = "SUPER+Shift+T";
