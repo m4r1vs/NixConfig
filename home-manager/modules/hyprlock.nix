@@ -33,9 +33,12 @@ in {
   };
 
   config = mkIf cfg.enable {
-    # Recomputes the media labels only when a player changes (instead of every
-    # label running playerctl, identify and bc every 4s) and pokes hyprlock
-    # with SIGUSR2 so the force-updatable (:1) labels refresh immediately.
+    # Recomputes the media labels only when a player changes, so the labels
+    # can poll the cache cheaply instead of each running playerctl, identify
+    # and bc. Never signal hyprlock from here: its SIGUSR2 handler (0.9.7)
+    # runs the label timers inside the signal handler, which takes
+    # timersMutex and deadlocks the lock screen when the signal lands while
+    # the timer thread holds that mutex.
     systemd.user.services.hyprlock-mpris-cache = {
       Unit = {
         Description = "Cache MPRIS metadata for the hyprlock media labels";
@@ -49,17 +52,6 @@ in {
 
           update() {
             ${scripts.mpris-hyprlock} --write-cache "$DIR"
-            # SIGUSR2 = refresh labels (SIGUSR1 would unlock!). hyprlock only
-            # installs its handler after connecting to Wayland; until then
-            # SIGUSR2 kills it, which ends the autologin session. So only
-            # signal instances whose SigCgt mask has SIGUSR2 (bit 11) set; a
-            # fresh hyprlock reads the cache on its own anyway.
-            for pid in $(${pkgs.procps}/bin/pgrep -x hyprlock); do
-              caught=$(${pkgs.gawk}/bin/awk '/^SigCgt:/ {print $2}' "/proc/$pid/status" 2>/dev/null) && [ -n "$caught" ] || continue
-              if (( (0x$caught >> 11) & 1 )); then
-                kill -USR2 "$pid" 2>/dev/null || true
-              fi
-            done
           }
 
           update
@@ -80,7 +72,6 @@ in {
       enable = true;
       settings = {
         general = {
-          grace = 0;
           text_trim = false;
           hide_cursor = true;
         };
@@ -137,7 +128,7 @@ in {
             shadow_boost = 0.9;
           }
           {
-            text = "cmd[update:60000:1] ${capped "${scripts.mpris-hyprlock} --read title"}";
+            text = "cmd[update:2000] ${capped "${scripts.mpris-hyprlock} --read title"}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.86)";
             font_size = scale 12;
             font_family = "SFProDisplay Nerd Font Bold";
@@ -151,7 +142,7 @@ in {
             shadow_boost = 0.9;
           }
           {
-            text = "cmd[update:60000:1] ${capped "${scripts.mpris-hyprlock} --read length"}";
+            text = "cmd[update:2000] ${capped "${scripts.mpris-hyprlock} --read length"}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.56)";
             font_size = scale 12;
             font_family = "SFProDisplay Nerd Font SemiBold";
@@ -165,7 +156,7 @@ in {
             shadow_boost = 0.9;
           }
           {
-            text = "cmd[update:60000:1] ${capped "${scripts.mpris-hyprlock} --read source"}";
+            text = "cmd[update:2000] ${capped "${scripts.mpris-hyprlock} --read source"}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.32)";
             font_size = scale 64;
             font_family = "SFProDisplay Nerd Font SemiBold";
@@ -180,7 +171,7 @@ in {
             shadow_boost = 0.9;
           }
           {
-            text = "cmd[update:60000:1] ${capped "${scripts.mpris-hyprlock} --read artist"}";
+            text = "cmd[update:2000] ${capped "${scripts.mpris-hyprlock} --read artist"}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.56)";
             font_family = "SFProDisplay Nerd Font SemiBold";
             font_size = scale 12;
