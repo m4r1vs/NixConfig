@@ -49,8 +49,11 @@ in {
 
     programs.configured.browser-integration.actions."remarkable.send-article" = lib.mkIf config.programs.configured.browser-integration.enable {
       label = "Send Page to reMarkable";
+      contextLabel = "Send to reMarkable";
       description = "Typeset article in ${cfg.fontFamily} and upload to ${cfg.readingDir}";
       input = "extracted-article";
+      contexts = ["link"];
+      notifyTag = "remarkable-send";
       command = [
         "${scripts.remarkable-ctl}"
         "send-article"
