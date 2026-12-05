@@ -95,6 +95,7 @@ class TestBrowserBridge(unittest.TestCase):
                 "author": "Author Name",
                 "site": "Author Name",
                 "published": "2026-12-03",
+                "image": "https://static01.nyt.com/images/hero.jpg",
                 "lang": "en-US",
             },
         }
@@ -102,6 +103,7 @@ class TestBrowserBridge(unittest.TestCase):
         self.assertEqual(doc.title, "Essay Title")
         self.assertEqual(doc.domain, "nytimes.com")
         self.assertEqual(doc.site, "")
+        self.assertEqual(doc.image_url, "https://static01.nyt.com/images/hero.jpg")
         self.assertEqual(doc.lang, "en")
 
     def test_cmd_send_article_reads_stdin_and_uploads(self) -> None:
@@ -166,14 +168,18 @@ class TestMarkdownAndRmapiHelpers(unittest.TestCase):
                 ctl.upload_local_file(md, "/Inbox")
             self.assertIn("send-md", str(ctx.exception))
 
-    def test_prepare_markdown_images_falls_back_cleanly(self) -> None:
+    def test_prepare_markdown_images_falls_back_cleanly_and_handles_parens(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            md = "Before\n\n![Architecture Diagram](https://example.invalid/diagram.png)\n\nAfter"
+            md = (
+                "Before\n\n"
+                "![Architecture Diagram](https://example.invalid/diagram_(v2).png \"Title\")\n\n"
+                "After"
+            )
             out = ctl.prepare_markdown_images(md, Path(td), base_url="https://example.invalid", fetch_remote=False)
             self.assertIn("*[Image: Architecture Diagram]*", out)
-            self.assertNotIn("https://example.invalid/diagram.png", out)
+            self.assertNotIn("https://example.invalid/diagram_(v2).png", out)
 
-    def test_typst_document_embeds_reforma_fonts_and_metadata(self) -> None:
+    def test_typst_document_embeds_reforma_fonts_ligatures_and_cover_page(self) -> None:
         doc = ctl.ArticleDocument(
             title="Test Article",
             markdown="Hello",
@@ -181,11 +187,18 @@ class TestMarkdownAndRmapiHelpers(unittest.TestCase):
             published="2026-12-05",
             source_url="https://example.com/post",
             domain="example.com",
+            image_url="https://example.com/cover.jpg",
             lang="en",
         )
-        src = ctl.build_typst_document(doc, "Hello world.")
+        src = ctl.build_typst_document(doc, "Hello world.", cover_image_filename="img_cover.jpg")
         self.assertIn('"Reforma 1969"', src)
         self.assertIn('"Reforma 2018"', src)
+        self.assertIn("discretionary-ligatures: true", src)
+        self.assertIn("leading: 0.95em", src)
+        self.assertIn("spacing: 2.05em", src)
+        self.assertIn("keep-with-next", src)
+        self.assertIn('#image("img_cover.jpg"', src)
+        self.assertIn("#pagebreak()", src)
         self.assertIn("width: 157mm", src)
         self.assertIn("height: 210mm", src)
         self.assertIn("#let divider() = horizontalrule", src)

@@ -462,6 +462,7 @@ class ArticleDocument:
     site: str = ""
     domain: str = ""
     description: str = ""
+    image_url: str = ""
     lang: str = "en"
 
 
@@ -554,6 +555,7 @@ def extract_url_with_defuddle(url: str) -> ArticleDocument:
         if site == author:
             site = ""
         desc = str(data.get("description") or "").strip()
+        image_url = str(data.get("image") or "").strip()
         lang = _normalize_lang(str(data.get("language") or ""))
         dom = str(data.get("domain") or domain).strip().removeprefix("www.")
     else:
@@ -564,6 +566,7 @@ def extract_url_with_defuddle(url: str) -> ArticleDocument:
         published = meta.get("published") or meta.get("date") or ""
         site = meta.get("site", "")
         desc = meta.get("description", "")
+        image_url = meta.get("image") or meta.get("cover") or ""
         lang = _normalize_lang(meta.get("lang", ""))
         dom = domain
 
@@ -586,6 +589,7 @@ def extract_url_with_defuddle(url: str) -> ArticleDocument:
         site=site,
         domain=dom,
         description=desc,
+        image_url=image_url,
         lang=lang,
     )
 
@@ -628,6 +632,7 @@ def article_from_extracted_payload(
         site=site,
         domain=str(raw.get("domain") or fallback_domain).strip().removeprefix("www."),
         description=str(raw.get("description") or "").strip(),
+        image_url=str(raw.get("image") or raw.get("image_url") or "").strip(),
         lang=_normalize_lang(str(raw.get("lang") or raw.get("language") or "")),
     )
 
@@ -714,6 +719,7 @@ def load_markdown_file(path: Path, *, title_override: Optional[str] = None) -> A
         site=meta.get("site", "").strip(),
         domain=domain,
         description=meta.get("description", "").strip(),
+        image_url=(meta.get("image") or meta.get("cover") or "").strip(),
         lang=_normalize_lang(meta.get("lang", "")),
     )
 
@@ -737,14 +743,15 @@ def _guess_image_ext(url: str, content_type: str) -> str:
     return ""
 
 
-def _download_image(url: str, dest_dir: Path) -> Optional[Path]:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0",
-            "Accept": "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.5",
-        },
-    )
+def _download_image(url: str, dest_dir: Path, *, referer: str = "") -> Optional[Path]:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0",
+        # Omit */* so image CDNs do not content-negotiate AVIF (unsupported by Typst).
+        "Accept": "image/png,image/jpeg,image/webp,image/gif,image/svg+xml",
+    }
+    if is_http_url(referer):
+        headers["Referer"] = referer
+    req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=IMAGE_TIMEOUT_SECS) as resp:
             ctype = resp.headers.get("Content-Type", "")
@@ -762,7 +769,55 @@ def _download_image(url: str, dest_dir: Path) -> Optional[Path]:
         return None
 
 
-_MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+def _resolve_image_asset(
+    target: str,
+    assets_dir: Path,
+    *,
+    base_url: str = "",
+    base_dir: Optional[Path] = None,
+    fetch_remote: bool = True,
+    cache: Optional[Dict[str, Optional[Path]]] = None,
+) -> Optional[Path]:
+    cleaned = (target or "").strip().strip("<>")
+    if not cleaned or cleaned.startswith("data:"):
+        return None
+
+    resolved_url = ""
+    if is_http_url(cleaned):
+        resolved_url = cleaned
+    elif cleaned.startswith("//") and is_http_url(base_url):
+        scheme = urllib.parse.urlparse(base_url).scheme or "https"
+        resolved_url = f"{scheme}:{cleaned}"
+    elif base_url and is_http_url(base_url) and not os.path.isabs(cleaned):
+        resolved_url = urllib.parse.urljoin(base_url, cleaned)
+
+    if resolved_url:
+        if not fetch_remote:
+            return None
+        if cache is not None and resolved_url in cache:
+            return cache[resolved_url]
+        local_img = _download_image(resolved_url, assets_dir, referer=base_url)
+        if cache is not None:
+            cache[resolved_url] = local_img
+        return local_img
+
+    local_src = Path(os.path.expanduser(cleaned))
+    if not local_src.is_absolute() and base_dir is not None:
+        local_src = (base_dir / local_src).resolve()
+    if local_src.is_file() and local_src.suffix.lower() in SUPPORTED_IMAGE_EXTS:
+        digest = hashlib.sha256(str(local_src).encode("utf-8")).hexdigest()[:16]
+        copied = assets_dir / f"local_{digest}{local_src.suffix.lower()}"
+        if not copied.exists():
+            shutil.copy2(local_src, copied)
+        return copied
+    return None
+
+
+# Supports standard `![alt](url "title")`, angle-bracket `![alt](<url>)`, and URLs
+# containing balanced parentheses (e.g. Wikipedia / Substack CDN transforms).
+_MD_IMAGE_RE = re.compile(
+    r"!\[([^\]]*)\]\((<[^>\n]+>|(?:[^()\s]+|\([^()\s]*\))+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)"
+)
 
 
 def prepare_markdown_images(
@@ -775,51 +830,25 @@ def prepare_markdown_images(
 ) -> str:
     """
     Resolve images in Markdown into local files inside `assets_dir` so Typst
-    can embed them reliably, falling back to an italic caption when an image
-    cannot be fetched or has an unsupported format (e.g. AVIF/HTML).
+    can embed them reliably in their exact article positions, falling back to an
+    italic caption when an image cannot be fetched or has an unsupported format.
     """
     assets_dir.mkdir(parents=True, exist_ok=True)
     cache: Dict[str, Optional[Path]] = {}
 
     def replace_match(m: re.Match) -> str:
         alt = m.group(1).strip()
-        target = m.group(2).strip().strip("<>")
-        if not target:
-            return f"*[Image: {alt}]*" if alt else ""
-
-        if target.startswith("data:"):
-            return f"*[Image: {alt}]*" if alt else ""
-
-        # Resolve relative URLs for web articles
-        resolved_url = ""
-        if is_http_url(target):
-            resolved_url = target
-        elif target.startswith("//") and is_http_url(base_url):
-            scheme = urllib.parse.urlparse(base_url).scheme or "https"
-            resolved_url = f"{scheme}:{target}"
-        elif base_url and is_http_url(base_url) and not os.path.isabs(target):
-            resolved_url = urllib.parse.urljoin(base_url, target)
-
-        if resolved_url:
-            if not fetch_remote:
-                return f"*[Image: {alt}]*" if alt else ""
-            if resolved_url not in cache:
-                cache[resolved_url] = _download_image(resolved_url, assets_dir)
-            local_img = cache[resolved_url]
-            if local_img is not None:
-                return f"![{alt}]({local_img.name})"
-            return f"*[Image: {alt}]*" if alt else ""
-
-        # Local path (for send-md)
-        local_src = Path(os.path.expanduser(target))
-        if not local_src.is_absolute() and base_dir is not None:
-            local_src = (base_dir / local_src).resolve()
-        if local_src.is_file() and local_src.suffix.lower() in SUPPORTED_IMAGE_EXTS:
-            digest = hashlib.sha256(str(local_src).encode("utf-8")).hexdigest()[:16]
-            copied = assets_dir / f"local_{digest}{local_src.suffix.lower()}"
-            if not copied.exists():
-                shutil.copy2(local_src, copied)
-            return f"![{alt}]({copied.name})"
+        target = m.group(2).strip()
+        local_img = _resolve_image_asset(
+            target,
+            assets_dir,
+            base_url=base_url,
+            base_dir=base_dir,
+            fetch_remote=fetch_remote,
+            cache=cache,
+        )
+        if local_img is not None:
+            return f"![{alt}]({local_img.name})"
         return f"*[Image: {alt}]*" if alt else ""
 
     return _MD_IMAGE_RE.sub(replace_match, markdown)
@@ -843,6 +872,7 @@ def build_typst_document(
     *,
     font_family: str = DEFAULT_FONT_FAMILY,
     sans_font_family: str = DEFAULT_SANS_FONT_FAMILY,
+    cover_image_filename: str = "",
 ) -> str:
     kicker = doc.site or doc.domain
     meta_parts: List[str] = []
@@ -864,6 +894,20 @@ def build_typst_document(
         and doc.description.casefold() != doc.title.casefold()
     )
 
+    cover_image_block = ""
+    if cover_image_filename:
+        cover_image_block = f"""
+  #v(1.8em)
+  #align(center)[
+    #box(
+      radius: 2pt,
+      clip: true,
+      stroke: 0.35pt + luma(200),
+    )[
+      #image({_typst_str(cover_image_filename)}, width: 100%, height: 78mm, fit: "cover")
+    ]
+  ]"""
+
     preamble = f"""// Generated by remarkable-ctl for reMarkable e-ink reading
 #let body-font = ({_typst_str(font_family)}, "Libertinus Serif")
 #let sans-font = ({_typst_str(sans_font_family)}, {_typst_str(font_family)}, "Libertinus Serif")
@@ -876,6 +920,18 @@ def build_typst_document(
 #let doc-url = {_typst_str(doc.source_url)}
 #let doc-header-right = {_typst_str(header_right)}
 #let doc-desc = {_typst_str(doc.description if show_desc else "")}
+
+// Single-pass sticky lookahead: pushes a heading to the next page when less than
+// `min-follow` remains below it, without context-iteration oscillation.
+#let keep-with-next(body, above: 2.6em, below: 1.25em, min-follow: 45mm) = {{
+  v(above, weak: true)
+  block(sticky: true, above: 0pt, below: 0pt)[
+    #body
+    #v(0pt)
+    #box(width: 100%, height: min-follow)
+  ]
+  v(-min-follow - 2.05em + below)
+}}
 
 #set document(
   title: doc-title,
@@ -901,8 +957,10 @@ def build_typst_document(
     }}
   }},
   footer: context {{
-    set text(font: sans-font, size: 8pt, weight: 300, fill: luma(80))
-    align(center)[#counter(page).display("1 / 1", both: true)]
+    if counter(page).get().first() > 1 {{
+      set text(font: sans-font, size: 8pt, weight: 300, fill: luma(80))
+      align(center)[#counter(page).display("1 / 1", both: true)]
+    }}
   }},
 )
 
@@ -913,94 +971,113 @@ def build_typst_document(
   fill: black,
   lang: {_typst_str(doc.lang)},
   hyphenate: true,
+  ligatures: true,
+  discretionary-ligatures: true,
+  historical-ligatures: true,
+  kerning: true,
+  features: (liga: 1, clig: 1, dlig: 1, hlig: 1, calt: 1),
 )
 
 #set par(
   justify: true,
-  leading: 0.68em,
-  spacing: 0.9em,
+  leading: 0.95em,
+  spacing: 2.05em,
 )
 
-#set list(indent: 1em, body-indent: 0.55em, spacing: 0.55em)
-#set enum(indent: 1em, body-indent: 0.55em, spacing: 0.55em)
-#set terms(hanging-indent: 1.4em)
+#set list(indent: 1em, body-indent: 0.6em, spacing: 1.35em)
+#set enum(indent: 1em, body-indent: 0.6em, spacing: 1.35em)
+#set terms(hanging-indent: 1.4em, spacing: 1.35em)
+
+#show list: it => {{
+  block(width: 100%, above: 2.05em, below: 2.15em)[
+    #set par(leading: 0.64em, spacing: 0.75em)
+    #it
+  ]
+}}
+
+#show enum: it => {{
+  block(width: 100%, above: 2.05em, below: 2.15em)[
+    #set par(leading: 0.64em, spacing: 0.75em)
+    #it
+  ]
+}}
 
 #set table(
-  inset: 5pt,
+  inset: 6pt,
   stroke: (x: none, y: 0.35pt + luma(170)),
 )
 
 #show strong: set text(weight: 700)
 
-#show heading.where(level: 1): it => {{
-  v(0.75em, weak: true)
-  block(sticky: true)[
-    #set text(font: body-font, size: 14.5pt, weight: 700, fill: black)
-    #set par(justify: false, leading: 0.55em)
-    #it.body
-  ]
-  v(0.35em, weak: true)
-}}
+#show heading.where(level: 1): it => keep-with-next(
+  above: 2.8em,
+  below: 1.35em,
+  min-follow: 52mm,
+)[
+  #set text(font: body-font, size: 14.5pt, weight: 700, fill: black, hyphenate: false)
+  #set par(justify: false, leading: 0.55em, spacing: 0.55em)
+  #it.body
+]
 
-#show heading.where(level: 2): it => {{
-  v(0.65em, weak: true)
-  block(sticky: true)[
-    #set text(font: body-font, size: 12.5pt, weight: 700, fill: black)
-    #set par(justify: false, leading: 0.55em)
-    #it.body
-  ]
-  v(0.28em, weak: true)
-}}
+#show heading.where(level: 2): it => keep-with-next(
+  above: 2.6em,
+  below: 1.25em,
+  min-follow: 50mm,
+)[
+  #set text(font: body-font, size: 12.5pt, weight: 700, fill: black, hyphenate: false)
+  #set par(justify: false, leading: 0.55em, spacing: 0.55em)
+  #it.body
+]
 
-#show heading.where(level: 3): it => {{
-  v(0.55em, weak: true)
-  block(sticky: true)[
-    #set text(font: sans-font, size: 11pt, weight: 500, fill: luma(20))
-    #set par(justify: false, leading: 0.55em)
-    #it.body
-  ]
-  v(0.22em, weak: true)
-}}
+#show heading.where(level: 3): it => keep-with-next(
+  above: 2.4em,
+  below: 1.15em,
+  min-follow: 36mm,
+)[
+  #set text(font: sans-font, size: 11pt, weight: 500, fill: luma(20), hyphenate: false)
+  #set par(justify: false, leading: 0.55em, spacing: 0.55em)
+  #it.body
+]
 
-#show heading.where(level: 4): it => {{
-  v(0.45em, weak: true)
-  block(sticky: true)[
-    #set text(font: sans-font, size: 10pt, weight: 500, fill: luma(40))
-    #set par(justify: false)
-    #it.body
-  ]
-  v(0.18em, weak: true)
-}}
+#show heading.where(level: 4): it => keep-with-next(
+  above: 2.1em,
+  below: 0.95em,
+  min-follow: 30mm,
+)[
+  #set text(font: sans-font, size: 10pt, weight: 500, fill: luma(40), hyphenate: false)
+  #set par(justify: false, leading: 0.55em, spacing: 0.55em)
+  #it.body
+]
 
 #show quote.where(block: true): it => {{
-  v(0.45em, weak: true)
   block(
     width: 100%,
-    inset: (left: 10pt, right: 6pt, top: 3pt, bottom: 3pt),
+    above: 2.35em,
+    below: 2.35em,
+    inset: (left: 13pt, right: 10pt, top: 8pt, bottom: 8pt),
     stroke: (left: 1.6pt + luma(80)),
   )[
     #set text(style: "italic", fill: luma(30))
-    #set par(justify: true, leading: 0.64em)
+    #set par(justify: true, leading: 0.88em, spacing: 1.4em)
     #it.body
   ]
-  v(0.45em, weak: true)
 }}
 
 #show raw.where(block: true): it => {{
-  v(0.4em, weak: true)
   block(
     width: 100%,
+    above: 2.35em,
+    below: 2.35em,
     breakable: true,
     fill: luma(244),
     stroke: 0.4pt + luma(195),
     radius: 2pt,
-    inset: (x: 8pt, y: 7pt),
+    inset: (x: 12pt, y: 11pt),
   )[
     #set text(font: mono-font, size: 8.3pt, weight: 400, fill: black)
-    #set par(justify: false, leading: 0.55em)
+    #set par(justify: false, leading: 0.68em, spacing: 0.68em)
     #it
   ]
-  v(0.4em, weak: true)
 }}
 
 #show raw.where(block: false): it => box(
@@ -1015,56 +1092,56 @@ def build_typst_document(
 #show image: it => align(center, block(breakable: false, it))
 
 #show figure.where(kind: image): it => {{
-  v(0.4em, weak: true)
-  align(center)[
-    #it.body
-    #if it.caption != none {{
-      v(0.2em)
-      text(font: sans-font, size: 8.5pt, style: "italic", fill: luma(70))[#it.caption.body]
-    }}
+  block(width: 100%, above: 2.2em, below: 2.2em)[
+    #align(center)[
+      #it.body
+      #if it.caption != none {{
+        v(0.45em)
+        text(font: sans-font, size: 8.5pt, style: "italic", fill: luma(70))[#it.caption.body]
+      }}
+    ]
   ]
-  v(0.4em, weak: true)
 }}
 
 #show figure.where(kind: table): it => {{
-  v(0.4em, weak: true)
-  block(breakable: true, width: 100%)[
+  block(breakable: true, width: 100%, above: 2.2em, below: 2.2em)[
     #set text(size: 9.2pt)
+    #set par(leading: 0.65em, spacing: 0.65em)
     #it.body
   ]
-  v(0.4em, weak: true)
 }}
 
-#let horizontalrule = align(center, v(0.45em) + line(length: 45%, stroke: 0.45pt + luma(140)) + v(0.45em))
+#let horizontalrule = align(center, v(1.6em) + line(length: 45%, stroke: 0.45pt + luma(140)) + v(1.6em))
 #let horizontalRule = horizontalrule
 #let divider() = horizontalrule
 
-// Article title block
-#block(width: 100%, below: 1.1em)[
+// Dedicated title / cover page (no delimiter line, no header/footer)
+#block(width: 100%, height: 100%)[
+  #set par(justify: false, leading: 0.55em, spacing: 0.55em)
+  #v(1.2em)
   #if doc-kicker != "" {{
-    text(font: sans-font, size: 8.5pt, weight: 500, tracking: 0.06em, fill: luma(70))[#upper(doc-kicker)]
-    v(0.25em)
+    text(font: sans-font, size: 9pt, weight: 500, tracking: 0.08em, fill: luma(75))[#upper(doc-kicker)]
+    v(0.75em)
   }}
-  #par(justify: false, leading: 0.42em)[
-    #text(font: body-font, size: 18pt, weight: 700, fill: black)[#doc-title]
+  #par(justify: false, leading: 0.65em)[
+    #text(font: body-font, size: 24pt, weight: 700, fill: black, hyphenate: false)[#doc-title]
   ]
   #if doc-desc != "" {{
-    v(0.35em)
-    par(justify: false, leading: 0.58em)[
-      #text(font: body-font, size: 10.8pt, style: "italic", fill: luma(45))[#doc-desc]
+    v(0.95em)
+    par(justify: false, leading: 0.65em)[
+      #text(font: body-font, size: 12pt, style: "italic", fill: luma(45), hyphenate: false)[#doc-desc]
     ]
-  }}
-  #v(0.45em)
-  #par(justify: false, leading: 0.55em)[
-    #text(font: sans-font, size: 8.5pt, weight: 300, fill: luma(65))[#doc-meta]
+  }}{cover_image_block}
+  #v(1fr)
+  #par(justify: false, leading: 0.72em)[
+    #text(font: sans-font, size: 9.2pt, weight: 300, fill: luma(55))[#doc-meta]
     #if doc-url != "" {{
       linebreak()
-      text(font: sans-font, size: 7.5pt, weight: 300, fill: luma(95))[#doc-url]
+      text(font: sans-font, size: 7.8pt, weight: 300, fill: luma(100))[#doc-url]
     }}
   ]
-  #v(0.55em)
-  #line(length: 100%, stroke: 0.65pt + luma(40))
 ]
+#pagebreak()
 
 """
     return preamble + typst_body + "\n"
@@ -1083,6 +1160,18 @@ def render_article_to_pdf(
 
     with tempfile.TemporaryDirectory(prefix="remarkable-pdf-") as tmp_str:
         tmp_dir = Path(tmp_str)
+        cover_image_filename = ""
+        if doc.image_url:
+            cover_path = _resolve_image_asset(
+                doc.image_url,
+                tmp_dir,
+                base_url=doc.source_url,
+                base_dir=base_dir,
+                fetch_remote=fetch_remote_images,
+            )
+            if cover_path is not None:
+                cover_image_filename = cover_path.name
+
         prepared_md = prepare_markdown_images(
             doc.markdown,
             tmp_dir,
@@ -1121,6 +1210,7 @@ def render_article_to_pdf(
             p_res.stdout,
             font_family=cfg.font_family,
             sans_font_family=cfg.sans_font_family,
+            cover_image_filename=cover_image_filename,
         )
         typ_file = tmp_dir / "article.typ"
         typ_file.write_text(typst_source, encoding="utf-8")
