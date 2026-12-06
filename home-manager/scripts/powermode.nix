@@ -2,26 +2,47 @@
   pkgs,
   lib,
   config,
+  systemArgs,
   scripts,
   helpers,
   host,
   ...
 }: let
+  hmCfg = config.home-manager.users.${systemArgs.username} or {};
   hasCpufreqHelper = config.configured.laptop.enable or false;
+  hasHeyComputer =
+    (!host.isDarwin)
+    && (hmCfg.programs.configured.hey-computer.enable or false);
+  hasNpuDictate =
+    (!host.isDarwin)
+    && (hmCfg.programs.configured.npu-dictate.enable or false);
+  assistantUnits =
+    lib.optionals hasHeyComputer [
+      "hey-computer.service"
+      "hey-computer-messenger-bridge.service"
+    ]
+    ++ lib.optionals hasNpuDictate [
+      "npu-dictate.service"
+    ];
+  hasAssistantServices = assistantUnits != [];
+  assistantUnitsShell = lib.concatMapStringsSep " " lib.escapeShellArg assistantUnits;
   cpufreqHelper = "${config.configured.laptop.cpufreqHelper}/bin/powermode-cpufreq";
   veryLightFreqGHz = let
     mhz = config.configured.laptop.veryLightMaxFreqKHz / 1000;
     whole = mhz / 1000;
     tenths = (mhz - whole * 1000) / 100;
   in "${toString whole}.${toString tenths} GHz";
-  veryLightDetails =
-    if hasCpufreqHelper
-    then "${veryLightFreqGHz} cap, 60 Hz, visuals off"
-    else "60 Hz, visuals off";
-  veryLightTooltip =
-    if hasCpufreqHelper
-    then "Power saver · ${veryLightFreqGHz} cap · 60 Hz · visuals off"
-    else "Power saver · 60 Hz · visuals off";
+  veryLightDetails = lib.concatStringsSep ", " (
+    lib.optional hasCpufreqHelper "${veryLightFreqGHz} cap"
+    ++ ["60 Hz" "visuals off"]
+    ++ lib.optional hasHeyComputer "assistant paused"
+  );
+  veryLightTooltip = lib.concatStringsSep " · " (
+    ["Power saver"]
+    ++ lib.optional hasCpufreqHelper "${veryLightFreqGHz} cap"
+    ++ ["60 Hz" "visuals off"]
+    ++ lib.optional hasHeyComputer "assistant paused"
+  );
 in {
   powermode = helpers.mkScript {
     name = "powermode";
@@ -32,13 +53,19 @@ in {
         pkgs.power-profiles-daemon
         pkgs.procps
       ]
-      ++ lib.optionals (host.windowManager == "hyprland") [pkgs.hyprland];
+      ++ lib.optionals (host.windowManager == "hyprland") [pkgs.hyprland]
+      ++ lib.optionals hasAssistantServices [pkgs.systemd];
     text =
       # bash
       ''
         # power-profiles-daemon has three profiles (performance, balanced, power-saver);
         # this marker distinguishes "very-light" from "light", which both use power-saver.
         STATE_FILE="''${XDG_RUNTIME_DIR:-/tmp}/powermode-very-light"
+        ${lib.optionalString hasAssistantServices ''
+          # Records which assistant user units were active before entering very-light
+          # mode so leaving very-light only restarts units that were running before.
+          STOPPED_UNITS_FILE="''${XDG_RUNTIME_DIR:-/tmp}/powermode-stopped-units"
+        ''}
 
         # Waybar's custom/powermode module refreshes on SIGRTMIN+11.
         refresh_waybar() {
@@ -51,6 +78,54 @@ in {
           /run/wrappers/bin/sudo -n ${cpufreqHelper} "$1" >/dev/null 2>&1 || true
         ''}
           : "$1"
+        }
+
+        pause_assistant_services() {
+          ${lib.optionalString hasAssistantServices ''
+          local units=(${assistantUnitsShell})
+          local active=()
+          local unit
+          for unit in "''${units[@]}"; do
+            if systemctl --user is-active --quiet "$unit" 2>/dev/null; then
+              active+=("$unit")
+            fi
+          done
+          if [ ! -e "$STOPPED_UNITS_FILE" ]; then
+            local tmp
+            tmp=$(mktemp "''${STOPPED_UNITS_FILE}.XXXXXX")
+            if [ "''${#active[@]}" -gt 0 ]; then
+              printf '%s\n' "''${active[@]}" >"$tmp"
+            fi
+            mv -f "$tmp" "$STOPPED_UNITS_FILE"
+          fi
+          if [ "''${#active[@]}" -gt 0 ]; then
+            systemctl --user stop "''${active[@]}" >/dev/null 2>&1 || true
+            ${lib.optionalString hasHeyComputer helpers.wakeHeyComputerWatcher}
+          fi
+        ''}
+          :
+        }
+
+        resume_assistant_services() {
+          ${lib.optionalString hasAssistantServices ''
+          if [ ! -e "$STOPPED_UNITS_FILE" ]; then
+            return 0
+          fi
+          local units=()
+          local unit
+          while IFS= read -r unit || [ -n "$unit" ]; do
+            [ -n "$unit" ] || continue
+            units+=("$unit")
+          done <"$STOPPED_UNITS_FILE"
+          rm -f "$STOPPED_UNITS_FILE"
+          if [ "''${#units[@]}" -gt 0 ]; then
+            for unit in "''${units[@]}"; do
+              systemctl --user start "$unit" >/dev/null 2>&1 || true
+            done
+            ${lib.optionalString hasHeyComputer helpers.wakeHeyComputerWatcher}
+          fi
+        ''}
+          :
         }
 
         current_mode() {
@@ -125,6 +200,7 @@ in {
           powerprofilesctl set performance
           apply_cpufreq restore
           apply_hyprland full
+          resume_assistant_services
           refresh_waybar
           ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
           ;;
@@ -133,6 +209,7 @@ in {
           powerprofilesctl set balanced
           apply_cpufreq restore
           apply_hyprland full
+          resume_assistant_services
           refresh_waybar
           ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Auto" "Balanced power and performance"
           ;;
@@ -141,6 +218,7 @@ in {
           powerprofilesctl set power-saver
           apply_cpufreq restore
           apply_hyprland full
+          resume_assistant_services
           refresh_waybar
           ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
           ;;
@@ -151,16 +229,20 @@ in {
           apply_hyprland very-light
           refresh_waybar
           ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
+          pause_assistant_services
           ;;
         apply)
           if [ "$(current_mode)" = "very-light" ]; then
             apply_cpufreq cap
             apply_hyprland very-light
+            refresh_waybar
+            pause_assistant_services
           else
             apply_cpufreq restore
             apply_hyprland full
+            resume_assistant_services
+            refresh_waybar
           fi
-          refresh_waybar
           ;;
         query)
           current_mode

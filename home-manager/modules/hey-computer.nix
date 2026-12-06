@@ -464,7 +464,7 @@ with lib; let
       powermode performance          # max performance
       powermode auto                 # balanced
       powermode light                # power-saver
-      powermode very-light           # power-saver + CPU cap + 60 Hz + visuals off''}
+      powermode very-light           # power-saver + CPU cap + 60 Hz + visuals off + pauses hey-computer/npu-dictate''}
     ${optionalString hasNetbird ''
       netbird-vpn toggle             # connect or disconnect work NetBird VPN
       netbird-vpn down               # disconnect NetBird VPN''}
