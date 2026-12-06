@@ -254,6 +254,16 @@ in {
         default = true;
         description = "Immediately launch Steam Big Picture when Game Mode is enabled.";
       };
+      lgDualMode = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Switch a connected LG 27GM950B-B to 1440p@330Hz Dual Mode in Game Mode and back to 5K on exit.";
+      };
+      fpsOverlay = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Toggle the MangoHud FPS counter overlay on in Game Mode and hidden (no_display) on exit.";
+      };
     };
     lgUltragear = {
       modes = {
@@ -335,7 +345,15 @@ in {
       ]
       ++ lib.optionals cfg.gameMode.enable [
         (pkgs.writeShellScriptBin "game-mode" ''exec ${scripts.game-mode} "$@"'')
+      ]
+      ++ lib.optionals (cfg.gameMode.enable && cfg.gameMode.fpsOverlay) [
+        pkgs.mangohud
       ];
+    home.activation.initMangoHudGameMode = mkIf (cfg.gameMode.enable && cfg.gameMode.fpsOverlay) (
+      lib.hm.dag.entryAfter ["writeBoundary"] ''
+        run ${scripts.game-mode} sync-mangohud
+      ''
+    );
     wayland.windowManager.hyprland = {
       configType = "lua";
       enable = true;

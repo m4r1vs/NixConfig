@@ -7,7 +7,7 @@
 }:
 with lib; let
   cfg = config.configured.desktop;
-  inherit (config.configured.host) isX86;
+  inherit (config.configured.host) isX86 isDev;
   rootIsBtrfs = (config.fileSystems."/".fsType or "") == "btrfs";
   # Invoked by earlyoom (-N) only once after a process is actually killed, never on
   # SIGTERM timeout failures. Uses full store paths for compatibility with earlyoom's
@@ -502,6 +502,12 @@ in {
       dconf.enable = true;
       steam = lib.mkIf isX86 {
         enable = true;
+        extraPackages = [pkgs.mangohud];
+        package = pkgs.steam.override {
+          extraEnv = lib.optionalAttrs isDev {
+            MANGOHUD = "1";
+          };
+        };
         remotePlay.openFirewall = true;
         dedicatedServer.openFirewall = true;
         localNetworkGameTransfers.openFirewall = true;
