@@ -132,6 +132,10 @@
     flakeIgnore = ["E501" "W503"];
   } (builtins.readFile ./hey-computer-proactive/local-news.py);
 
+  radioScheduleScript = pkgs.writers.writePython3 "hey-computer-radio-schedule.py" {
+    flakeIgnore = ["E501" "W503"];
+  } (builtins.readFile ./hey-computer-proactive/radio-schedule.py);
+
   /*
   Google Workspace credentials of `email` from the google-workspace-mcp store,
   refreshed (and written back with the script's own atomic JSON writer,
@@ -1634,6 +1638,13 @@ in {
                     || printf 'album_status: unavailable\n'
                 }
 
+                collect_radio_block() {
+                  local target_date="''${1:-$(date +%Y-%m-%d)}"
+                  timeout 12s ${pkgs.python3}/bin/python3 ${radioScheduleScript} \
+                    --date "$target_date" 2>/dev/null \
+                    || printf 'radio_status: unavailable\n'
+                }
+
                 collect_morning_enrichment_blocks() {
                   local loc="$1"
                   local today="$2"
@@ -1649,16 +1660,22 @@ in {
                   local pid_n=$!
                   (collect_album_block "$today" >"$tmp_dir/album.txt" 2>/dev/null || printf 'album_status: unavailable\n' >"$tmp_dir/album.txt") &
                   local pid_a=$!
+                  (collect_radio_block "$today" >"$tmp_dir/radio.txt" 2>/dev/null || printf 'radio_status: unavailable\n' >"$tmp_dir/radio.txt") &
+                  local pid_r=$!
 
-                  wait "$pid_w" "$pid_m" "$pid_n" "$pid_a" 2>/dev/null || true
+                  wait "$pid_w" "$pid_m" "$pid_n" "$pid_a" "$pid_r" 2>/dev/null || true
 
-                  cat "$tmp_dir/weather.txt" "$tmp_dir/matchday.txt" "$tmp_dir/news.txt" "$tmp_dir/album.txt"
+                  cat "$tmp_dir/weather.txt" "$tmp_dir/matchday.txt" "$tmp_dir/news.txt" "$tmp_dir/album.txt" "$tmp_dir/radio.txt"
                   rm -rf -- "$tmp_dir"
                 }
 
                 cmd_local_news() {
                   NEWSBOAT_CTL_BIN="$NEWSBOAT_CTL_BIN" NEWS_SEEN_FILE="$NEWS_SEEN" \
                     exec ${pkgs.python3}/bin/python3 ${localNewsScript} "$@"
+                }
+
+                cmd_radio_schedule() {
+                  exec ${pkgs.python3}/bin/python3 ${radioScheduleScript} "$@"
                 }
 
                 cmd_matchday() {
@@ -2154,6 +2171,10 @@ in {
                   shift
                   cmd_local_news "$@"
                   ;;
+                radio-schedule)
+                  shift
+                  cmd_radio_schedule "$@"
+                  ;;
                 collect-tornqvist-monthly)
                   collect_tornqvist_monthly
                   ;;
@@ -2188,7 +2209,7 @@ in {
                   run_evening_wrapup
                   ;;
                 *)
-                  echo "Usage: hey-computer-proactive <location|weather|workday|matchday|local-news|collect-morning-digest|collect-pre-daily|collect-day-plan-checkin|collect-tornqvist-monthly|mark-tornqvist-imported|collect-pre-meeting|collect-evening-wrapup|gather-evening-wrapup|write-evening-wrapup|cancel-day-plan-checkins|morning-digest|pre-daily|tornqvist-monthly|pre-meeting|evening-wrapup>" >&2
+                  echo "Usage: hey-computer-proactive <location|weather|workday|matchday|local-news|radio-schedule|collect-morning-digest|collect-pre-daily|collect-day-plan-checkin|collect-tornqvist-monthly|mark-tornqvist-imported|collect-pre-meeting|collect-evening-wrapup|gather-evening-wrapup|write-evening-wrapup|cancel-day-plan-checkins|morning-digest|pre-daily|tornqvist-monthly|pre-meeting|evening-wrapup>" >&2
                   exit 2
                   ;;
                 esac
