@@ -12,6 +12,8 @@
   lgMonitorDesc = lg.description;
   hdrMode = lg.modes.hdr;
   hdrLuaBase = lg.luaFieldsWithoutSdrMax;
+  hdrDualLuaBase = lg.luaFieldsDualModeWithoutSdrMax;
+  dualModeFallback = lg.dualMode.mode;
   hdrSdrMin = lg.hdrSdrMinMaxLuminance;
   hdrSdrMax = lg.settings.sdr_max_luminance;
 in {
@@ -142,14 +144,16 @@ in {
               | jq -r --arg desc "${lgMonitorDesc}" '
                   [.[] | select(.description == $desc and (.disabled | not))]
                   | if length > 0 then
-                      "\(.[0].name)\t\(.[0].colorManagementPreset // "srgb")\t\(.[0].transform // 0)\t\(.[0].sdrMaxLuminance // 80)"
+                      .[0]
+                      | ${lg.jqDualModeVars}
+                      | "\(.name)\t\(.colorManagementPreset // "srgb")\t\(.transform // 0)\t\(.sdrMaxLuminance // 80)\t\($is_dual_mode)\t\($dual_mode)"
                     else empty end
                 ' \
               || true
           )
           [ -n "$monitor_info" ] || break
 
-          IFS=$'\t' read -r connector preset transform cur_sdr_max <<< "$monitor_info"
+          IFS=$'\t' read -r connector preset transform cur_sdr_max is_dual_mode dual_mode <<< "$monitor_info"
           case "$preset" in
             hdr | hdredid)
               if [ "$current_target" -ge 50 ]; then
@@ -161,8 +165,16 @@ in {
               fi
 
               if [ "$force_this" = true ] || [ "$cur_sdr_max" != "$sdr_max" ]; then
+                if [ "$is_dual_mode" = "1" ]; then
+                  active_lua_base='${hdrDualLuaBase}'
+                  active_mode="$dual_mode"
+                  [ "$active_mode" != "-" ] || active_mode="${dualModeFallback}"
+                else
+                  active_lua_base='${hdrLuaBase}'
+                  active_mode="${hdrMode}"
+                fi
                 lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "%s", transform = %d, sdr_max_luminance = %d })' \
-                  '${hdrLuaBase}' "${hdrMode}" "$preset" "$transform" "$sdr_max")
+                  "$active_lua_base" "$active_mode" "$preset" "$transform" "$sdr_max")
                 hyprctl eval "$lua_cmd" >/dev/null 2>&1 || true
               fi
 

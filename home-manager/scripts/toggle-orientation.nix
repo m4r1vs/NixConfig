@@ -8,8 +8,11 @@
   monitorDesc = lg.description;
   monitorBase = lg.luaFields;
   monitorBaseNoSdrMax = lg.luaFieldsWithoutSdrMax;
+  monitorDualBase = lg.luaFieldsDualMode;
+  monitorDualBaseNoSdrMax = lg.luaFieldsDualModeWithoutSdrMax;
   sdrMode = lg.modes.sdr;
   hdrMode = lg.modes.hdr;
+  dualModeFallback = lg.dualMode.mode;
 in {
   toggle-orientation = helpers.mkScript {
     name = "toggle-orientation";
@@ -28,7 +31,11 @@ in {
           hyprctl monitors -j 2>/dev/null \
             | jq -r --arg desc "${monitorDesc}" '
                 [.[] | select(.description == $desc and (.disabled | not))]
-                | if length > 0 then "\(.[0].transform // 0)\t\(.[0].colorManagementPreset // "srgb")\t\(.[0].sdrMaxLuminance // 380)" else empty end
+                | if length > 0 then
+                    .[0]
+                    | ${lg.jqDualModeVars}
+                    | "\(.transform // 0)\t\(.colorManagementPreset // "srgb")\t\(.sdrMaxLuminance // 380)\t\($is_dual_mode)\t\($dual_mode)"
+                  else empty end
               ' \
             || true
         )
@@ -38,19 +45,32 @@ in {
           exit 0
         fi
 
-        IFS=$'\t' read -r transform preset sdr_max <<< "$monitor_info"
+        IFS=$'\t' read -r transform preset sdr_max is_dual_mode dual_mode <<< "$monitor_info"
+
+        if [ "$is_dual_mode" = "1" ]; then
+          active_base='${monitorDualBase}'
+          active_base_no_sdr_max='${monitorDualBaseNoSdrMax}'
+          active_sdr_mode="$dual_mode"
+          [ "$active_sdr_mode" != "-" ] || active_sdr_mode="${dualModeFallback}"
+          active_hdr_mode="$active_sdr_mode"
+        else
+          active_base='${monitorBase}'
+          active_base_no_sdr_max='${monitorBaseNoSdrMax}'
+          active_sdr_mode="${sdrMode}"
+          active_hdr_mode="${hdrMode}"
+        fi
 
         case "$preset" in
           hdr | hdredid)
-            mode="${hdrMode}"
+            mode="$active_hdr_mode"
             cm="$preset"
             ;;
           dp3 | dcip3)
-            mode="${sdrMode}"
+            mode="$active_sdr_mode"
             cm="dp3"
             ;;
           *)
-            mode="${sdrMode}"
+            mode="$active_sdr_mode"
             cm="srgb"
             ;;
         esac
@@ -71,11 +91,11 @@ in {
         case "$cm" in
           hdr | hdredid)
             lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "%s", transform = %d, sdr_max_luminance = %d })' \
-              '${monitorBaseNoSdrMax}' "$mode" "$cm" "$next_transform" "$sdr_max")
+              "$active_base_no_sdr_max" "$mode" "$cm" "$next_transform" "$sdr_max")
             ;;
           *)
             lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "%s", transform = %d })' \
-              '${monitorBase}' "$mode" "$cm" "$next_transform")
+              "$active_base" "$mode" "$cm" "$next_transform")
             ;;
         esac
         hyprctl eval "$lua_cmd" >/dev/null
