@@ -17,6 +17,8 @@
   hasRemarkable =
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.remarkable.enable or false);
+  hasBrowserIntegration =
+    config.home-manager.users.${systemArgs.username}.programs.configured.browser-integration.enable or false;
   # Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
   # on a single line, so two quoted strings on one line swallow everything between them.
   emojiThemeStr = lib.concatStringsSep "\n" [
@@ -336,6 +338,11 @@ in {
             ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+c" -kb-custom-2 "Alt+m" -modi coding:${scripts.rofi-coding-history} -show coding -theme-str "entry {placeholder:\"Ask Computer Coding History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
         ''}
+          ${lib.optionalString hasBrowserIntegration ''
+          pins | pinned-tabs)
+            ${scripts.rofi-pinned-tabs}
+            ;;
+        ''}
           obsidian)
             ${pkgs.rofi}/bin/rofi -modi obsidian:${scripts.rofi-obsidian} -show obsidian -theme-str "entry {placeholder:\"Open Obsidian Note...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
             ;;
@@ -349,7 +356,7 @@ in {
             ${scripts.rofi-translate}
             ;;
           *)
-            echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|obsidian|gitlab|ocr|wifi|airdrop|remarkable|translate|ask|history|tasks|schedules|projects|coding-history|coding}"
+            echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|pins|pinned-tabs|obsidian|gitlab|ocr|wifi|airdrop|remarkable|translate|ask|history|tasks|schedules|projects|coding-history|coding}"
             exit 1
             ;;
         esac

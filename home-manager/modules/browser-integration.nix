@@ -104,8 +104,13 @@ in {
         installation_mode = "force_installed";
       };
       # Zen is compiled with MOZ_REQUIRE_SIGNING = false, but the runtime pref
-      # defaults to true; disable it so the Nix-built local .xpi is accepted.
-      profiles.default.settings."xpinstall.signatures.required" = false;
+      # defaults to true; disable it so the Nix-built local .xpi is accepted, and
+      # enable experiment_apis for the Firefox-only zenTabs module (gZenWorkspaces /
+      # tab.zenStaticLabel) without mutating the signed macOS .app bundle.
+      profiles.default.settings = {
+        "xpinstall.signatures.required" = false;
+        "extensions.experiments.enabled" = true;
+      };
     };
   };
 }

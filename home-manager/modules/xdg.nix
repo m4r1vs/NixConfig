@@ -460,6 +460,18 @@ in {
             type = "Application";
             categories = ["Utility"];
           };
+          rofi-pinned-tabs = mkIf (host.isDev && config.programs.configured.browser-integration.enable) {
+            name = "Search Pinned Tabs";
+            genericName = "SUPER+N";
+            comment = "Fuzzy-find pinned and essential tabs across all Zen Spaces";
+            icon = browser.icons.personal;
+            exec = "${scripts.rofi-launch} pins";
+            type = "Application";
+            categories = ["Network" "Utility"];
+            settings = {
+              Keywords = "zen;browser;pins;pinned;tabs;spaces;essentials;switcher;";
+            };
+          };
           rofi-gitlab = mkIf systemArgs.useWorkProfileByDefault {
             name = "Search GitLab MRs";
             genericName = "SUPER+Shift+G";

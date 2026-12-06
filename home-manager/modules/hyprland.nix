@@ -774,6 +774,9 @@ in {
           ++ lib.optionals host.isDev [
             (bindd "SUPER + SHIFT + x" "Open Linear ticket from clipboard" (exec "${scripts.open-linear-ticket}"))
           ]
+          ++ lib.optionals (host.isDev && config.programs.configured.browser-integration.enable) [
+            (bindd "SUPER + n" "Jump to Pinned Tab" (exec "${scripts.rofi-launch} pins"))
+          ]
           ++ [
             (bindd "SUPER + E" "Open file manager" (exec "${scripts.launch-once {
               command = "${lib.getExe pkgs.ghostty} --class=ghostty.yazi -e ${pkgs.yazi}/bin/yazi ~/Downloads/";

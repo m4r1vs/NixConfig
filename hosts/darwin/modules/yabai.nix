@@ -130,6 +130,7 @@ in {
         lcmd + shift - e : open ~/Desktop
 
         lcmd + shift - w : rofi-launch wallpaper
+        lcmd - n : rofi-launch pins
         lcmd + shift - x : open-linear-ticket
 
         lcmd - q : yabai -m window --close
