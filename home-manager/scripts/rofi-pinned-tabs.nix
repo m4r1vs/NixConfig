@@ -17,10 +17,15 @@
     '')
     resolvedBrowsers;
 
+  fallbackIcon =
+    if host.isDarwin
+    then "globe"
+    else "web-browser";
+
   rofiFlags =
     if host.isDarwin
-    then ''-dmenu -i -format i -markup-rows -p "Pinned Tabs" -theme-str "entry {placeholder:\"Jump to Pinned Tab...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"''
-    else ''-dmenu -i -format i -markup-rows -matching fuzzy -p "Pinned Tabs" -theme-str "entry {placeholder:\"Jump to Pinned Tab...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"'';
+    then ''-dmenu -i -format i -markup-rows -show-icons -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"''
+    else ''-dmenu -i -format i -markup-rows -show-icons -matching fuzzy -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"'';
 
   focusBrowserSnippet =
     if host.isDarwin
@@ -59,16 +64,16 @@ in {
           exit 0
         fi
 
-        tabs_json=$(jq -c '.tabs' <<<"$raw_json")
+        # Hide the currently active tab from results
+        tabs_json=$(jq -c '[.tabs[] | select(.active != true)]' <<<"$raw_json")
         count=$(jq 'length' <<<"$tabs_json")
         if [ "$count" -eq 0 ]; then
-          ${scripts.nixos-notify} -u low -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No pinned tabs found." || true
+          ${scripts.nixos-notify} -u low -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No other pinned tabs found." || true
           exit 0
         fi
 
-        # Format Pango rows with hidden \0meta\x1f containing custom name, space, folder, page title, and URL
-        # so fuzzy search hits any field while keeping each row crisp and readable.
-        rofi_input=$(jq -r '
+        # Show only the pinned tab name + smaller muted URL with favicon; keep full URL/space searchable via meta
+        rofi_input=$(jq -r --arg fallback ${lib.escapeShellArg fallbackIcon} '
           def esc:
             tostring
             | gsub("&"; "&amp;")
@@ -85,23 +90,18 @@ in {
             | if length > 56 then .[0:55] + "…" else . end;
 
           .[]
-          | (.label // .title // .url // "Untitled" | clean) as $label
-          | (.customLabel // "" | clean) as $custom
-          | (.title // "" | clean) as $title
-          | (.spaceName // "" | clean) as $space
-          | (.folderPath // "" | clean) as $folder
+          | (.customLabel // .label // .url // "Untitled" | clean) as $name
           | (.url // "" | clean) as $url
           | ($url | pretty_url) as $url_short
-          | ([ $space, $folder ] | map(select(. != "")) | join(" › ")) as $loc
-          | (if .active then "● " elif .discarded then "○ " else "" end) as $prefix
+          | (.spaceName // "" | clean) as $space
+          | (.iconPath // "" | clean) as $icon_path
+          | (if $icon_path != "" then $icon_path else $fallback end) as $icon
           | (
-              (if .discarded then "<span alpha=\u002778%\u0027>" + ($prefix + $label | esc) + "</span>"
-               else "<b>" + ($prefix + $label | esc) + "</b>" end)
-              + (if $loc != "" then "  <span alpha=\u002765%\u0027 size=\u0027small\u0027>" + ($loc | esc) + "</span>" else "" end)
-              + (if $url_short != "" then "  <span alpha=\u002745%\u0027 size=\u0027small\u0027>" + ($url_short | esc) + "</span>" else "" end)
+              ($name | esc)
+              + (if $url_short != "" then " <span weight=\u0027regular\u0027 size=\u0027small\u0027 alpha=\u002755%\u0027> " + ($url_short | esc) + "</span>" else "" end)
             ) as $row
-          | ([ $custom, $label, $space, $folder, $title, $url ] | map(select(. != "")) | join(" ")) as $meta
-          | $row + "\u0000meta\u001f" + $meta
+          | ([ $name, $url, $space ] | map(select(. != "")) | join(" ")) as $meta
+          | $row + "\u0000icon\u001f" + $icon + "\u001fmeta\u001f" + $meta
         ' <<<"$tabs_json")
 
         choice_idx=$(printf '%s\n' "$rofi_input" | ${pkgs.rofi}/bin/rofi ${rofiFlags} || true)
