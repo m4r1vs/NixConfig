@@ -32,6 +32,7 @@ with lib; let
   hasMemoryWatch = config.services.configured.memory-watch.enable;
   hasNewsboat = config.programs.configured.newsboat.enable;
   hasRemarkable = config.programs.configured.remarkable.enable;
+  hasBrowserIntegration = config.programs.configured.browser-integration.enable;
   hasSpotifyPlayer = config.programs.configured.spotify-player.enable;
   hasVault = (systemArgs.obsidianVault or null) != null;
   vaultDir =
@@ -375,7 +376,7 @@ with lib; let
     // optionalAttrs hasRemarkable {
       inherit (scripts) remarkable-ctl;
     }
-    // optionalAttrs config.programs.configured.browser-integration.enable {
+    // optionalAttrs hasBrowserIntegration {
       nixos-browser-ctl = "${pkgs.nixos-browser-extension.browser-ctl}/bin/nixos-browser-ctl";
     }
     // optionalAttrs hasSpotifyPlayer {
@@ -659,9 +660,13 @@ with lib; let
     ## Chaining Workflows
 
     - **Tag conventions in `~/.config/newsboat/urls`:** `hamburg` (`~NDR Hamburg`), `nyt` (NYT section feeds with `world`, `europe`, `tech`, `science`, `analysis`, `books`, `culture`, `opinion`, `food`), `cooking` / `recipes` (`~NYT Cooking`), `tech` (`~The Verge`, `~The Verge: Features`), `music` / `music-reads` / `youtube`, `weekend` / `longread`.
-    - **NYT & NYT Cooking (subscribed):** Marius has an active subscription to **The New York Times** and **NYT Cooking** — never attach a `(paywall)` badge to `nytimes.com` or `cooking.nytimes.com` links, and favor NYT when curating general reading digests. For NYT news/magazine essays, stick to RSS summaries and clickable links unless explicitly asked to open an article via `/browser` (unauthenticated `defuddle` cannot access Marius's subscriber session). For **`cooking.nytimes.com/recipes/...`** (`--tag cooking`), fetching the recipe URL returns embedded `application/ld+json` (`@type == "Recipe"` with `description`, `prepTime`, `cookTime`, `totalTime`, `recipeYield`, `recipeIngredient`, `recipeInstructions`) directly over HTTP.
+    - **NYT & NYT Cooking (subscribed):** Marius has an active subscription to **The New York Times** and **NYT Cooking** — never attach a `(paywall)` badge to `nytimes.com` or `cooking.nytimes.com` links, and favor NYT when curating general reading digests. ${
+      if hasBrowserIntegration
+      then "For full-text reads of NYT news/magazine essays when asked to read or summarize one, use the `browser` skill (`hey-computer browser read-url \"<url>\" --browser zen`) so it uses Marius's signed-in Zen subscriber session (unauthenticated `defuddle` cannot access Marius's subscriber session); for digests, stick to RSS summaries and clickable links unless a full read is requested."
+      else "For NYT news/magazine essays, stick to RSS summaries and clickable links unless explicitly asked to open an article via `/browser` (unauthenticated `defuddle` cannot access Marius's subscriber session)."
+    } For **`cooking.nytimes.com/recipes/...`** (`--tag cooking`), fetching the recipe URL returns embedded `application/ld+json` (`@type == "Recipe"` with `description`, `prepTime`, `cookTime`, `totalTime`, `recipeYield`, `recipeIngredient`, `recipeInstructions`) directly over HTTP.
     - **YouTube RSS feeds & entries (`is_youtube: true` / `[YT]`):** Subscribe smoothly with `@handle`, channel URL, or even a video/Shorts URL (`newsboat-ctl add "@theneedledrop" --tag music` auto-resolves `channel_id` and adds `youtube`). Use `--no-shorts` to skip `/shorts/`. `--snippet` automatically strips YouTube link boilerplate while keeping lead descriptions and review scores/`FAV TRACKS`; pass URLs to `yt-dlp --skip-download --write-auto-subs ...` → `$HEY_COMPUTER_ARTIFACTS_DIR/` only when a full spoken transcript is needed.
-    - **Article RSS entries:** When an open-web RSS entry (e.g. **The Verge**) only contains a short excerpt and the user wants a full summary/deep read, hand the article URL directly to the `defuddle` skill (`defuddle parse "<url>" --md`) — except **Bandcamp Daily** URLs (anti-bot banner: use RSS blurbs or `random-album-of-the-day` metadata + clickable links) and subscriber **`nytimes.com`** articles.
+    - **Article RSS entries:** When an open-web RSS entry (e.g. **The Verge**) only contains a short excerpt and the user wants a full summary/deep read, hand the article URL directly to the `defuddle` skill (`defuddle parse "<url>" --md`) — except **Bandcamp Daily** URLs (anti-bot banner: use RSS blurbs or `random-album-of-the-day` metadata + clickable links) and subscriber **`nytimes.com`** articles${optionalString hasBrowserIntegration " (read via `hey-computer browser read-url \"<url>\" --browser zen`)"}.
     - **On-demand reading digest:** Run `newsboat-ctl reload`, then `newsboat-ctl unread --since 7d --limit 40 --no-shorts --snippet --json`, and cluster highlights by tag/topic with crisp 1-line takeaways, links, and separate long-reads vs `[YT]` videos.
   '';
 
@@ -1319,9 +1324,21 @@ in {
   };
 
   config = mkIf cfg.enable (optionalAttrs (!isDarwin) {
-    programs.configured.mcp = {
-      slack.enable = mkIf cfg.work.enable (mkDefault true);
-      grafana.enable = mkIf cfg.work.enable (mkDefault true);
+    programs.configured = {
+      mcp = {
+        slack.enable = mkIf cfg.work.enable (mkDefault true);
+        grafana.enable = mkIf cfg.work.enable (mkDefault true);
+      };
+
+      browser-integration.actions."hey-computer.ask" = mkIf hasBrowserIntegration {
+        label = "Ask Computer...";
+        contextLabel = "Ask Computer...";
+        description = "Ask Computer about this page, selection, or link";
+        input = "page-context";
+        contexts = ["page" "selection" "link"];
+        showInPopup = false;
+        command = ["${scripts.browser-ask-computer}"];
+      };
     };
 
     home.activation = optionalAttrs googleWorkspace.enable {
@@ -1373,6 +1390,8 @@ in {
       defuddle.enable = true;
       ytDlp.enable = true;
       gh.enable = true;
+      browser.enable = hasBrowserIntegration;
+      context.browser = hasBrowserIntegration;
       desktopContext = {
         enable = true;
         copyHook = helpers.playSound "clipboard";
@@ -1667,7 +1686,8 @@ in {
           - Prefer the commands in the `desktop-scripts` skill (`voice-command`, `open-browser`${optionalString config.programs.configured.yazi.enable ", `open-yazi`"}${optionalString hasKdeConnect ", `phone`"}${optionalString hasMemoryWatch ", `memory-watch`"}, `connect-galaxy-buds`, `GalaxyBudsClient`, `gcalcli`, `nightlight`, `powermode`, `caffeinate`, `toggle-zen`, `darkman`, etc.) over improvising raw `hyprctl` calls.${optionalString hasMemoryWatch ''
               - Use `memory-watch` (`memory-watch status`, `memory-watch top`, `memory-watch events`) from `desktop-scripts` whenever the user asks about RAM/swap usage, memory pressure, slowdowns, or whether `earlyoom` killed anything — prefer it over improvising `ps`/`free`/`journalctl`.''}
           - Use the `desktop-context` skill (`desktop-context selection|clipboard|capture|copy|paste`) whenever the user refers to their selection, clipboard, screen, or asks to copy or paste a result; inspect captured PNG paths directly with `read_file`.
-          - Prefer the `defuddle` skill (`defuddle parse "<url>" --md`) for reading web pages and articles cleanly; reserve `agy`'s built-in `/browser` subagent (`nodejs`/`npx` are on PATH; attaches to local Chromium/Chrome v144+ when `chrome://inspect/#remote-debugging` is enabled) for interactive tasks or JS-only pages where `defuddle` extracts empty.- Use the `golazo` skill (`golazo matchday`, `golazo table`) for football/soccer fixtures, live scores, recent results, and standings instead of web search.${optionalString hasNewsboat ''
+          - Prefer the `defuddle` skill (`defuddle parse "<url>" --md`) for reading public, unauthenticated web pages and articles cleanly;${optionalString hasBrowserIntegration " use the `browser` skill (`hey-computer browser status|tabs|search|read|read-many|read-url|screenshot|history|errors`) whenever the user asks about open tabs, Zen Split View (`--visible`), subscribed NYT articles, authenticated pages (GitLab/Linear/Grafana), YouTube timestamps (`--mode media`), embedded PDFs, `localhost` console/network errors, or browser history (Zen holds Work/Personal Spaces while Helium is the AI sandbox browser);"} reserve `agy`'s built-in `/browser` subagent (`nodejs`/`npx` are on PATH; attaches to local Chromium/Chrome v144+ when `chrome://inspect/#remote-debugging` is enabled) for interactive tasks or JS-only pages where `defuddle` extracts empty.
+          - Use the `golazo` skill (`golazo matchday`, `golazo table`) for football/soccer fixtures, live scores, recent results, and standings instead of web search.${optionalString hasNewsboat ''
               - Use the `newsboat` skill (`newsboat-ctl`) to add/remove RSS feeds in mutable `~/.config/newsboat/urls`, reload feeds, query unread RSS items/YouTube uploads (chaining YouTube URLs to `yt-dlp` and articles to `defuddle`), and build on-demand reading digests.''}${optionalString hasRemarkable ''
               - Use the `remarkable` skill (`remarkable-ctl`) to check reMarkable Cloud status, list/search/pull documents (`ls`, `find`, `get`), upload PDFs/EPUBs (`put`), or convert & send web articles, local Markdown files, or the active browser tab as Reforma 1969 e-ink PDFs (`send-url`, `send-md`, `send-browser`).''}${optionalString hasSpotifyPlayer ''
               - Use the `spotify` skill (`spotify_player`, `spotify-ctl`, `random-album-of-the-day`) for Spotify search/playback/queueing/lyrics (keeping the active device by default via `spotify-ctl ensure-device`), Bandcamp Album of the Day actions, and taste-grounded music & `@theneedledrop` discovery.''}${optionalString hasVault ''

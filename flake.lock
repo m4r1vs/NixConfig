@@ -28,11 +28,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796480754,
-        "narHash": "sha256-fwNJERERvhKCNQNENQVhCNINJPrUlbo8ZnkPBYJkgxs=",
+        "lastModified": 1796558762,
+        "narHash": "sha256-OvzB+Tg0WEIPyDrYWD9EboZNN0BW1zi7f237nxiGwB8=",
         "owner": "m4r1vs",
         "repo": "NixConfig-Browser-Extension",
-        "rev": "6d7f6ae73f42167a4715a5dc620cd06f67ce2206",
+        "rev": "c4359851e7456de57728721566fe1dea12e4b7a8",
         "type": "github"
       },
       "original": {
@@ -407,11 +407,11 @@
         "obsidian-skills": "obsidian-skills"
       },
       "locked": {
-        "lastModified": 1796468094,
-        "narHash": "sha256-UWw0k/Ye9sCnL+AVmo5Zc81HVZKMgHDqvMMDXfmIQVU=",
+        "lastModified": 1796558772,
+        "narHash": "sha256-1/TdPeFc0kRQ7OLIeqsANy8GpU3gxQKkFrRG0aaFhIE=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "5473c13b9790a1309d9be93253aae535c2f7d450",
+        "rev": "20ce77a66999bd930331a8cde0a8f6332c01974a",
         "type": "github"
       },
       "original": {

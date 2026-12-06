@@ -3,11 +3,13 @@
   lib,
   pkgs,
   scripts,
+  host,
   ...
 }: let
   cfg = config.programs.configured.browser-integration;
   ext = pkgs.nixos-browser-extension;
   firefoxAddonId = "nixos-integration@niveri.dev";
+  hasHelium = config.programs.configured.helium.enable && !host.isDarwin;
 
   actionType = lib.types.submodule {
     options = {
@@ -26,14 +28,19 @@
         description = "Short helper text displayed beneath the action label.";
       };
       input = lib.mkOption {
-        type = lib.types.enum ["none" "active-tab" "extracted-article"];
+        type = lib.types.enum ["none" "active-tab" "extracted-article" "page-context"];
         default = "none";
         description = "Payload the extension gathers before invoking the action command on stdin.";
       };
       contexts = lib.mkOption {
-        type = lib.types.listOf (lib.types.enum ["link" "page"]);
+        type = lib.types.listOf (lib.types.enum ["link" "page" "selection"]);
         default = [];
         description = "Browser right-click menu contexts where this action should appear.";
+      };
+      showInPopup = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Whether to display this action as a button in the extension popup.";
       };
       notifyTag = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
@@ -49,7 +56,7 @@
 
   renderAction = action:
     {
-      inherit (action) label description input command;
+      inherit (action) label description input showInPopup command;
     }
     // lib.optionalAttrs (action.contextLabel != null) {
       inherit (action) contextLabel;
@@ -62,7 +69,7 @@
     };
 in {
   options.programs.configured.browser-integration = {
-    enable = lib.mkEnableOption "NixOS Integration browser extension (Zen/Firefox) and local Unix socket bridge";
+    enable = lib.mkEnableOption "NixOS Integration browser extension (Zen/Firefox, Helium/Chromium) and local Unix socket bridge";
 
     actions = lib.mkOption {
       type = lib.types.attrsOf actionType;
@@ -76,10 +83,19 @@ in {
       ext.browser-ctl
     ];
 
-    xdg.configFile."nixos-browser-integration/actions.json".text = builtins.toJSON {
-      notifyCommand = ["${scripts.nixos-notify}"];
-      actions = lib.mapAttrs (_: renderAction) cfg.actions;
+    xdg.configFile = {
+      "nixos-browser-integration/actions.json".text = builtins.toJSON {
+        notifyCommand = ["${scripts.nixos-notify}"];
+        actions = lib.mapAttrs (_: renderAction) cfg.actions;
+      };
+      "net.imput.helium/NativeMessagingHosts/dev.niveri.nixos_integration.json" = lib.mkIf hasHelium {
+        source = "${ext.native-host}/share/chromium/native-messaging-hosts/dev.niveri.nixos_integration.json";
+      };
     };
+
+    programs.helium.flags = lib.mkIf hasHelium (lib.mkAfter [
+      "--load-extension=${ext.chromium-unpacked}"
+    ]);
 
     programs.zen-browser = lib.mkIf config.programs.configured.zen.enable {
       nativeMessagingHosts = [ext.native-host];
