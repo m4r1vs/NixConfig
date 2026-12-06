@@ -160,7 +160,7 @@ in
 
     _hc_ask() {
       emulate -L zsh
-      local use_print=1 is_bg=0 has_files=0 has_stdin=0
+      local use_print=1 has_files=0 has_stdin=0
       local -a hc_args prompt_words
       local dir tmp=""
 
@@ -172,12 +172,6 @@ in
             ;;
           --ui|--view|--toast|--no-print)
             use_print=0
-            shift
-            ;;
-          -b|--background)
-            is_bg=1
-            use_print=0
-            hc_args+=(-b)
             shift
             ;;
           --new)
@@ -240,7 +234,7 @@ in
           if (( has_stdin )); then
             prompt_words=("Explain or summarize the attached piped output.")
           elif (( ! has_files )); then
-            print -u2 -- "Usage: ask|?? [-p profile] [--new] [-b|--background] [--ui] [-f file] [-i image] <question>"
+            print -u2 -- "Usage: ask|?? [-p profile] [--new] [--ui] [-f file] [-i image] <question>"
             return 2
           fi
         fi
@@ -252,7 +246,7 @@ in
 
         "''${cmd[@]}" </dev/null
         local rc=$?
-        if (( rc == 0 && (is_bg || ! use_print) )); then
+        if (( rc == 0 && ! use_print )); then
           ${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
         fi
         return $rc
@@ -272,7 +266,7 @@ in
     _hc_wtf() {
       emulate -L zsh
       local last_exit="''${_HC_LAST_EXIT:-$?}"
-      local use_print=1 is_bg=0
+      local use_print=1
       local -a hc_args extra_words
 
       while (( $# > 0 )); do
@@ -283,12 +277,6 @@ in
             ;;
           --ui|--view|--toast|--no-print)
             use_print=0
-            shift
-            ;;
-          -b|--background)
-            is_bg=1
-            use_print=0
-            hc_args+=(-b)
             shift
             ;;
           -p|--profile)
@@ -358,7 +346,7 @@ in
 
         "''${cmd[@]}" </dev/null
         local rc=$?
-        if (( rc == 0 && (is_bg || ! use_print) )); then
+        if (( rc == 0 && ! use_print )); then
           ${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
         fi
         return $rc

@@ -1030,7 +1030,7 @@ in {
         enable = mkOption {
           type = types.bool;
           default = true;
-          description = "Seed a weekly Sunday 18:00 `hey-computer distill --background` review job.";
+          description = "Seed a weekly Sunday 18:00 `hey-computer distill --detach` review job.";
         };
 
         schedule = mkOption {
@@ -1151,7 +1151,7 @@ in {
         description = ''
           Configure local EN/DE Piper streaming TTS (`programs.hey-computer.speak`),
           enabled by default for voice requests (`defaultOn = true`, `voiceOnly = true`)
-          and toggleable via Waybar middle-click, Rofi `/speak`, or voice command.
+          and toggleable via Rofi `/speak` or voice command.
         '';
       };
 
@@ -1561,15 +1561,17 @@ in {
           enabled = true;
           fast_profile = "fast";
           deep_profile = "deep";
-          auto_background = true;
           escalate_on_failure = true;
           triage_non_voice = true;
           triage_timeout_secs = 8;
         };
-        tasks = {
-          max_concurrent = 2;
+        threads = {
+          max_concurrent = 4;
           max_queued = 32;
-          profile = "deep";
+          warm_sessions = 8;
+          warm_ttl_secs = 1800;
+          fast_return_secs = 8.0;
+          question_timeout_secs = 3600;
         };
         subagents = {
           enabled = true;
@@ -1604,7 +1606,7 @@ in {
             // optionalAttrs (cfg.proactive.enable && cfg.proactive.weeklyDistill.enable) {
               weekly-distill = {
                 schedule = cfg.proactive.weeklyDistill.schedule;
-                script = "${getExe config.programs.hey-computer.package} distill --since 7d --background >/dev/null";
+                script = "${getExe config.programs.hey-computer.package} distill --since 7d --detach >/dev/null";
                 no_agent = true;
                 failure_deliver = "notify";
               };
@@ -1650,8 +1652,6 @@ in {
         };
         present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
         notifications = mkIf (cfg.notifications.enable && cfg.notifications.extraSettings != {}) cfg.notifications.extraSettings;
-        # A follow-up this soon after an answer continues the conversation
-        conversation.follow_up_secs = 90;
         context = {
           time = true;
           desktop = true;

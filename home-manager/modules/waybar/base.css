@@ -156,3 +156,7 @@ tooltip label {
 #privacy-item {
   margin-left: 4px;
 }
+
+#custom-hey-computer.needs-attention {
+  color: @primary-color;
+}

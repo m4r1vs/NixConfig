@@ -1,15 +1,14 @@
 /*
-Rofi `-modi` menu for hey-computer conversation history and active background
-tasks (`SUPER + SHIFT + a`, `rofi-launch history`, aliased from `tasks` and
-Waybar left-click when background tasks are running).
+Rofi `-modi` menu for hey-computer conversation history and active threads
+(`SUPER + SHIFT + a`, `rofi-launch history`).
 
 Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
 `Alt+{h,j,k,l,e,y}` navigation chords):
-- `Enter`  : open thread in `hey-computer-viewer` (or safe 3-item submenu on active task)
+- `Enter`  : open thread (live-attached for active threads) in `hey-computer-viewer`
 - `/query` : type `/<query>` + `Enter` (or unmatched text + `Enter`) for full-DB FTS5 search
-- `Alt+r`  : reply to selected conversation via `rofi-launch ask <id>`
-- `Alt+c`  : copy answer (`hey-computer tasks copy <id>`) or active task prompt
-- `Alt+x`  : cancel selected running/queued background task immediately and refresh
+- `Alt+r`  : reply to selected thread/conversation via `rofi-launch ask <id>`
+- `Alt+c`  : copy answer (past chat) or active thread prompt
+- `Alt+x`  : cancel selected active/queued thread (`hey-computer cancel --id <cid>`) and refresh
 - `Alt+m`  : open per-item Actions Submenu
 */
 {
@@ -42,22 +41,15 @@ in {
           tag = "hey-computer-history";
         }}
 
-        # Fetch history JSON (with fallback to `tasks list` for older binaries or empty state if DB does not exist yet).
+        # Fetch history JSON directly from `hey-computer history --json`.
         fetch_state() {
           local query="''${1:-}"
           local raw=""
-          local fallback_raw=""
           local now_ms
           now_ms=$(($(date +%s) * 1000))
 
           if [ -n "$query" ]; then
             if raw=$(${heyComputer} history --limit 50 --include-failed --json -- "$query" 2>/dev/null) \
-              && printf '%s' "$raw" | jq -e 'type == "object" and (.items | type == "array")' >/dev/null 2>&1; then
-              write_state "$raw"
-              return 0
-            fi
-            # Fallback if older binary lacks `--include-failed` on `history`
-            if raw=$(${heyComputer} history --limit 50 --json -- "$query" 2>/dev/null) \
               && printf '%s' "$raw" | jq -e 'type == "object" and (.items | type == "array")' >/dev/null 2>&1; then
               write_state "$raw"
               return 0
@@ -70,63 +62,12 @@ in {
             fi
           fi
 
-          # Graceful fallback for older `hey-computer` binaries lacking `history` subcommand
-          if fallback_raw=$(${heyComputer} tasks list --all --limit 40 --json 2>/dev/null) \
-            && printf '%s' "$fallback_raw" | jq -e 'type == "array"' >/dev/null 2>&1; then
-            local normalized
-            normalized=$(jq -c --argjson now_ms "$now_ms" --arg q "$query" '
-              ${helpers.heyComputerJq}
-              def matches($q):
-                if $q == "" then true
-                else ((.request // "") + " " + (.answer // "") | ascii_downcase | contains($q | ascii_downcase))
-                end;
-              {
-                now_ms: $now_ms,
-                query: (if $q == "" then null else $q end),
-                active_tasks: [
-                  .[] | select(.status == "running" or .status == "queued")
-                  | {
-                      id: .id,
-                      status: .status,
-                      profile: (.profile // ""),
-                      created_at_ms: (.created_at_ms // $now_ms),
-                      started_at_ms: (.started_at_ms // null),
-                      title: clean(.request),
-                      request: (.request // "")
-                    }
-                ],
-                items: [
-                  .[] | select(.status != "running" and .status != "queued")
-                  | select(matches($q))
-                  | {
-                      id: .id,
-                      latest_turn_id: .id,
-                      lane: (.lane // "background"),
-                      origin: (.origin // "cli"),
-                      status: (.status // "completed"),
-                      profile: (.profile // ""),
-                      created_at_ms: (.created_at_ms // 0),
-                      updated_at_ms: (.finished_at_ms // .created_at_ms // 0),
-                      title: clean(.request),
-                      request: (.request // ""),
-                      answer_preview: (clean(.answer)[0:140]),
-                      error_message: (.error_message // ""),
-                      turn_count: 1,
-                      widget_count: ((.widgets // []) | length)
-                    }
-                ]
-              }
-            ' <<<"$fallback_raw")
-            write_state "$normalized"
-            return 0
-          fi
-
           # Empty state (e.g. history.db not initialized yet)
           local empty_json
           empty_json=$(jq -cn --argjson now_ms "$now_ms" --arg q "$query" '{
             now_ms: $now_ms,
             query: (if $q == "" then null else $q end),
-            active_tasks: [],
+            active_threads: [],
             items: []
           }')
           write_state "$empty_json"
@@ -143,7 +84,22 @@ in {
         # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix derivation cycle with rofi-launch.
         launch_rofi_ask() {
           local reply_id="''${1:-}"
-          HEY_COMPUTER_REPLY_TO="$reply_id" nohup ${pkgs.rofi}/bin/rofi \
+          HEY_COMPUTER_REPLY_TO="$reply_id" \
+            HEY_COMPUTER_INTERRUPT="" \
+            HEY_COMPUTER_PROMPT_PREFIX="" \
+            nohup ${pkgs.rofi}/bin/rofi \
+            -modi ask:${scripts.rofi-ask} \
+            -show ask \
+            -theme-str 'entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}' \
+            </dev/null >/dev/null 2>&1 &
+        }
+
+        launch_rofi_ask_steer() {
+          local reply_id="''${1:-}"
+          HEY_COMPUTER_REPLY_TO="$reply_id" \
+            HEY_COMPUTER_INTERRUPT="1" \
+            HEY_COMPUTER_PROMPT_PREFIX="Steer #''${reply_id}..." \
+            nohup ${pkgs.rofi}/bin/rofi \
             -modi ask:${scripts.rofi-ask} \
             -show ask \
             -theme-str 'entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}' \
@@ -168,9 +124,9 @@ in {
           local prompt_text=""
 
           if [ -f "$state_file" ]; then
-            if [ "$kind" = "task" ]; then
+            if [ "$kind" = "active" ]; then
               prompt_text=$(jq -r --argjson id "$turn_id" '
-                (.active_tasks // [])[] | select((.id // -1) == $id) | (.request // .title // "")
+                (.active_threads // [])[] | select(((.turn_id // .id) // -1) == $id) | (.request // .title // "")
               ' "$state_file" 2>/dev/null | head -n 1 || true)
             else
               prompt_text=$(jq -r --argjson id "$turn_id" '
@@ -179,9 +135,9 @@ in {
             fi
           fi
 
-          # Prefer full untruncated request from `tasks show` if available
+          # Prefer full untruncated request from `recall --id --json` if available
           local full_req=""
-          if full_req=$(${heyComputer} tasks show "$turn_id" --json 2>/dev/null | jq -r '.request // ""' 2>/dev/null) \
+          if full_req=$(${heyComputer} recall --id "$turn_id" --json 2>/dev/null | jq -r '.request // ""' 2>/dev/null) \
             && [ -n "$full_req" ]; then
             prompt_text="$full_req"
           fi
@@ -196,7 +152,10 @@ in {
 
         copy_answer_for_id() {
           local turn_id="$1"
-          if ${heyComputer} tasks copy "$turn_id" >/dev/null 2>&1; then
+          local ans=""
+          if ans=$(${heyComputer} recall --id "$turn_id" --json 2>/dev/null | jq -r '.answer // ""' 2>/dev/null) \
+            && [ -n "$ans" ]; then
+            printf '%s' "$ans" | ${helpers.clipboard.copy}
             notify_low "Ask Computer" "Copied answer (#''${turn_id})"
           else
             notify_low "Ask Computer" "No answer to copy for #''${turn_id}"
@@ -210,7 +169,7 @@ in {
           fi
 
           local active_count item_count search_query
-          active_count=$(jq -r '(.active_tasks // []) | length' "$state_file" 2>/dev/null || printf '0')
+          active_count=$(jq -r '(.active_threads // []) | length' "$state_file" 2>/dev/null || printf '0')
           item_count=$(jq -r '(.items // []) | length' "$state_file" 2>/dev/null || printf '0')
           search_query=$(jq -r '.query // ""' "$state_file" 2>/dev/null || true)
 
@@ -227,12 +186,12 @@ in {
             set_message "Search: ''${search_query} (''${item_count} hits) • Enter open • Alt+r reply • Alt+m menu"
             printf '󰌍  Clear search (back to recent chats)\000info\037clear-search\037meta\037clear back reset recent\n'
           elif [ "$active_count" -gt 0 ]; then
-            set_message "''${active_count} active • /search • Alt+x cancel • Alt+r reply • Alt+m menu"
+            set_message "''${active_count} active • /search • Enter open live • Alt+r reply • Alt+x cancel • Alt+m menu"
           else
             set_message "/search • Enter open • Alt+r reply • Alt+c copy • Alt+m menu"
           fi
 
-          # Pinned top section: active & queued background tasks (only on main view, or when present)
+          # Pinned top section: active & queued threads in daemon order
           if [ -z "$search_query" ] && [ "$active_count" -gt 0 ]; then
             jq -r '
               ${helpers.heyComputerJq}
@@ -245,15 +204,18 @@ in {
                 end;
 
               (.now_ms // (now * 1000)) as $now_ms |
-              (.active_tasks // [])[]
-              | (.id | tostring) as $id
+              (.active_threads // [])[]
+              | ((.conversation_id // .id) | tostring) as $cid
+              | ((.turn_id // .id) | tostring) as $tid
               | (.status // "running") as $st
               | (.profile // "") as $prof
               | (.project_slug // "") as $proj
               | (if ($prof | length) > 0 then " · \($prof)" else "" end) as $prof_tag
               | (if ($proj | length) > 0 then "[\($proj)] " else "" end) as $proj_badge
-              | trunc(.title // .request_preview // .request // "(untitled)"; 64) as $title
+              | trunc(.title // .request // "(untitled)"; 56) as $title
               | clean(.request // .title // "") as $full_req
+              | trunc(.latest_status // ""; 44) as $status_tail
+              | trunc(.pending_question.question // ""; 52) as $question_tail
               | (
                   if (.elapsed // "") != "" then .elapsed
                   elif (.elapsed_secs // null) != null then fmt_elapsed(.elapsed_secs * 1000)
@@ -262,11 +224,13 @@ in {
                   end
                 ) as $el
               | (if ($el | length) > 0 then " \($el)" else "" end) as $el_tag
-              | "active task background \($st) \($prof) \($proj) #\($id) \($full_req)" as $meta
-              | if $st == "queued" then
-                  "󰔟  [queued\($prof_tag)] \($proj_badge)#\($id): \($title)  (Enter actions · Alt+x cancel)\u0000info\u001ftask:\($id)\u001fmeta\u001f\($meta)"
+              | clean("active thread \($st) \($prof) \($proj) #\($cid) #\($tid) \($full_req) \($status_tail) \($question_tail)") as $meta
+              | if $st == "needs_attention" then
+                  "󱚠  [needs reply\($el_tag)\($prof_tag)] \($proj_badge)#\($cid): \($title)\(if ($question_tail | length) > 0 then "  —  \($question_tail)" else "" end)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
+                elif $st == "queued" then
+                  "󰔟  [queued\($prof_tag)] \($proj_badge)#\($cid): \($title)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
                 else
-                  "󱚣  [running\($el_tag)\($prof_tag)] \($proj_badge)#\($id): \($title)  (Enter actions · Alt+x cancel)\u0000info\u001ftask:\($id)\u001fmeta\u001f\($meta)"
+                  "󱚣  [running\($el_tag)\($prof_tag)] \($proj_badge)#\($cid): \($title)\(if ($status_tail | length) > 0 then "  —  \($status_tail)" else "" end)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
                 end
             ' "$state_file" 2>/dev/null || true
           fi
@@ -281,7 +245,7 @@ in {
               (.items // [])[]
               | ((.latest_turn_id // .id) | tostring) as $id
               | (.origin // "typed") as $origin
-              | (.lane // "foreground") as $lane
+              | (.lane // "thread") as $lane
               | (.status // "completed") as $status
               | (.schedule_name // "") as $sched
               | (.profile // "") as $prof
@@ -306,7 +270,6 @@ in {
                   elif $origin == "distill" then "󰧑"
                   elif $origin == "schedule" or $origin == "schedule_script" or ($sched | length) > 0 then "󰔟"
                   elif $origin == "voice" then "󰍬"
-                  elif $lane == "background" then "󱚣"
                   else "󰌌"
                   end
                 ) as $icon
@@ -340,26 +303,31 @@ in {
           fi
         }
 
-        render_task_submenu() {
-          local task_id="$1"
+        render_active_submenu() {
+          local cid="$1"
+          local tid="$2"
           local title=""
           if [ -f "$state_file" ]; then
-            title=$(jq -r --argjson id "$task_id" '
-              (.active_tasks // [])[] | select((.id // -1) == $id)
-              | (.title // .request_preview // .request // "")
+            title=$(jq -r --argjson cid "$cid" --argjson tid "$tid" '
+              (.active_threads // [])[]
+              | select(((.conversation_id // -1) == $cid) or ((.turn_id // .id // -1) == $tid))
+              | (.title // .request // "")
               | gsub("[[:cntrl:]]+"; " ")
               | .[0:48]
             ' "$state_file" 2>/dev/null | head -n 1 || true)
           fi
 
-          printf '\000data\037task-menu:%s\n' "$task_id"
+          printf '\000data\037active-menu:%s:%s\n' "$cid" "$tid"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Task action..."
-          set_message "Task #''${task_id}''${title:+ • $title}"
+          set_placeholder "Thread action..."
+          set_message "Thread #''${cid}''${title:+ • $title}"
 
-          printf '󰜺  Cancel task #%s\000info\037task-cancel:%s\n' "$task_id" "$task_id"
-          printf '󰆏  Copy prompt\000info\037task-copy-prompt:%s\n' "$task_id"
+          printf '󰕮  Open Live in Viewer\000info\037active-open:%s\n' "$tid"
+          printf '󰑚  Reply (Queue Follow-up)\000info\037active-reply:%s\n' "$cid"
+          printf '󱓞  Steer Now (Interrupt & Redirect)\000info\037active-steer:%s\n' "$cid"
+          printf '󰜺  Cancel Thread #%s\000info\037active-cancel:%s\n' "$cid" "$cid"
+          printf '󰆏  Copy Prompt\000info\037active-copy-prompt:%s\n' "$tid"
           printf '󰌍  Back\000info\037back\n'
         }
 
@@ -414,6 +382,12 @@ in {
         # ROFI_RETV=10 -> kb-custom-1 (Alt+r): Reply via Rofi Ask
         if [ "$retv" -eq 10 ]; then
           case "$info" in
+          active:*)
+            rest="''${info#active:}"
+            cid="''${rest%%:*}"
+            launch_rofi_ask "$cid"
+            exit 0
+            ;;
           chat:*)
             launch_rofi_ask "''${info#chat:}"
             exit 0
@@ -425,7 +399,7 @@ in {
           esac
         fi
 
-        # ROFI_RETV=11 -> kb-custom-2 (Alt+c): Copy answer (chat) or prompt (active task)
+        # ROFI_RETV=11 -> kb-custom-2 (Alt+c): Copy answer (chat) or prompt (active thread)
         if [ "$retv" -eq 11 ]; then
           case "$info" in
           chat:*)
@@ -433,9 +407,10 @@ in {
             copy_answer_for_id "$turn_id"
             exit 0
             ;;
-          task:*)
-            task_id="''${info#task:}"
-            copy_prompt_for_id "task" "$task_id"
+          active:*)
+            rest="''${info#active:}"
+            tid="''${rest#*:}"
+            copy_prompt_for_id "active" "$tid"
             exit 0
             ;;
           *)
@@ -445,14 +420,15 @@ in {
           esac
         fi
 
-        # ROFI_RETV=12 -> kb-custom-3 (Alt+x): Cancel active task in place
+        # ROFI_RETV=12 -> kb-custom-3 (Alt+x): Cancel active thread in place
         if [ "$retv" -eq 12 ]; then
           case "$info" in
-          task:*)
-            task_id="''${info#task:}"
-            ${heyComputer} tasks cancel "$task_id" >/dev/null 2>&1 || true
+          active:*)
+            rest="''${info#active:}"
+            cid="''${rest%%:*}"
+            ${heyComputer} cancel --id "$cid" >/dev/null 2>&1 || true
             wake_watcher
-            notify_low "Ask Computer" "Cancelled task #''${task_id}"
+            notify_low "Ask Computer" "Cancelled thread #''${cid}"
             fetch_state ""
             render_main_menu "false"
             exit 0
@@ -471,8 +447,11 @@ in {
             render_chat_submenu "''${info#chat:}"
             exit 0
             ;;
-          task:*)
-            render_task_submenu "''${info#task:}"
+          active:*)
+            rest="''${info#active:}"
+            cid="''${rest%%:*}"
+            tid="''${rest#*:}"
+            render_active_submenu "$cid" "$tid"
             exit 0
             ;;
           *)
@@ -484,8 +463,10 @@ in {
 
         # Standard selection (ROFI_RETV == 1)
         case "$info" in
-        task:*)
-          render_task_submenu "''${info#task:}"
+        active:*)
+          rest="''${info#active:}"
+          tid="''${rest#*:}"
+          open_viewer_turn "$tid"
           exit 0
           ;;
         chat:*)
@@ -512,17 +493,29 @@ in {
           launch_rofi_schedules
           exit 0
           ;;
-        task-cancel:*)
-          task_id="''${info#task-cancel:}"
-          ${heyComputer} tasks cancel "$task_id" >/dev/null 2>&1 || true
+        active-open:*)
+          open_viewer_turn "''${info#active-open:}"
+          exit 0
+          ;;
+        active-reply:*)
+          launch_rofi_ask "''${info#active-reply:}"
+          exit 0
+          ;;
+        active-steer:*)
+          launch_rofi_ask_steer "''${info#active-steer:}"
+          exit 0
+          ;;
+        active-cancel:*)
+          cid="''${info#active-cancel:}"
+          ${heyComputer} cancel --id "$cid" >/dev/null 2>&1 || true
           wake_watcher
-          notify_low "Ask Computer" "Cancelled task #''${task_id}"
+          notify_low "Ask Computer" "Cancelled thread #''${cid}"
           fetch_state ""
           render_main_menu "false"
           exit 0
           ;;
-        task-copy-prompt:*)
-          copy_prompt_for_id "task" "''${info#task-copy-prompt:}"
+        active-copy-prompt:*)
+          copy_prompt_for_id "active" "''${info#active-copy-prompt:}"
           exit 0
           ;;
         chat-open:*)

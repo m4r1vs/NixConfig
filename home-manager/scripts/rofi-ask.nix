@@ -6,7 +6,7 @@ Supports composable prefixes in any order:
 - `/deep ` or `/d `   -> `ask --profile deep`
 - `/carbon ` or `/c ` -> `ask --profile carbon`
 - `/fast `            -> `ask --profile fast`
-- `/bg ` or `/task `  -> `ask --background` (background lane)
+- `/steer ` or `!steer ` -> `ask --interrupt` (when `HEY_COMPUTER_REPLY_TO` is set)
 Special commands:
 - `/speak` or `/tts`  -> toggle spoken voice answers
 - `/distill`          -> run `hey-computer distill`
@@ -56,6 +56,7 @@ in {
         retv="''${ROFI_RETV:-0}"
         reply_to="''${HEY_COMPUTER_REPLY_TO:-}"
         project="''${HEY_COMPUTER_PROJECT:-}"
+        interrupt_env="''${HEY_COMPUTER_INTERRUPT:-0}"
 
         attach_files=()
         attach_images=()
@@ -80,18 +81,21 @@ in {
               --arg prompt_prefix "$prompt_prefix" \
               --arg reply_to "$reply_to" \
               --arg project "$project" \
+              --arg interrupt_env "$interrupt_env" \
               --argjson attach_count "$attach_count" '
-              (
+              (((.active_threads // []) | length) + (.queued_threads // 0)) as $active_count
+              | (.needs_attention_count // 0) as $needs_att
+              | (
                 if $prompt_prefix != "" then
                   $prompt_prefix
                 elif $reply_to != "" then
-                  "Reply to #\($reply_to)..."
+                  if $interrupt_env == "1" then "Steer #\($reply_to)..."
+                  else "Reply to #\($reply_to)..."
+                  end
                 elif $attach_count == 1 then
                   "Ask Computer about 1 attachment..."
                 elif $attach_count > 1 then
                   "Ask Computer about \($attach_count) attachments..."
-                elif .follow_up_secs != null then
-                  "Follow up..."
                 else
                   "Ask Computer..."
                 end
@@ -103,15 +107,20 @@ in {
                       if .agent == "down" then "Offline"
                       elif .agent == "locked" then "Keyring locked"
                       elif .agent == "starting" then "Starting…"
-                      elif .running != null then "Busy (replaces current, or /bg)"
-                      elif .follow_up_secs != null then "Follow-up (\(.follow_up_secs | floor)s)"
                       else empty
                       end
                     ),
-                    (if (.background_running // 0) > 0 then "\(.background_running) bg" else empty end),
-                    (if (.background_queued // 0) > 0 then "\(.background_queued) queued" else empty end),
+                    (if $active_count > 0 then "\($active_count) active" else empty end),
+                    (if $needs_att > 0 then "\($needs_att) awaiting reply" else empty end),
                     (if (.speak // false) == true then "Speak: ON" else empty end),
-                    (if .agent != "down" then "/deep · /fast · /bg · !new · /speak" else empty end)
+                    (
+                      if .agent != "down" then
+                        if $reply_to != "" then "/steer · /deep · /fast · /carbon"
+                        else "/deep · /fast · /carbon · !new · /speak"
+                        end
+                      else empty
+                      end
+                    )
                   ]
                   | join(" • ")
                 ) as $mesg
@@ -124,7 +133,11 @@ in {
             if [ -n "$prompt_prefix" ]; then
               placeholder="$prompt_prefix"
             elif [ -n "$reply_to" ]; then
-              placeholder="Reply to #''${reply_to}..."
+              if [ "$interrupt_env" = "1" ]; then
+                placeholder="Steer #''${reply_to}..."
+              else
+                placeholder="Reply to #''${reply_to}..."
+              fi
             elif [ "$attach_count" -eq 1 ]; then
               placeholder="Ask Computer about 1 attachment..."
             elif [ "$attach_count" -gt 1 ]; then
@@ -177,6 +190,10 @@ in {
 
         args=(ask --source typed)
         explicit_new=0
+        explicit_interrupt=0
+        if [ "$interrupt_env" = "1" ]; then
+          explicit_interrupt=1
+        fi
         while true; do
           case "$trimmed" in
           "! "*)
@@ -209,13 +226,13 @@ in {
             args+=(--profile fast)
             trimmed=''${trimmed#"/fast "}
             ;;
-          "/bg "*)
-            args+=(--background)
-            trimmed=''${trimmed#"/bg "}
+          "/steer "*)
+            explicit_interrupt=1
+            trimmed=''${trimmed#"/steer "}
             ;;
-          "/task "*)
-            args+=(--background)
-            trimmed=''${trimmed#"/task "}
+          "!steer "*)
+            explicit_interrupt=1
+            trimmed=''${trimmed#"!steer "}
             ;;
           *)
             break
@@ -229,6 +246,9 @@ in {
         fi
         if [ -n "$reply_to" ] && [ "$explicit_new" -eq 0 ]; then
           args+=(--reply-to "$reply_to")
+          if [ "$explicit_interrupt" -eq 1 ]; then
+            args+=(--interrupt)
+          fi
         fi
         if [ "$attach_count" -gt 0 ] && [ -z "$reply_to" ] && [ "$explicit_new" -eq 0 ]; then
           args+=(--new)

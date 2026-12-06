@@ -317,7 +317,7 @@
               toast_body="Diagnosing CI for !''${MR_ID} (''${MR_PROJECT}): ''${MR_TITLE}"
             fi
 
-            ${heyComputer} ask --background --new --source typed -- "$prompt" </dev/null >/dev/null 2>&1 || true
+            ${heyComputer} ask --new --source typed -- "$prompt" </dev/null >/dev/null 2>&1 || true
             ${helpers.wakeHeyComputerWatcher}
             ${scripts.nixos-notify} -u low -e -t 3000 -h string:synchronous:rofi-gitlab-search "Ask Computer" "$toast_body" || true
             ;;

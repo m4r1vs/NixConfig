@@ -2,16 +2,16 @@
 Waybar custom/hey-computer module script (replaces custom/os-logo on hosts with
 hey-computer enabled).
 
-Continuous watcher (`watch` subcommand, restarted by Waybar if it exits):
-- Thinking / speaking: animates quickly through robot Nerd Font icons (no text, no color)
-- Follow-up window open: shows the robot-chat icon (no text, no color)
-- Background tasks active while foreground is idle: shows a steady robot icon
-  with background task count in tooltip
-- Otherwise (idle / locked / starting / down): shows the NixOS logo like custom/os-logo
+Strictly display + hover-tooltip only (`watch` subcommand, restarted by Waybar if it exits):
+- Needs attention: shows `󱚠` (with active count when > 1) and lists pending questions in tooltip
+- Speaking: shows `󰕾` (with active count when > 0)
+- Active/queued threads: animates through robot Nerd Font icons + active count with per-thread tooltip
+- Otherwise (idle / locked / starting / down): shows the NixOS logo ``
 
-Click actions preserve custom/os-logo when idle (left: rofi search, middle:
-toggle spoken voice answers, right: power menu), cancel when thinking or
-speaking, and open rofi-ask when the follow-up window is open.
+Subcommands:
+- `quiet-speech`: stops ongoing TTS audio only (`hey-computer speak stop`), never cancels threads
+- `toggle-speak`: toggles `present.speak` and wakes watcher
+- `watch`: continuous JSON emitter for Waybar
 */
 {
   pkgs,
@@ -41,35 +41,7 @@ in {
           ${helpers.wakeHeyComputerWatcher}
         }
 
-        query_status() {
-          local status_json
-          if status_json=$(${heyComputer} status --json 2>/dev/null); then
-            jq -r '
-              [
-                (if .running != null then "thinking"
-                 elif (.speaking // false) then "speaking"
-                 elif .follow_up_secs != null then "followup"
-                 elif ((.background_running // 0) + (.background_queued // 0)) > 0 then "background"
-                 else "idle" end),
-                (.agent // "down"),
-                (.running_profile // ""),
-                ((.background_running // 0) | tostring),
-                ((.background_queued // 0) | tostring),
-                (if (.speak // false) then "1" else "0" end)
-              ] | join("|")
-            ' <<<"$status_json" 2>/dev/null || printf 'idle|offline||0|0|0'
-          else
-            printf 'idle|offline||0|0|0'
-          fi
-        }
-
-        query_state() {
-          local state _agent _profile _bg_run _bg_queue _speak
-          IFS='|' read -r state _agent _profile _bg_run _bg_queue _speak <<<"$(query_status)"
-          printf '%s' "$state"
-        }
-
-        query_wake_suffix() {
+        query_wake_label() {
           ${
           if wakeEnabled
           then ''
@@ -77,13 +49,13 @@ in {
             wake_state=$(${npuDictate} wake status 2>/dev/null || true)
             case "$wake_state" in
             armed | listening | thinking | speaking | followup)
-              printf ' • wake on'
+              printf 'wake on'
               ;;
             muted)
-              printf ' • wake muted'
+              printf 'wake muted'
               ;;
             paused_mic_busy)
-              printf ' • wake paused'
+              printf 'wake paused'
               ;;
             esac
           ''
@@ -91,44 +63,10 @@ in {
         }
         }
 
-        format_bg_suffix() {
-          local bg_run="$1" bg_queue="$2" speak="$3" wake_suffix="$4" out=""
-          if [ "$bg_run" -gt 0 ] && [ "$bg_queue" -gt 0 ]; then
-            out=" • ''${bg_run} bg, ''${bg_queue} queued"
-          elif [ "$bg_run" -gt 0 ]; then
-            out=" • ''${bg_run} bg"
-          elif [ "$bg_queue" -gt 0 ]; then
-            out=" • ''${bg_queue} queued"
-          fi
-          if [ "$speak" = "1" ]; then
-            out="''${out} • speak on"
-          fi
-          out="''${out}''${wake_suffix}"
-          printf '%s' "$out"
-        }
-
-        format_json() {
-          jq -cn --arg text "$1" --arg class "$2" --arg tooltip "$3" \
-            '{text: $text, class: $class, tooltip: $tooltip}'
-        }
-
-        thinking_tooltip() {
-          local profile="$1" bg_suffix="$2"
-          if [ "$profile" = "carbon" ]; then
-            printf 'Ask Computer: Diving deep into this rabbit hole...%s (click to cancel)' "$bg_suffix"
-          elif [ -n "$profile" ]; then
-            printf 'Ask Computer: thinking (%s)%s (click to cancel)' "$profile" "$bg_suffix"
-          else
-            printf 'Ask Computer: thinking%s (click to cancel)' "$bg_suffix"
-          fi
-        }
-
         case "''${1-}" in
         quiet-speech)
-          if [ "$(query_state)" = "speaking" ]; then
-            ${heyComputer} cancel >/dev/null 2>&1 || true
-            wake_watcher
-          fi
+          ${heyComputer} speak stop >/dev/null 2>&1 || true
+          wake_watcher
           ;;
         toggle-speak)
           if speak_json=$(${heyComputer} speak toggle --json 2>/dev/null); then
@@ -141,34 +79,6 @@ in {
           fi
           wake_watcher
           ;;
-        click)
-          case "$(query_state)" in
-          thinking | speaking)
-            ${heyComputer} cancel >/dev/null 2>&1 || true
-            wake_watcher
-            ;;
-          followup)
-            exec ${scripts.rofi-launch} ask
-            ;;
-          background)
-            exec ${scripts.rofi-launch} history
-            ;;
-          *)
-            exec ${scripts.rofi-launch} search
-            ;;
-          esac
-          ;;
-        right-click)
-          case "$(query_state)" in
-          thinking | speaking)
-            ${heyComputer} cancel >/dev/null 2>&1 || true
-            wake_watcher
-            ;;
-          *)
-            exec ${scripts.rofi-launch} power
-            ;;
-          esac
-          ;;
         watch)
           sleep_pid=""
           cleanup() {
@@ -180,7 +90,7 @@ in {
           trap cleanup TERM INT HUP PIPE
           wake_dirty=1
           wake_tick=0
-          cached_wake_suffix=""
+          cached_wake_label=""
           trap 'wake_dirty=1; if [ -n "$sleep_pid" ]; then kill "$sleep_pid" 2>/dev/null || true; fi' USR1
 
           frames=("󰚩" "󱚝" "󱚟" "󱚡" "󱚣" "󱜙")
@@ -202,65 +112,145 @@ in {
           }
 
           while true; do
-            IFS='|' read -r state agent profile bg_run bg_queue speak <<<"$(query_status)"
+            status_json=$(${heyComputer} status --json 2>/dev/null || true)
+            if [ -z "$status_json" ] || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$status_json"; then
+              status_json='{"agent":"offline","active_threads":[],"queued_threads":0,"needs_attention_count":0,"speak":false,"speaking":false}'
+            fi
+
             if [ "$wake_dirty" = "1" ] || [ "$wake_tick" -ge 10 ]; then
-              cached_wake_suffix=$(query_wake_suffix)
+              cached_wake_label=$(query_wake_label)
               wake_dirty=0
               wake_tick=0
             else
               wake_tick=$((wake_tick + 1))
             fi
-            wake_suffix="$cached_wake_suffix"
-            bg_suffix=$(format_bg_suffix "$bg_run" "$bg_queue" "$speak" "$wake_suffix")
-            case "$state" in
-            thinking)
-              emit "$(format_json " ''${frames[$frame_idx]} " "thinking" "$(thinking_tooltip "$profile" "$bg_suffix")")"
-              frame_idx=$(((frame_idx + 1) % ''${#frames[@]}))
-              sleep_interruptible 0.18
+
+            rendered=$(jq -r --arg frame "''${frames[$frame_idx]}" --arg wake "$cached_wake_label" '
+              def clean($s): ($s // "" | gsub("[[:cntrl:]]+"; " ") | sub("^ +"; "") | sub(" +$"; ""));
+              def fmt_elapsed($sec):
+                (($sec // 0) | floor) as $s |
+                if $s < 0 then "0s"
+                elif $s < 60 then "\($s)s"
+                elif $s < 3600 then "\($s / 60 | floor)m\($s % 60)s"
+                else "\($s / 3600 | floor)h\(($s % 3600) / 60 | floor)m"
+                end;
+              def fmt_thread:
+                (.conversation_id // .turn_id) as $cid
+                | clean(.profile // "") as $prof
+                | fmt_elapsed(.elapsed_secs // 0) as $el
+                | (if ($prof | length) > 0 then "\($prof) · \($el)" else $el end) as $meta
+                | clean(.title // "(untitled)") as $title
+                | clean(.latest_status // "") as $st
+                | clean(.pending_question.question // "") as $q
+                | if .status == "needs_attention" then
+                    "#\($cid) [needs reply]: \(if ($q | length) > 0 then $q else $title end)"
+                  else
+                    "#\($cid) [\($meta)] \($title)\(if ($st | length) > 0 then " — \($st)" else "" end)"
+                  end;
+
+              (.agent // "down") as $agent
+              | (.active_threads // []) as $threads
+              | (.queued_threads // 0) as $queued
+              | (($threads | length) + $queued) as $active_count
+              | (.needs_attention_count // 0) as $needs_att
+              | (.speaking // false) as $speaking
+              | (.speak // false) as $speak
+              | (
+                  [
+                    ($threads[] | fmt_thread),
+                    (if $queued > 0 then "+\($queued) queued" else empty end)
+                  ] | join("\n")
+                ) as $thread_lines
+              | (
+                  [
+                    (if $speak then "spoken answers ON" else empty end),
+                    (if ($wake | length) > 0 then $wake else empty end)
+                  ] | join(" · ")
+                ) as $footer
+              | if $needs_att > 0 then
+                  "needs_attention",
+                  ({
+                    text: (if $active_count > 1 then " 󱚠 \($active_count) " else " 󱚠 " end),
+                    class: "needs-attention",
+                    tooltip: (
+                      [
+                        "Ask Computer: \($needs_att) awaiting reply",
+                        $thread_lines,
+                        (if ($footer | length) > 0 then $footer else empty end)
+                      ] | map(select(length > 0)) | join("\n")
+                    )
+                  } | tojson)
+                elif $speaking then
+                  "speaking",
+                  ({
+                    text: (if $active_count > 0 then " 󰕾 \($active_count) " else " 󰕾 " end),
+                    class: "speaking",
+                    tooltip: (
+                      [
+                        "Ask Computer: speaking",
+                        $thread_lines,
+                        (if ($footer | length) > 0 then $footer else empty end)
+                      ] | map(select(length > 0)) | join("\n")
+                    )
+                  } | tojson)
+                elif $active_count > 0 then
+                  "active",
+                  ({
+                    text: (if ($threads | length) > 0 then " \($frame) \($active_count) " else " 󱚣 \($active_count) " end),
+                    class: "thinking",
+                    tooltip: (
+                      [
+                        $thread_lines,
+                        (if ($footer | length) > 0 then $footer else empty end)
+                      ] | map(select(length > 0)) | join("\n")
+                    )
+                  } | tojson)
+                else
+                  "idle",
+                  ({
+                    text: "  ",
+                    class: "idle",
+                    tooltip: (
+                      if $agent == "locked" then
+                        "Ask Computer: keyring locked\(if ($footer | length) > 0 then " · \($footer)" else "" end)"
+                      elif $agent == "starting" then
+                        "Ask Computer: starting…"
+                      elif ($agent == "offline" or $agent == "down") then
+                        "Ask Computer: offline"
+                      elif ($footer | length) > 0 then
+                        "Ask Computer: \($footer)"
+                      else
+                        ""
+                      end
+                    )
+                  } | tojson)
+                end
+            ' <<<"$status_json" 2>/dev/null || printf 'idle\n{"text":"  ","class":"idle","tooltip":""}\n')
+
+            {
+              IFS= read -r mode
+              IFS= read -r json_line
+            } <<<"$rendered"
+
+            case "$mode" in
+            needs_attention)
+              frame_idx=0
+              emit "$json_line"
+              sleep_interruptible 0.5
               ;;
             speaking)
-              emit "$(format_json " 󰕾 " "speaking" "Ask Computer: speaking''${bg_suffix} (click to stop)")"
+              frame_idx=0
+              emit "$json_line"
               sleep_interruptible 0.3
               ;;
-            followup)
-              frame_idx=0
-              emit "$(format_json " 󱚥 " "followup" "Ask Computer: follow-up window''${bg_suffix} (click to ask)")"
-              sleep_interruptible 0.5
-              ;;
-            background)
-              frame_idx=0
-              if [ "$bg_run" -gt 0 ] && [ "$bg_queue" -gt 0 ]; then
-                tooltip="Ask Computer: $bg_run background task(s), $bg_queue queued (click for tasks & history)"
-              elif [ "$bg_run" -gt 0 ]; then
-                tooltip="Ask Computer: $bg_run background task(s) running (click for tasks & history)"
-              else
-                tooltip="Ask Computer: $bg_queue background task(s) queued (click for tasks & history)"
-              fi
-              emit "$(format_json " 󱚣 " "bg-tasks" "$tooltip")"
-              sleep_interruptible 0.5
+            active)
+              emit "$json_line"
+              frame_idx=$(((frame_idx + 1) % ''${#frames[@]}))
+              sleep_interruptible 0.25
               ;;
             *)
               frame_idx=0
-              case "$agent" in
-              locked)
-                emit "$(format_json "  " "idle" "Ask Computer: keyring locked''${bg_suffix}")"
-                ;;
-              starting)
-                emit "$(format_json "  " "idle" "Ask Computer: starting…")"
-                ;;
-              offline | down)
-                emit "$(format_json "  " "idle" "Ask Computer: offline")"
-                ;;
-              *)
-                if [ "$speak" = "1" ]; then
-                  emit "$(format_json "  " "idle" "Ask Computer: spoken answers ON''${wake_suffix} (middle-click to mute)")"
-                elif [ -n "$wake_suffix" ]; then
-                  emit "$(format_json "  " "idle" "Ask Computer''${wake_suffix}")"
-                else
-                  emit '{"text":"  ","class":"idle","tooltip":""}'
-                fi
-                ;;
-              esac
+              emit "$json_line"
               sleep_interruptible 0.5
               ;;
             esac

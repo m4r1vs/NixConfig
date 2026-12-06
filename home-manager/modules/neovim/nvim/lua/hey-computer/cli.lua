@@ -130,7 +130,7 @@ end
 ---@field print? boolean
 ---@field new? boolean
 ---@field reply_to? integer|string
----@field background? boolean
+---@field print_id? boolean
 ---@field profile? string
 ---@field source? string
 ---@field signal_waybar? boolean
@@ -155,8 +155,8 @@ function M.ask(opts, on_done)
     table.insert(cmd, "-p")
     table.insert(cmd, opts.profile)
   end
-  if opts.background then
-    table.insert(cmd, "--background")
+  if opts.print_id then
+    table.insert(cmd, "--print-id")
   end
   if opts.print then
     table.insert(cmd, "--print")

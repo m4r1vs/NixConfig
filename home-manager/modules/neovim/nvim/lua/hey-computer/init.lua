@@ -232,10 +232,10 @@ function M.followup()
   end)
 end
 
---- `<leader>ab` (`n`, `x`): Ask in Background (`--background --new`), notify task ID, signal Waybar watch.
+--- `<leader>ab` (`n`, `x`): Ask in a detached thread (`--print-id --new`), notify thread ID, signal Waybar watch.
 function M.ask_background()
   local snap = context.capture()
-  vim.ui.input({ prompt = "Ask Computer (background): " }, function(input)
+  vim.ui.input({ prompt = "Ask Computer (new thread): " }, function(input)
     if not input or not input:match("%S") then
       return
     end
@@ -244,23 +244,23 @@ function M.ask_background()
     cli.ask({
       prompt = prompt,
       context = attachment,
-      context_label = "background",
-      background = true,
+      context_label = "thread",
+      print_id = true,
       new = true,
       print = false,
       source = "typed",
       signal_waybar = true,
     }, function(res)
       if res.code == 0 then
-        local task_id = vim.trim(res.stdout)
-        if task_id ~= "" then
-          cli.notify(string.format("Background task #%s started", task_id), vim.log.levels.INFO)
+        local thread_id = vim.trim(res.stdout)
+        if thread_id ~= "" then
+          cli.notify(string.format("Thread #%s started", thread_id), vim.log.levels.INFO)
         else
-          cli.notify("Background task started", vim.log.levels.INFO)
+          cli.notify("Thread started", vim.log.levels.INFO)
         end
       else
         local err = vim.trim(res.stderr)
-        cli.notify("Background ask failed" .. (err ~= "" and (": " .. err) or ""), vim.log.levels.ERROR)
+        cli.notify("Ask failed" .. (err ~= "" and (": " .. err) or ""), vim.log.levels.ERROR)
       end
     end)
   end)

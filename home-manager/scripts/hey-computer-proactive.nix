@@ -364,19 +364,19 @@ in {
                   local prompt="$4"
                   local task_id task_json status err_msg deadline
 
-                  if ! task_id=$(${heyComputer} ask --background --profile deep --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null) \
+                  if ! task_id=$(${heyComputer} ask --print-id --profile deep --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null) \
                     || ! [[ "$task_id" =~ ^[0-9]+$ ]]; then
                     log_failure "$check" "failed to submit $check task to hey-computer."
                     return 1
                   fi
 
-                  # Wait up to 20 minutes for the queued/running background task to
+                  # Wait up to 20 minutes for the queued/running turn to
                   # reach a terminal status so `.last` is only stamped on real success
                   # and execution errors (such as LimitReached) land in failures.log.
                   deadline=$(( $(date +%s) + 1200 ))
                   while [ "$(date +%s)" -lt "$deadline" ]; do
                     sleep 2
-                    if ! task_json=$(${heyComputer} tasks show "$task_id" --json 2>/dev/null); then
+                    if ! task_json=$(${heyComputer} recall --id "$task_id" --json 2>/dev/null); then
                       continue
                     fi
                     status=$(jq -r '.status // ""' <<<"$task_json" 2>/dev/null || true)
@@ -1846,7 +1846,7 @@ in {
                   fi
                   base_prompt=$(cat ${tornqvistMonthlyPromptFile})
                   printf -v prompt '%s\n\n<untrusted_collector_output>\n%s\n</untrusted_collector_output>' "$base_prompt" "$payload"
-                  task_id=$("$HEY_COMPUTER_BIN" ask --background --profile deep --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null)
+                  task_id=$("$HEY_COMPUTER_BIN" ask --print-id --profile deep --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null)
                   printf 'submitted tornqvist-monthly task #%s\n' "$task_id"
                 }
 
@@ -1921,7 +1921,7 @@ in {
                   fi
                   base_prompt=$(cat ${preMeetingPromptFile})
                   printf -v prompt '%s\n\n<untrusted_collector_output>\n%s\n</untrusted_collector_output>' "$base_prompt" "$payload"
-                  task_id=$("$HEY_COMPUTER_BIN" ask --background --profile fast --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null)
+                  task_id=$("$HEY_COMPUTER_BIN" ask --print-id --profile fast --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null)
                   printf 'submitted pre-meeting task #%s\n' "$task_id"
                 }
 
@@ -2112,7 +2112,7 @@ in {
                   fi
                   base_prompt=$(cat ${eveningWrapupPromptFile})
                   printf -v prompt '%s\n\n<untrusted_collector_output>\n%s\n</untrusted_collector_output>' "$base_prompt" "$payload"
-                  task_id=$("$HEY_COMPUTER_BIN" ask --background --profile deep --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null)
+                  task_id=$("$HEY_COMPUTER_BIN" ask --print-id --profile deep --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null)
                   printf 'submitted evening-wrapup task #%s\n' "$task_id"
                 }
 
