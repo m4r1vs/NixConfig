@@ -106,21 +106,52 @@ in {
         }
 
         refresh_cache() {
+          local wait_for_lock="''${1:-0}"
           refresh_err=""
           mkdir -p "$cache_dir"
           chmod 700 "$cache_dir" 2>/dev/null || true
 
-          # Atomic mkdir lock; clear stale lock if holding PID is no longer alive.
+          # Atomic mkdir lock; wait briefly on foreground cold-cache calls or clear stale locks.
           if ! mkdir "$lock_dir" 2>/dev/null; then
-            local lock_pid=""
-            if [ -r "$lock_dir/pid" ]; then
-              IFS= read -r lock_pid <"$lock_dir/pid" || true
+            local waited=0
+            while [ -d "$lock_dir" ]; do
+              local lock_pid=""
+              if [ -r "$lock_dir/pid" ]; then
+                IFS= read -r lock_pid <"$lock_dir/pid" || true
+              fi
+              if [ -z "$lock_pid" ]; then
+                # Brief grace window for a concurrent holder still writing $lock_dir/pid.
+                sleep 0.05
+                if [ -r "$lock_dir/pid" ]; then
+                  IFS= read -r lock_pid <"$lock_dir/pid" || true
+                fi
+              fi
+              if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
+                if [ "$wait_for_lock" -eq 0 ]; then
+                  return 3
+                fi
+                if [ "$waited" -ge 30 ]; then
+                  refresh_err="Still refreshing pinned tabs, try again in a moment."
+                  return 3
+                fi
+                sleep 0.1
+                waited=$((waited + 1))
+                continue
+              fi
+              rm -rf "$lock_dir" 2>/dev/null || true
+              break
+            done
+            if [ "$wait_for_lock" -eq 1 ] && [ -s "$cache_rows" ] && [ -s "$cache_refs" ] && [ -r "$cache_stamp" ]; then
+              local new_stamp=""
+              IFS= read -r new_stamp <"$cache_stamp" || true
+              if [ "$new_stamp" = "$(compute_stamp)" ]; then
+                return 0
+              fi
             fi
-            if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
-              return 0
+            if ! mkdir "$lock_dir" 2>/dev/null; then
+              refresh_err="Still refreshing pinned tabs, try again in a moment."
+              return 3
             fi
-            rm -rf "$lock_dir" 2>/dev/null || true
-            mkdir "$lock_dir" 2>/dev/null || return 0
           fi
           printf '%s\n' "$$" >"$lock_dir/pid"
 
@@ -137,14 +168,18 @@ in {
           tmp_stamp=$(mktemp "$cache_dir/.stamp.XXXXXX")
 
           if ! jq -r '
-            if (.ok == true and (.tabs | type == "array")) then
+            if (
+              .ok == true
+              and (.tabs | type == "array")
+              and (((.browsers // []) | length == 0) or ((.browsers // []) | any(.ok == true)))
+            ) then
               .tabs[]
               | ((.browser // "") as $b | (.id // "" | tostring) as $id | if $b != "" then $b + ":" + $id else $id end)
             else
               error("invalid")
             end
           ' <<<"$raw_json" >"$tmp_refs" 2>/dev/null; then
-            refresh_err=$(jq -r '.error // "No browser connected to nixos-browser-ctl"' <<<"$raw_json" 2>/dev/null || printf 'No browser connected to nixos-browser-ctl')
+            refresh_err=$(jq -r '.error // ([(.browsers // [])[] | select(.ok == false) | .error // empty][0]) // "Failed to query pinned tabs from browser"' <<<"$raw_json" 2>/dev/null || printf 'No browser connected to nixos-browser-ctl')
             rm -f "$tmp_refs" "$tmp_rows" "$tmp_stamp" 2>/dev/null || true
             rm -rf "$lock_dir" 2>/dev/null || true
             return 1
@@ -197,7 +232,7 @@ in {
         }
 
         if [ "''${1:-}" = "--refresh" ]; then
-          refresh_cache || true
+          refresh_cache 0 || true
           exit 0
         fi
 
@@ -215,7 +250,7 @@ in {
         need_bg_refresh=1
         if [ ! -s "$cache_rows" ] || [ ! -s "$cache_refs" ] || [ "$cached_stamp" != "$current_stamp" ]; then
           rc=0
-          refresh_cache || rc=$?
+          refresh_cache 1 || rc=$?
           if [ "$rc" -eq 2 ]; then
             ${scripts.nixos-notify} -u low -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No pinned tabs found." || true
             exit 0
