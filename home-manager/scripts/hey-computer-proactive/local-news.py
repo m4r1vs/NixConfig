@@ -58,6 +58,7 @@ PAYWALL_DOMAINS = (
     "ft.com",
 )
 WEEKEND_TAGS = {"weekend", "longread", "music-reads"}
+SECOND_LEVEL_TLDS = {"co", "com", "org", "net", "gov", "ac"}
 TRACKING_QS = {
     "utm_source",
     "utm_medium",
@@ -167,6 +168,21 @@ def is_blocked_url(url, tags):
         return False
     low = (url or "").lower()
     return any(part in low for part in BLOCKED_PATH_PARTS)
+
+
+def feed_outlet_key(feed_url, tags=None):
+    if tags and "nyt" in tags:
+        return "nytimes.com"
+    host = urllib.parse.urlsplit((feed_url or "").strip()).netloc.lower()
+    host = host.split(":", 1)[0].rstrip(".")
+    if not host:
+        return (feed_url or "").strip().lower()
+    parts = host.split(".")
+    if len(parts) >= 3 and parts[-2] in SECOND_LEVEL_TLDS and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    if len(parts) >= 2:
+        return ".".join(parts[-2:])
+    return host
 
 
 def is_paywall(url, tags):
@@ -339,7 +355,9 @@ def fetch_single_rss(feed):
 
 def fetch_rss_fallback(feeds):
     collected = []
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    if not feeds:
+        return collected
+    with ThreadPoolExecutor(max_workers=min(8, len(feeds))) as pool:
         futs = {pool.submit(fetch_single_rss, f): f for f in feeds}
         try:
             for fut in as_completed(futs, timeout=6):
@@ -352,11 +370,36 @@ def fetch_rss_fallback(feeds):
     return collected
 
 
-def select_items(raw_items, feed_map, seen, target_date, window_hours, min_fallback_hours, max_items, snippet_len, round_robin=False, max_per_feed=99, ordered_feed_urls=None):
-    now_ts = int(dt.datetime.now(TZ).timestamp())
+def select_items(
+    raw_items,
+    feed_map,
+    seen,
+    target_date,
+    window_hours,
+    min_fallback_hours,
+    max_items,
+    snippet_len,
+    round_robin=False,
+    max_per_feed=99,
+    ordered_feed_urls=None,
+    prefer_nyt=False,
+    balance_by_outlet=False,
+    max_per_outlet=99,
+    exclude_items=None,
+    now_ts=None,
+):
+    now_ts = int(dt.datetime.now(TZ).timestamp()) if now_ts is None else int(now_ts)
     seen_urls = set()
     seen_slugs = set()
     seen_toks = []
+    for prev in exclude_items or []:
+        prev_can = canonical_url(prev.get("url") or "")
+        if prev_can:
+            seen_urls.add(prev_can)
+            seen_slugs.add(url_slug_key(prev_can))
+        prev_toks = title_tokens(prev.get("title") or "")
+        if prev_toks:
+            seen_toks.append(prev_toks)
     candidates_primary = []
     candidates_fallback = []
 
@@ -439,28 +482,57 @@ def select_items(raw_items, feed_map, seen, target_date, window_hours, min_fallb
                 break
         return out
 
-    nyt_feeds = [fu for fu in feed_order if "nyt" in feed_map.get(fu, {}).get("tags", set())]
-    if nyt_feeds:
-        music_feeds = [
-            fu
-            for fu in feed_order
-            if fu not in nyt_feeds and "music-reads" in feed_map.get(fu, {}).get("tags", set())
-        ]
-        other_feeds = [
-            fu
-            for fu in feed_order
-            if fu not in nyt_feeds and fu not in music_feeds
-        ]
-        selected = (
-            take_rr(nyt_feeds, min(5, max_items))
-            + take_rr(other_feeds, min(1, max(0, max_items - 5)))
-            + take_rr(music_feeds, min(1, max(0, max_items - 6)))
-        )
-        if len(selected) < max_items:
-            selected.extend(
-                take_rr(nyt_feeds + other_feeds + music_feeds, max_items - len(selected))
+    if balance_by_outlet:
+        outlet_feeds = {}
+        outlet_order = []
+        for fu in feed_order:
+            tags = feed_map.get(fu, {}).get("tags", set())
+            okey = feed_outlet_key(fu, tags)
+            if okey not in outlet_feeds:
+                outlet_feeds[okey] = []
+                outlet_order.append(okey)
+            outlet_feeds[okey].append(fu)
+
+        by_outlet = {
+            okey: take_rr(outlet_feeds[okey], max_per_outlet)
+            for okey in outlet_order
+        }
+        out = []
+        while len(out) < max_items:
+            progressed = False
+            for okey in outlet_order:
+                if by_outlet.get(okey):
+                    out.append(by_outlet[okey].pop(0))
+                    progressed = True
+                    if len(out) >= max_items:
+                        break
+            if not progressed:
+                break
+        return out
+
+    if prefer_nyt:
+        nyt_feeds = [fu for fu in feed_order if "nyt" in feed_map.get(fu, {}).get("tags", set())]
+        if nyt_feeds:
+            music_feeds = [
+                fu
+                for fu in feed_order
+                if fu not in nyt_feeds and "music-reads" in feed_map.get(fu, {}).get("tags", set())
+            ]
+            other_feeds = [
+                fu
+                for fu in feed_order
+                if fu not in nyt_feeds and fu not in music_feeds
+            ]
+            selected = (
+                take_rr(nyt_feeds, min(5, max_items))
+                + take_rr(other_feeds, min(1, max(0, max_items - 5)))
+                + take_rr(music_feeds, min(1, max(0, max_items - 6)))
             )
-        return selected
+            if len(selected) < max_items:
+                selected.extend(
+                    take_rr(nyt_feeds + other_feeds + music_feeds, max_items - len(selected))
+                )
+            return selected
     return take_rr(feed_order, max_items)
 
 
@@ -492,8 +564,16 @@ def main():
     target_date = args.date or dt.datetime.now(TZ).date().isoformat()
     feeds = parse_feeds()
     local_feeds = [f for f in feeds if "hamburg" in f["tags"]]
+    news_feeds = [f for f in feeds if "news" in f["tags"] and "hamburg" not in f["tags"]]
     weekend_feeds = [f for f in feeds if (f["tags"] & WEEKEND_TAGS)] if args.mode == "day_off" else []
-    target_feeds = local_feeds + [f for f in weekend_feeds if f["url"] not in {x["url"] for x in local_feeds}]
+
+    target_feeds = []
+    seen_target_urls = set()
+    for group in (local_feeds, news_feeds, weekend_feeds):
+        for f in group:
+            if f["url"] not in seen_target_urls:
+                seen_target_urls.add(f["url"])
+                target_feeds.append(f)
     feed_map = {f["url"]: f for f in target_feeds}
 
     maybe_refresh_cache(force_refresh=args.refresh, cached_only=args.cached_only)
@@ -505,23 +585,72 @@ def main():
 
     seen = load_seen(target_date)
     local_urls = {f["url"] for f in local_feeds}
+    news_urls = {f["url"] for f in news_feeds}
     weekend_urls = {f["url"] for f in weekend_feeds}
 
+    daily_window = 36 if args.mode == "workday" else 48
+    local_raw = [x for x in raw_items if x["feed_url"] in local_urls]
+    news_raw = [x for x in raw_items if x["feed_url"] in news_urls]
+    multi_local = len(local_feeds) > 1
+
     local_selected = select_items(
-        [x for x in raw_items if x["feed_url"] in local_urls],
+        local_raw,
         feed_map,
         seen,
         target_date,
-        window_hours=36 if args.mode == "workday" else 48,
+        window_hours=daily_window,
         min_fallback_hours=72,
-        max_items=6,
+        max_items=3 if news_urls else 6,
         snippet_len=140,
+        round_robin=multi_local,
+        max_per_feed=2 if multi_local else 6,
+        balance_by_outlet=multi_local,
+        max_per_outlet=2 if multi_local else 6,
     )
+
+    news_selected = []
+    if news_urls:
+        news_selected = select_items(
+            news_raw,
+            feed_map,
+            seen,
+            target_date,
+            window_hours=daily_window,
+            min_fallback_hours=72,
+            max_items=10,
+            snippet_len=140,
+            round_robin=True,
+            max_per_feed=2,
+            balance_by_outlet=True,
+            max_per_outlet=2,
+            exclude_items=local_selected,
+        )
+
+    if news_urls and not news_selected and local_raw:
+        local_selected = select_items(
+            local_raw,
+            feed_map,
+            seen,
+            target_date,
+            window_hours=daily_window,
+            min_fallback_hours=72,
+            max_items=6,
+            snippet_len=140,
+            round_robin=multi_local,
+            max_per_feed=3 if multi_local else 6,
+            balance_by_outlet=multi_local,
+            max_per_outlet=3 if multi_local else 6,
+        )
+
+    local_lines = bound_lines(local_selected, 1500)
+    news_lines = bound_lines(news_selected, 2800)
+    local_emitted = local_selected[: len(local_lines)]
+    news_emitted = news_selected[: len(news_lines)]
+
     weekend_selected = []
     if args.mode == "day_off" and weekend_urls:
-        already_urls = {x["url"] for x in local_selected}
         weekend_selected = select_items(
-            [x for x in raw_items if x["feed_url"] in weekend_urls and canonical_url(x["url"]) not in already_urls],
+            [x for x in raw_items if x["feed_url"] in weekend_urls],
             feed_map,
             seen,
             target_date,
@@ -532,13 +661,15 @@ def main():
             round_robin=True,
             max_per_feed=3,
             ordered_feed_urls=[f["url"] for f in weekend_feeds],
+            prefer_nyt=True,
+            exclude_items=local_emitted + news_emitted,
         )
 
-    local_lines = bound_lines(local_selected, 1500)
     weekend_lines = bound_lines(weekend_selected, 2800) if args.mode == "day_off" else []
-    status = "ok" if (local_lines or weekend_lines) else "empty"
+    weekend_emitted = weekend_selected[: len(weekend_lines)]
+    status = "ok" if (local_emitted or news_emitted or weekend_emitted) else "empty"
 
-    for item in local_selected[: len(local_lines)] + weekend_selected[: len(weekend_lines)]:
+    for item in local_emitted + news_emitted + weekend_emitted:
         seen[item["url"]] = target_date
     try:
         save_seen(seen)
@@ -550,8 +681,9 @@ def main():
             "news_mode": args.mode,
             "news_status": status,
             "news_source": source,
-            "local_news_items": local_selected[: len(local_lines)],
-            "weekend_reading_items": weekend_selected[: len(weekend_lines)],
+            "local_news_items": local_emitted,
+            "news_items": news_emitted,
+            "weekend_reading_items": weekend_emitted,
         }, ensure_ascii=False, indent=2))
         return
 
@@ -560,6 +692,9 @@ def main():
     print(f"news_source: {source}")
     print("local_news_items:" if local_lines else "local_news_items: none")
     for line in local_lines:
+        print(line)
+    print("news_items:" if news_lines else "news_items: none")
+    for line in news_lines:
         print(line)
     if args.mode == "day_off":
         print("weekend_reading_items:" if weekend_lines else "weekend_reading_items: none")

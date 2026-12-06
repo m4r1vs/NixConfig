@@ -96,6 +96,13 @@ in {
           https://cooking.nytimes.com/next/api/v1/rss/recipes "~NYT Cooking" nyt cooking recipes
           https://www.theverge.com/rss/index.xml "~The Verge" tech news
           https://www.theverge.com/rss/features/index.xml "~The Verge: Features" tech longread weekend
+          https://netzpolitik.org/feed/ "~netzpolitik.org" news
+          https://taz.de/!p4608;rss/ "~taz (die tageszeitung)" news
+          https://www.deutschlandfunk.de/nachrichten-100.rss "~Deutschlandfunk – Die Nachrichten" news
+          https://www.theguardian.com/international/rss "~The Guardian (International)" news
+          https://www.theguardian.com/us-news/rss "~The Guardian (US News)" news
+          https://restofworld.org/feed/latest "~Rest of World" news
+          https://pluralistic.net/feed/ "~Pluralistic (Cory Doctorow)" news
           https://www.youtube.com/feeds/videos.xml?channel_id=UCt7fwAhXDy3oNFTAzF2o8Pw "~theneedledrop" youtube music fantano
           https://daily.bandcamp.com/feed "~Bandcamp Daily" music music-reads
           https://pitchfork.com/feed/feed-album-reviews/rss "~Pitchfork: Album Reviews" music
