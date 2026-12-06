@@ -25,7 +25,30 @@
   rofiFlags =
     if host.isDarwin
     then ''-dmenu -i -format i -markup-rows -show-icons -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"''
-    else ''-dmenu -i -format i -markup-rows -show-icons -matching fuzzy -sort -sorting-method fzf -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"'';
+    else ''-dmenu -i -format i -markup-rows -show-icons -matching fuzzy -sort -sorting-method fzf-v2 -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"'';
+
+  # On Linux, Rofi 2.x supports `\0display\x1f`, letting us:
+  # 1. Keep raw Pango `<span ...>` markup out of the matchable text (so queries never match markup tags).
+  # 2. Prefix the displayed URL with U+2060 (Word Joiner, non-whitespace) so `fzf-v2` gives tab-name
+  #    word starts `bonusBoundaryWhite` (10) while URL matches get `bonusBoundary` (8) / `Delimiter` (9),
+  #    ensuring tab-name matches strictly outrank URL matches regardless of URL length.
+  # On macOS, RofiDarwin strips markup internally and does not implement the `display` row option.
+  jqRowExpr =
+    if host.isDarwin
+    then ''
+      | (
+          ($name | esc)
+          + (if $url_short != "" then " <span weight=\u0027regular\u0027 size=\u0027small\u0027 alpha=\u002755%\u0027> " + ($url_short | esc) + "</span>" else "" end)
+        ) as $row
+      | $row + "\u0000icon\u001f" + $icon + (if $url_clean != $url_short then "\u001fmeta\u001f" + $url_clean else "" end)
+    ''
+    else ''
+      | (
+          ($name | esc)
+          + (if $url_short != "" then " <span weight=\u0027regular\u0027 size=\u0027small\u0027 alpha=\u002755%\u0027> \u2060" + ($url_short | esc) + "</span>" else "" end)
+        ) as $disp
+      | $name + "\u0000display\u001f" + $disp + "\u001ficon\u001f" + $icon + (if $url_clean != "" then "\u001fmeta\u001f" + $url_clean else "" end)
+    '';
 
   focusBrowserSnippet =
     if host.isDarwin
@@ -73,7 +96,7 @@ in {
         fi
 
         # Pipe jq directly into rofi so bash command substitution never strips NUL (\0) row delimiters.
-        # Show only the pinned tab name + smaller muted URL with favicon; only attach full URL as meta when truncated.
+        # Show only the pinned tab name + smaller muted URL (stripped of query/fragment) with favicon.
         choice_idx=$(
           jq -r --arg fallback ${lib.escapeShellArg fallbackIcon} '
             def esc:
@@ -91,6 +114,8 @@ in {
               | sub("/+$"; "");
             def pretty_url:
               strip_url
+              | sub("[?#].*$"; "")
+              | sub("/+$"; "")
               | if length > 56 then .[0:55] + "…" else . end;
 
             .[]
@@ -99,11 +124,7 @@ in {
             | (.url // "" | pretty_url) as $url_short
             | (.iconPath // "" | clean) as $icon_path
             | (if $icon_path != "" then $icon_path else $fallback end) as $icon
-            | (
-                ($name | esc)
-                + (if $url_short != "" then " <span weight=\u0027regular\u0027 size=\u0027small\u0027 alpha=\u002755%\u0027> " + ($url_short | esc) + "</span>" else "" end)
-              ) as $row
-            | $row + "\u0000icon\u001f" + $icon + (if $url_clean != $url_short then "\u001fmeta\u001f" + $url_clean else "" end)
+            ${jqRowExpr}
           ' <<<"$tabs_json" | ${pkgs.rofi}/bin/rofi ${rofiFlags} || true
         )
         if ! [[ "$choice_idx" =~ ^[0-9]+$ ]]; then
