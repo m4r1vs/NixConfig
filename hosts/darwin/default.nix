@@ -57,7 +57,6 @@ in {
         "nx-studio" # Nikon RAW Editor
         "obs" # Screen recording and streaming
         "postman" # API Explorer
-        # "raycast" # TODO: add back in when v2 is out of beta and in homebrew
         "remanager" # reMarkable Modding Frontend
         "signal" # Encrypted messaging
         "slack" # Work Messages

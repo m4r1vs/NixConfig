@@ -107,7 +107,7 @@ in {
       npu-dictate.enable = host.isDesktop && host.hasNpuServer;
       oh-my-posh.enable = true;
       opencode.enable = host.isDev;
-      openhue.enable = host.isDesktop;
+      openhue.enable = host.isGraphical;
       remarkable.enable = lib.mkDefault host.isGraphical;
       rofi.enable = host.isGraphical;
       spotify-player.enable = host.isGraphical || host.isWSL;

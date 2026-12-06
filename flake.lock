@@ -928,11 +928,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1792420338,
-        "narHash": "sha256-DVBQgEKNUkgQupOyELMJHST8Yb/Q6Ukjsy9GjCfXO2s=",
+        "lastModified": 1796581275,
+        "narHash": "sha256-El5z7BHrO255v59SuxFq/AxJTrsUEJdpgS3gcd2SZlk=",
         "owner": "m4r1vs",
         "repo": "RofiDarwin",
-        "rev": "c65e895ba13cdff8eecc4afd7e0990cb2768b066",
+        "rev": "308a744e295e5a417e03e8c3b054b47916ff8368",
         "type": "gitlab"
       },
       "original": {

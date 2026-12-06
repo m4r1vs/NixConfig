@@ -64,8 +64,6 @@ in {
             yabai -m rule --add app="^Riot Client$" manage=off
             yabai -m rule --add app="^System Settings$" manage=off
             yabai -m rule --add app="^League of Legends$" manage=off
-            yabai -m rule --add app="^Raycast$" manage=off
-            yabai -m rule --add app="^Raycast Beta$" manage=off
             yabai -m rule --add app="^RofiDarwin$" manage=off
             yabai -m rule --add app="^MenubarCompat$" manage=off
             yabai -m rule --add app="^mpv$" manage=off
@@ -129,12 +127,20 @@ in {
         lcmd - e : @toggle_scratchpad("yazi", "${pkgs.ghostty}/bin/ghostty --keybind='global:super+enter=unbind' --font-size=14 --title=scratchpad_yazi -e yazi")
         lcmd + shift - e : open ~/Desktop
 
+        lcmd - d : rofi-launch search
+        lcmd + shift - v : rofi-launch cliphist
+        lcmd - m : rofi-launch emoji
+        lcmd + shift - o : rofi-launch obsidian
+        lcmd + shift - g : rofi-launch gitlab
+        lcmd + shift - d : toggle-darkmode
+        lcmd + shift - return : rofi-launch ssh
         lcmd + shift - w : rofi-launch wallpaper
         lcmd - n : rofi-launch pins
         lcmd + shift - x : open-linear-ticket
 
         lcmd - q : yabai -m window --close
-        lcmd + shift - q : kill $(osascript -e 'tell application "System Events" to get unix id of first application process whose frontmost is true')
+        lcmd + shift - q : rofi-launch power
+        lcmd + ctrl - q : kill $(osascript -e 'tell application "System Events" to get unix id of first application process whose frontmost is true')
 
         lcmd + shift - c : open -a "Digital Color Meter"
 

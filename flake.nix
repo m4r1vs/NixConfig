@@ -488,6 +488,10 @@
         systemArgs =
           globalArgs
           // {
+            gitlab = {
+              url = "https://gitlab.tools.meetovo.dev";
+              username = "m4r1vs";
+            };
             system = "aarch64-darwin";
             theme = makeTheme {
               primary = "green";

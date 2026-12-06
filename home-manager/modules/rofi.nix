@@ -4,6 +4,8 @@
   pkgs,
   host,
   scripts,
+  osConfig,
+  systemArgs,
   ...
 }:
 with lib; let
@@ -26,12 +28,198 @@ in {
         fi
       '';
     }
-    (mkIf host.isDarwin {
+    (mkIf host.isDarwin (let
+      hasNetbird =
+        (osConfig.services.netbird.enable or false)
+        || any (b: (b.name or b) == "netbirdio/tap/netbird") (osConfig.homebrew.brews or []);
+      hasRemarkable = config.programs.configured.remarkable.enable;
+      hasOpenhue = config.programs.configured.openhue.enable;
+      hasGitlab = systemArgs ? gitlab;
+      hasObsidian = systemArgs ? obsidianVault;
+      hasBrowserIntegration = host.isDev && config.programs.configured.browser-integration.enable;
+      hasSpotify = config.programs.configured.spotify-player.enable;
+      hasYazi = config.programs.configured.yazi.enable;
+      toggleYaziScratchpad = pkgs.writeShellScript "toggle-yazi-scratchpad" ''
+        ${pkgs.yabai}/bin/yabai -m window --toggle yazi || exec ${pkgs.ghostty}/bin/ghostty --keybind='global:super+enter=unbind' --font-size=14 --title=scratchpad_yazi -e ${pkgs.yazi}/bin/yazi
+      '';
+      darwinEntries =
+        optional hasNetbird {
+          id = "netbird-toggle";
+          name = "Toggle Netbird";
+          subtitle = "Work VPN";
+          keywords = ["vpn" "netbird" "work" "network" "connect" "disconnect"];
+          icon = "network.badge.shield.half.filled";
+          exec = ["${scripts.netbird-vpn}" "toggle"];
+        }
+        ++ optionals hasRemarkable [
+          {
+            id = "send-to-remarkable";
+            name = "Send Page to reMarkable";
+            subtitle = "Active Tab or URL to PDF";
+            keywords = ["remarkable" "browser" "zen" "helium" "web" "article" "pdf" "defuddle" "read" "send" "tablet" "reforma" "eink"];
+            icon = "doc.richtext";
+            exec = ["${scripts.send-to-remarkable}"];
+          }
+          {
+            id = "rofi-remarkable";
+            name = "reMarkable";
+            subtitle = "Send Articles, Files & Browse Cloud";
+            keywords = ["remarkable" "tablet" "eink" "rmapi" "pdf" "epub" "reading" "send" "pull" "cloud" "notes"];
+            icon = "book.pages";
+            exec = ["${scripts.rofi-launch}" "remarkable"];
+          }
+        ]
+        ++ optional hasGitlab {
+          id = "rofi-gitlab";
+          name = "Search GitLab MRs";
+          subtitle = "⌘⇧G";
+          keywords = ["gitlab" "mr" "merge" "request" "git" "meetovo" "review" "work"];
+          icon = "arrow.triangle.merge";
+          exec = ["${scripts.rofi-launch}" "gitlab"];
+        }
+        ++ optional hasOpenhue {
+          id = "manage-lights";
+          name = "Manage Lights";
+          subtitle = "Philips Hue Rooms & Scenes";
+          keywords = ["hue" "philips" "lights" "lamp" "room" "scene" "brightness" "smart" "home" "openhue"];
+          icon = "lightbulb.fill";
+          exec = ["${scripts.rofi-launch}" "lights"];
+        }
+        ++ [
+          {
+            id = "rofi-power";
+            name = "Power Menu";
+            subtitle = "⌘⇧Q";
+            keywords = ["power" "shutdown" "reboot" "restart" "sleep" "suspend" "lock" "screensaver" "system"];
+            icon = "power";
+            exec = ["${scripts.rofi-launch}" "power"];
+          }
+          {
+            id = "rofi-cliphist";
+            name = "Clipboard History";
+            subtitle = "⌘⇧V";
+            keywords = ["clipboard" "cliphist" "paste" "copy" "history"];
+            icon = "doc.on.clipboard";
+            exec = ["${scripts.rofi-launch}" "cliphist"];
+          }
+          {
+            id = "rofi-emoji";
+            name = "Emoji Picker";
+            subtitle = "⌘M";
+            keywords = ["emoji" "emojis" "smiley" "unicode" "picker" "rofimoji"];
+            icon = "face.smiling";
+            exec = ["${scripts.rofi-launch}" "emoji"];
+          }
+        ]
+        ++ optional hasObsidian {
+          id = "rofi-obsidian";
+          name = "Search Obsidian Notes";
+          subtitle = "⌘⇧O";
+          keywords = ["obsidian" "notes" "vault" "markdown" "knowledge" "search"];
+          icon = "note.text";
+          exec = ["${scripts.rofi-launch}" "obsidian"];
+        }
+        ++ [
+          {
+            id = "rofi-wallpaper";
+            name = "Wallpaper Selector";
+            subtitle = "⌘⇧W";
+            keywords = ["wallpaper" "background" "theme" "desktop" "picture"];
+            icon = "photo.on.rectangle.angled";
+            exec = ["${scripts.rofi-launch}" "wallpaper"];
+          }
+        ]
+        ++ optional hasBrowserIntegration {
+          id = "rofi-pinned-tabs";
+          name = "Search Pinned Tabs";
+          subtitle = "⌘N";
+          keywords = ["zen" "browser" "pins" "pinned" "tabs" "spaces" "essentials" "switcher"];
+          icon = "pin.fill";
+          exec = ["${scripts.rofi-launch}" "pins"];
+        }
+        ++ [
+          {
+            id = "rofi-ssh";
+            name = "SSH Launcher";
+            subtitle = "⌘⇧↩";
+            keywords = ["ssh" "server" "remote" "host" "terminal" "connect"];
+            icon = "terminal";
+            exec = ["${scripts.rofi-launch}" "ssh"];
+          }
+        ]
+        ++ optional host.isDev {
+          id = "open-linear-ticket";
+          name = "Open Linear Ticket";
+          subtitle = "⌘⇧X";
+          keywords = ["linear" "ticket" "issue" "meetovo" "clipboard" "open"];
+          icon = "ticket";
+          exec = ["${scripts.open-linear-ticket}"];
+        }
+        ++ optionals hasSpotify [
+          {
+            id = "random-album";
+            name = "Random Album of the Day";
+            subtitle = "⇧F8";
+            keywords = ["music" "album" "bandcamp" "spotify" "random" "daily"];
+            icon = "opticaldisc";
+            exec = ["${scripts.random-album-of-the-day}"];
+          }
+          {
+            id = "spotify-like";
+            name = "Like Currently Playing";
+            subtitle = "⌘F8";
+            keywords = ["spotify" "music" "like" "heart" "favorite" "track" "song"];
+            icon = "heart.fill";
+            exec = ["${scripts.spotify-like}"];
+          }
+        ]
+        ++ [
+          {
+            id = "copy-local-ip";
+            name = "Copy local IP";
+            subtitle = "Copy active interface IP";
+            keywords = ["ip" "address" "network" "local" "lan" "wifi" "copy"];
+            icon = "network";
+            exec = ["${scripts.copy-local-ip}"];
+          }
+          {
+            id = "toggle-darkmode";
+            name = "Toggle Darkmode";
+            subtitle = "⌘⇧D";
+            keywords = ["dark" "light" "theme" "appearance" "mode" "toggle"];
+            icon = "circle.lefthalf.filled";
+            exec = ["${scripts.custom-dark-light-theme}" "toggle"];
+          }
+        ]
+        ++ optional hasYazi {
+          id = "yazi";
+          name = "Yazi";
+          subtitle = "⌘E · Terminal File Manager";
+          keywords = ["yazi" "files" "file" "manager" "finder" "terminal" "scratchpad"];
+          icon = "folder.fill";
+          exec = ["${toggleYaziScratchpad}"];
+        };
+    in {
       home.packages = [
         pkgs.rofi
         (pkgs.writeShellScriptBin "rofi-launch" ''exec ${scripts.rofi-launch} "$@"'')
+        (pkgs.writeShellScriptBin "toggle-darkmode" ''exec ${scripts.custom-dark-light-theme} toggle "$@"'')
       ];
-    })
+      xdg.configFile."rofi-darwin/entries.json".text = builtins.toJSON {
+        entries = darwinEntries;
+      };
+      launchd.agents.rofi-darwin = {
+        enable = true;
+        config = {
+          ProgramArguments = [
+            "${pkgs.rofi}/Applications/RofiDarwin.app/Contents/MacOS/RofiDarwin"
+          ];
+          KeepAlive = true;
+          RunAtLoad = true;
+          ProcessType = "Interactive";
+        };
+      };
+    }))
     (mkIf host.isDesktop {
       home.file = {
         ".theme/rofi/dark.rasi".text =
