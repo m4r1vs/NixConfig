@@ -46,7 +46,7 @@ in {
 
         case "$preset" in
           hdr | hdredid)
-            lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "srgb", transform = %d })' \
+            lua_cmd=$(printf 'hl.config({ render = { use_fp16 = 0 } }); hl.monitor({ %s, mode = "%s", cm = "srgb", transform = %d })' \
               '${monitorBase}' "${sdrMode}" "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             ${lib.optionalString hasHyprsunset "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
@@ -58,7 +58,7 @@ in {
             ) >/dev/null 2>&1 &
             ;;
           *)
-            lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "hdr", transform = %d })' \
+            lua_cmd=$(printf 'hl.config({ render = { use_fp16 = 2 } }); hl.monitor({ %s, mode = "%s", cm = "hdr", transform = %d })' \
               '${monitorBase}' "${hdrMode}" "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             ${lib.optionalString hasHyprsunset "${scripts.nightlight} sync >/dev/null 2>&1 || true"}

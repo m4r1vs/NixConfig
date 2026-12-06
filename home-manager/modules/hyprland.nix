@@ -454,6 +454,8 @@ in {
           };
           render = {
             direct_scanout = 2;
+            # 32-bit SDR buffers halve 5K framebuffer memory & bandwidth; toggle-hdr sets 2 for HDR
+            use_fp16 = 0;
             ctm_animation =
               if osConfig.configured.nvidia.enable
               then 0
@@ -503,9 +505,9 @@ in {
             blur = {
               special = true;
               enabled = true;
-              size = 2;
+              size = 4;
               vibrancy = 0.25;
-              passes = 3;
+              passes = 2;
               new_optimizations = true;
               ignore_opacity = true;
               xray = false;

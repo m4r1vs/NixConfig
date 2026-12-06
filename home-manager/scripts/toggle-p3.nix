@@ -82,7 +82,7 @@ in {
             ) >/dev/null 2>&1 &
             ;;
           hdr | hdredid)
-            lua_cmd=$(printf 'hl.monitor({ %s, cm = "dp3", transform = %d })' \
+            lua_cmd=$(printf 'hl.config({ render = { use_fp16 = 0 } }); hl.monitor({ %s, cm = "dp3", transform = %d })' \
               '${monitorBase}' "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             ${lib.optionalString hasHyprsunset "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
