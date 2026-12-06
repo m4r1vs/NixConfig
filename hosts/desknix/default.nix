@@ -18,6 +18,10 @@
         hyprland.enable = true;
       };
     };
+    tpmUnlock = {
+      volumeKeyId = "b11e3883f3a976b7b791c6685a159e1e615f2b3015f64ce724f46a02358a5180";
+      resumeOffset = 533760;
+    };
     limine = {
       secureboot = true;
       resolution = "2560x1440";
