@@ -16,7 +16,6 @@ with lib; let
   afterSleep = pkgs.writeShellScript "hypridle-after-sleep" ''
     ${dpmsOn}
     ${optionalString config.services.configured.hyprsunset.enable "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
-    ${optionalString config.services.configured.rain-blur.enable "${scripts.rain-blur} sync </dev/null >/dev/null 2>&1 &"}
   '';
 in {
   options.services.configured.hypridle = {
