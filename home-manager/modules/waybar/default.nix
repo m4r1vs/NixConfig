@@ -101,6 +101,45 @@ in {
       default = "Hamburg";
       description = "The place the weather module shows (a wttr.in location). The weather voice command asks for the same one.";
     };
+    webcamMeetingMode = {
+      enable = mkOption {
+        type = types.bool;
+        default = host.isDev && host.isDesktop;
+        description = ''
+          Automatically enter meeting mode when a webcam (/dev/video*) opens:
+          silences hey-computer speech, optionally enables SwayNC Do-Not-Disturb,
+          and boosts a Philips Hue desk light at home, restoring prior state
+          once the camera closes.
+        '';
+      };
+      dnd = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Enable SwayNC Do-Not-Disturb while a webcam is active (only when DND was off beforehand).";
+      };
+      hue = {
+        enable = mkOption {
+          type = types.bool;
+          default = config.programs.configured.openhue.enable;
+          description = "Brighten a Philips Hue light while a webcam is active at home.";
+        };
+        room = mkOption {
+          type = types.str;
+          default = "Marius' Room";
+          description = "Hue room name containing the meeting desk light.";
+        };
+        light = mkOption {
+          type = types.str;
+          default = "Desk";
+          description = "Hue light name to brighten while a webcam is active at home.";
+        };
+        brightness = mkOption {
+          type = types.ints.between 1 100;
+          default = 85;
+          description = "Minimum target brightness (1-100) for the Hue desk light during a meeting.";
+        };
+      };
+    };
   };
   config = mkIf cfg.enable (mkMerge [
     (mkIf host.isDarwin {
