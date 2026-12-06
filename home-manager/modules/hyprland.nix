@@ -36,7 +36,10 @@ with lib; let
     ${pkgs.libnotify}/bin/notify-send -e --app-name=hey-computer --urgency=low --expire-time=2000 "Ask Computer" "Wakeword: $label" || true
     ${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
   '';
-  lgUltragear = import ../lgUltragear.nix {inherit lib;};
+  lgUltragear = import ../lgUltragear.nix {
+    inherit lib;
+    inherit (cfg.lgUltragear) modes;
+  };
   # pamixer stops at 100% unless it is told to boost
   boost = cfg.maxVolume > 100;
   volumeUp = "${pkgs.pamixer}/bin/pamixer ${optionalString boost "--allow-boost --set-limit ${toString cfg.maxVolume} "}-i 5";
@@ -250,6 +253,20 @@ in {
         type = types.bool;
         default = true;
         description = "Immediately launch Steam Big Picture when Game Mode is enabled.";
+      };
+    };
+    lgUltragear = {
+      modes = {
+        sdr = mkOption {
+          type = types.str;
+          default = "5120x2880@144.05";
+          description = "Hyprland monitor mode for the external LG 27GM950B-B in SDR (sRGB / Display P3).";
+        };
+        hdr = mkOption {
+          type = types.str;
+          default = "5120x2880@60.02";
+          description = "Hyprland monitor mode for the external LG 27GM950B-B in HDR.";
+        };
       };
     };
   };
@@ -896,14 +913,14 @@ in {
             (binddle "XF86AudioPause" "Toggle media playback" (exec "${pkgs.waybar-mpris}/bin/waybar-mpris --send toggle"))
             (binddle "XF86AudioNext" "Next track" (exec "${pkgs.waybar-mpris}/bin/waybar-mpris --send player-next"))
             (binddle "XF86AudioPrev" "Previous track" (exec "${pkgs.waybar-mpris}/bin/waybar-mpris --send player-prev"))
-            (binddle "XF86MonBrightnessUp" "Increase brightness" (exec "${pkgs.brightnessctl}/bin/brightnessctl set 5%+"))
-            (binddle "XF86MonBrightnessDown" "Decrease brightness" (exec "${pkgs.brightnessctl}/bin/brightnessctl set 5%-"))
+            (binddle "XF86MonBrightnessUp" "Increase brightness" (exec "${scripts.adjust-brightness} +5"))
+            (binddle "XF86MonBrightnessDown" "Decrease brightness" (exec "${scripts.adjust-brightness} -5"))
             (binddle "SUPER + bracketright" "Increase volume" (exec volumeUp))
             (binddle "SUPER + slash" "Decrease volume" (exec volumeDown))
             (binddle "SUPER + p" "Toggle media playback (play/pause)" (exec "${pkgs.waybar-mpris}/bin/waybar-mpris --send toggle"))
             (binddle "SUPER + backslash" "Mute audio" (exec "${pkgs.pamixer}/bin/pamixer -t"))
-            (binddle "SUPER + SHIFT + bracketright" "Increase brightness" (exec "${pkgs.brightnessctl}/bin/brightnessctl set 5%+"))
-            (binddle "SUPER + SHIFT + slash" "Decrease brightness" (exec "${pkgs.brightnessctl}/bin/brightnessctl set 5%-"))
+            (binddle "SUPER + SHIFT + bracketright" "Increase brightness" (exec "${scripts.adjust-brightness} +5"))
+            (binddle "SUPER + SHIFT + slash" "Decrease brightness" (exec "${scripts.adjust-brightness} -5"))
 
             # A drag/resize ends at the next key or mouse-button event: in practice releasing
             # the button, X/Y/Z or SUPER

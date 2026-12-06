@@ -5,6 +5,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
 {
   pkgs,
   config,
+  systemArgs ? null,
 }: let
   inherit (pkgs) lib;
 
@@ -413,9 +414,108 @@ Lives outside scripts/ so it isn't picked up as a script itself.
       }
     '';
 
-  lgUltragear = import ./lgUltragear.nix {inherit lib;};
+  # Resolves a Hyprland/DRM connector name (e.g. DP-1) to its writable /dev/i2c-<N>
+  # bus number. Checks sysfs first (fast path on AMD/Intel), then falls back to a
+  # cached `ddcutil detect --terse` lookup for drivers like nvidia-drm that do not
+  # expose /sys/class/drm/card*-<connector>/{i2c-*,ddc} symlinks.
+  ddcI2cBus =
+    # bash
+    ''
+      invalidate_i2c_bus() {
+        local connector="$1"
+        ${pkgs.coreutils}/bin/rm -f "''${XDG_RUNTIME_DIR:-/tmp}/ddc-i2c-bus-''${connector}"
+      }
+
+      find_i2c_bus() {
+        local connector="$1"
+        local candidate i2c_dev candidate_bus bus_cache line cur_bus=""
+        # DisplayPort exposes its AUX DDC/CI bus directly under card*-DP-*/i2c-*;
+        # HDMI/DVI fall back to the card*-*/ddc symlink.
+        for candidate in /sys/class/drm/card*-"''${connector}"/i2c-* /sys/class/drm/card*-"''${connector}"/ddc; do
+          [ -e "$candidate" ] || continue
+          i2c_dev=$(${pkgs.coreutils}/bin/basename "$(${pkgs.coreutils}/bin/readlink -f "$candidate")")
+          candidate_bus="''${i2c_dev#i2c-}"
+          if [[ "$candidate_bus" =~ ^[0-9]+$ ]] && [ -w "/dev/i2c-$candidate_bus" ]; then
+            printf '%s\n' "$candidate_bus"
+            return 0
+          fi
+        done
+
+        # nvidia-drm does not expose i2c-*/ddc symlinks under /sys/class/drm/card*-<connector>,
+        # so fall back to `ddcutil detect --terse` and cache the resolved bus in XDG_RUNTIME_DIR.
+        bus_cache="''${XDG_RUNTIME_DIR:-/tmp}/ddc-i2c-bus-''${connector}"
+        if [ -r "$bus_cache" ]; then
+          read -r candidate_bus < "$bus_cache" 2>/dev/null || candidate_bus=""
+          if [[ "$candidate_bus" =~ ^[0-9]+$ ]] && [ -w "/dev/i2c-$candidate_bus" ]; then
+            printf '%s\n' "$candidate_bus"
+            return 0
+          fi
+        fi
+
+        while IFS= read -r line; do
+          line="''${line%"''${line##*[![:space:]]}"}"
+          case "$line" in
+            Display\ *)
+              cur_bus=""
+              ;;
+            *"I2C bus:"*"/dev/i2c-"*)
+              cur_bus="''${line##*/dev/i2c-}"
+              cur_bus="''${cur_bus%%[^0-9]*}"
+              ;;
+            *"DRM connector:"*"-''${connector}")
+              if [[ "$cur_bus" =~ ^[0-9]+$ ]] && [ -w "/dev/i2c-$cur_bus" ]; then
+                printf '%s\n' "$cur_bus" > "$bus_cache" 2>/dev/null || true
+                printf '%s\n' "$cur_bus"
+                return 0
+              fi
+              ;;
+          esac
+        done < <(${pkgs.ddcutil}/bin/ddcutil detect --terse 2>/dev/null || true)
+
+        return 1
+      }
+    '';
+
+  # Synchronous brightness OSD notification (shared by brightness-change-notify
+  # on laptops and adjust-brightness on desktops without /sys/class/backlight).
+  notifyBrightness =
+    # bash
+    ''
+      notify_brightness() {
+        local percent="$1"
+        local nerd_icon
+        if [ "$percent" -eq 0 ]; then
+          nerd_icon="󰃚"
+        elif [ "$percent" -le 15 ]; then
+          nerd_icon="󰃛"
+        elif [ "$percent" -le 30 ]; then
+          nerd_icon="󰃜"
+        elif [ "$percent" -le 50 ]; then
+          nerd_icon="󰃝"
+        elif [ "$percent" -le 70 ]; then
+          nerd_icon="󰃞"
+        elif [ "$percent" -le 90 ]; then
+          nerd_icon="󰃟"
+        else
+          nerd_icon="󰃠"
+        fi
+        ${pkgs.libnotify}/bin/notify-send -e \
+          -u low \
+          -h "int:value:$percent" \
+          -h string:synchronous:brightness-change-notify \
+          -t 1600 \
+          "Backlight $nerd_icon" "''${percent}%" || true
+      }
+    '';
+
+  hmCfg =
+    if systemArgs != null
+    then config.home-manager.users.${systemArgs.username} or {}
+    else {};
+  lgModes = hmCfg.programs.configured.hyprland.lgUltragear.modes or {};
+  lgUltragear = import ./lgUltragear.nix ({inherit lib;} // lib.optionalAttrs (lgModes != {}) {modes = lgModes;});
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit hyprEnv hyprLiveInstance waybarSignal wakeHeyComputerWatcher keyringState timeGreeting;
-  inherit rofiPlaceholder heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion lgUltragear;
+  inherit rofiPlaceholder heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

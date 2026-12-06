@@ -50,6 +50,13 @@
     };
   };
 
+  home-manager.users.${systemArgs.username} = {
+    programs.configured.hyprland.lgUltragear.modes = {
+      sdr = "5120x2880@165.06";
+      hdr = "5120x2880@165.06";
+    };
+  };
+
   system = {
     nixos.label = systemArgs.hostname + ".niveri.dev";
   };

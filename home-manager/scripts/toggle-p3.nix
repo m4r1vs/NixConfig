@@ -47,25 +47,16 @@ in {
 
         IFS=$'\t' read -r connector preset transform <<< "$monitor_info"
 
-        find_i2c_bus() {
-          for candidate in /sys/class/drm/card*-"''${connector}"/i2c-* /sys/class/drm/card*-"''${connector}"/ddc; do
-            [ -e "$candidate" ] || continue
-            i2c_dev=$(basename "$(readlink -f "$candidate")")
-            candidate_bus="''${i2c_dev#i2c-}"
-            if [[ "$candidate_bus" =~ ^[0-9]+$ ]] && [ -w "/dev/i2c-$candidate_bus" ]; then
-              printf '%s\n' "$candidate_bus"
-              return 0
-            fi
-          done
-          return 1
-        }
+        ${helpers.ddcI2cBus}
 
         set_osd_mode() {
           local mode="$1"
           local bus
-          bus=$(find_i2c_bus || true)
+          bus=$(find_i2c_bus "$connector" || true)
           if [ -n "$bus" ]; then
-            ddcutil --bus "$bus" --permit-unknown-feature --noverify --sleep-multiplier .4 setvcp 15 "$mode" >/dev/null 2>&1 || true
+            if ! ddcutil --bus "$bus" --permit-unknown-feature --noverify --sleep-multiplier .4 setvcp 15 "$mode" >/dev/null 2>&1; then
+              invalidate_i2c_bus "$connector"
+            fi
           fi
         }
 

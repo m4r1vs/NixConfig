@@ -46,6 +46,12 @@ in {
           esac
         done
 
+        runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
+        target_file="$runtime_dir/external-brightness-target"
+        ddc_state_file="$runtime_dir/external-brightness-ddc"
+        force_file="$runtime_dir/external-brightness-force"
+        lock_file="$runtime_dir/external-brightness-sync.lock"
+
         target="''${1:-}"
         if [ -z "$target" ]; then
           for dev in /sys/class/backlight/*; do
@@ -59,6 +65,11 @@ in {
             fi
           done
         fi
+        # Desktop hosts have no /sys/class/backlight; reuse the last requested target
+        # (from adjust-brightness) so HDR/SDR toggles and hotplugs re-apply it.
+        if [ -z "$target" ] && [ -r "$target_file" ]; then
+          read -r target < "$target_file" 2>/dev/null || target=""
+        fi
 
         if ! [[ "$target" =~ ^[0-9]+$ ]]; then
           exit 0
@@ -66,12 +77,6 @@ in {
         if [ "$target" -gt 100 ]; then
           target=100
         fi
-
-        runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
-        target_file="$runtime_dir/external-brightness-target"
-        ddc_state_file="$runtime_dir/external-brightness-ddc"
-        force_file="$runtime_dir/external-brightness-force"
-        lock_file="$runtime_dir/external-brightness-sync.lock"
 
         printf '%s\n' "$target" > "$target_file"
         if [ "$force" = true ]; then
@@ -85,22 +90,7 @@ in {
 
         ensure_hypr_env
 
-        find_i2c_bus() {
-          local connector="$1"
-          local candidate i2c_dev candidate_bus
-          # DisplayPort exposes its AUX DDC/CI bus directly under card*-DP-*/i2c-*;
-          # HDMI/DVI fall back to the card*-*/ddc symlink.
-          for candidate in /sys/class/drm/card*-"''${connector}"/i2c-* /sys/class/drm/card*-"''${connector}"/ddc; do
-            [ -e "$candidate" ] || continue
-            i2c_dev=$(basename "$(readlink -f "$candidate")")
-            candidate_bus="''${i2c_dev#i2c-}"
-            if [[ "$candidate_bus" =~ ^[0-9]+$ ]] && [ -w "/dev/i2c-$candidate_bus" ]; then
-              printf '%s\n' "$candidate_bus"
-              return 0
-            fi
-          done
-          return 1
-        }
+        ${helpers.ddcI2cBus}
 
         set_ddc_brightness() {
           local connector="$1"
@@ -118,6 +108,8 @@ in {
           if [ -n "$bus" ]; then
             if ddcutil --bus "$bus" --noverify --sleep-multiplier .4 setvcp 10 "$value" >/dev/null 2>&1; then
               printf '%s\n' "$value" > "$ddc_state_file"
+            else
+              invalidate_i2c_bus "$connector"
             fi
           fi
         }

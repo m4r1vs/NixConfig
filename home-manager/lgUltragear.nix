@@ -3,16 +3,20 @@ The external LG 27GM950B-B. Read by the Hyprland monitor config
 (modules/hyprland.nix) and, as `helpers.lgUltragear`, by the
 toggle-{hdr,p3,orientation} and sync-external-brightness scripts.
 */
-{lib}: let
+{
+  lib,
+  modes ? {},
+}: let
   toLua = lib.generators.toLua {};
-in rec {
   description = "LG Electronics LG ULTRAGEAR+ 605NTLEM5160";
   output = "desc:${description}";
-  modes = {
-    sdr = "5120x2880@144.05";
-    # HDR needs the 60 Hz mode
-    hdr = "5120x2880@60.02";
-  };
+  resolvedModes =
+    {
+      sdr = "5120x2880@144.05";
+      # HDR needs the 60 Hz mode on worknix; hosts with higher DP bandwidth override this
+      hdr = "5120x2880@60.02";
+    }
+    // modes;
   # Shared by every mode; mode, cm and transform are what the scripts switch
   settings = {
     position = "auto-up";
@@ -32,4 +36,27 @@ in rec {
   # `output` and `settings` as the fields of a Lua `hl.monitor({ ... })` call
   luaFieldsWithoutSdrMax = formatLuaFields baseFieldNames;
   luaFields = formatLuaFields (baseFieldNames ++ ["sdr_max_luminance"]);
+  hdrRefreshLabel = let
+    parts = lib.splitString "@" resolvedModes.hdr;
+    rate =
+      if builtins.length parts >= 2
+      then builtins.head (lib.splitString "." (builtins.elemAt parts 1))
+      else "";
+  in
+    if rate != ""
+    then "${rate}Hz"
+    else resolvedModes.hdr;
+in {
+  inherit
+    description
+    output
+    settings
+    hdrSdrMinMaxLuminance
+    baseFieldNames
+    formatLuaFields
+    luaFieldsWithoutSdrMax
+    luaFields
+    hdrRefreshLabel
+    ;
+  modes = resolvedModes;
 }

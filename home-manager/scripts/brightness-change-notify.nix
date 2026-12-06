@@ -8,7 +8,6 @@
     name = "brightness-change-notify";
     runtimeInputs = [
       pkgs.inotify-tools
-      pkgs.libnotify
     ];
     text =
       # bash
@@ -41,36 +40,12 @@
           echo $((100 * current / max))
         }
 
-        send_notification() {
-          local percent="$1"
-          local nerd_icon
-          if [ "$percent" -eq 0 ]; then
-            nerd_icon="󰃚"
-          elif [ "$percent" -le 15 ]; then
-            nerd_icon="󰃛"
-          elif [ "$percent" -le 30 ]; then
-            nerd_icon="󰃜"
-          elif [ "$percent" -le 50 ]; then
-            nerd_icon="󰃝"
-          elif [ "$percent" -le 70 ]; then
-            nerd_icon="󰃞"
-          elif [ "$percent" -le 90 ]; then
-            nerd_icon="󰃟"
-          else
-            nerd_icon="󰃠"
-          fi
-          notify-send -e \
-            -u low \
-            -h "int:value:$percent" \
-            -h string:synchronous:brightness-change-notify \
-            -t 1600 \
-            "Backlight $nerd_icon" "''${percent}%" || true
-        }
+        ${helpers.notifyBrightness}
 
         # One long-running watcher, so no change is missed between restarts
         while read -r _; do
           if current_percent=$(get_brightness_percent); then
-            send_notification "$current_percent"
+            notify_brightness "$current_percent"
             (${scripts.sync-external-brightness} --debounce "$current_percent" >/dev/null 2>&1 &)
           fi
         done < <(inotifywait -m -q -e modify "$BRIGHTNESS_FILE")

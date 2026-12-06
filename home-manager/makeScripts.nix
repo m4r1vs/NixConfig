@@ -9,7 +9,7 @@ plus `helpers` from scriptLib.nix.
   config,
 }: let
   inherit (pkgs) lib;
-  helpers = import ./scriptLib.nix {inherit pkgs config;};
+  helpers = import ./scriptLib.nix {inherit pkgs config systemArgs;};
   files =
     lib.attrNames
     (lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".nix" name)

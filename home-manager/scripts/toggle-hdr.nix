@@ -62,7 +62,7 @@ in {
               '${monitorBase}' "${hdrMode}" "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             ${lib.optionalString hasHyprsunset "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
-            ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-hdr "HDR Enabled" "Switched LG 27GM950B-B to HDR (60Hz)"
+            ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-hdr "HDR Enabled" "Switched LG 27GM950B-B to HDR (${lg.hdrRefreshLabel})"
             # Wait briefly for the monitor to enter HDR mode before syncing hybrid HDR brightness
             (
               sleep 1.5
