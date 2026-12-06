@@ -15,8 +15,7 @@
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.airdrop.enable or false);
   hasRemarkable =
-    (!host.isDarwin)
-    && (config.home-manager.users.${systemArgs.username}.programs.configured.remarkable.enable or false);
+    config.home-manager.users.${systemArgs.username}.programs.configured.remarkable.enable or false;
   hasBrowserIntegration =
     config.home-manager.users.${systemArgs.username}.programs.configured.browser-integration.enable or false;
   # Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
@@ -34,10 +33,6 @@
     ''element-icon { enabled: false; }''
     ''element-text { enabled: true; font: "Apple Color Emoji 26"; horizontal-align: 0.5; vertical-align: 0.5; padding: 0px; margin: 0px; }''
   ];
-  emojiPlatformArgs =
-    if host.isDarwin
-    then "--clipboarder pbcopy --action copy"
-    else "--typer wtype --clipboarder wl-copy --action clipboard";
 in {
   rofi-launch = helpers.mkScript {
     name = "rofi-launch";
@@ -53,13 +48,31 @@ in {
             ${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"
             ;;
           emoji)
+            ${
+          if host.isDarwin
+          then ''
+            picked=$(${pkgs.rofimoji}/bin/rofimoji \
+              --selector-args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"} \
+              --hidden-descriptions \
+              --action print \
+              --skin-tone neutral \
+              --selector rofi \
+              --max-recent 0 || true)
+            if [ -n "$picked" ]; then
+              printf '%s' "$picked" | /usr/bin/pbcopy
+              ${scripts.paste-string} || true
+            fi
+          ''
+          else ''
             ${pkgs.rofimoji}/bin/rofimoji \
               --selector-args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"} \
               --hidden-descriptions \
-              ${emojiPlatformArgs} \
+              --typer wtype --clipboarder wl-copy --action clipboard \
               --skin-tone neutral \
               --selector rofi \
               --max-recent 0
+          ''
+        }
             ;;
           calc)
             ${pkgs.rofi}/bin/rofi -modi calculator:${scripts.rofi-calculator} -show calculator -theme-str "entry {placeholder:\"Ask a Question...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
@@ -70,6 +83,16 @@ in {
           power)
             ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu} -theme-str "entry {placeholder:\"Power Menu...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 44%;}"
             ;;
+          cliphist)
+            ${
+          if host.isDarwin
+          then ''${pkgs.rofi}/bin/rofi -show cliphist -multi-select -i -theme-str "entry {placeholder:\"Search your Clipboard...\";}"''
+          else "${scripts.rofi-cliphist}"
+        }
+            ;;
+          lights)
+            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"
+            ;;
           ${lib.optionalString (!host.isDarwin) ''
           bluetooth)
             ${scripts.rofi-bluetooth}
@@ -77,17 +100,11 @@ in {
           buds)
             ${scripts.rofi-galaxy-buds}
             ;;
-          cliphist)
-            ${scripts.rofi-cliphist}
-            ;;
           powermode)
             ${scripts.rofi-powermode}
             ;;
           nightlight)
             ${scripts.rofi-nightlight}
-            ;;
-          lights)
-            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"
             ;;
           wifi)
             ${scripts.rofi-wifi}

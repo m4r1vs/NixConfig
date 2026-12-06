@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -24,14 +25,16 @@ def _bin(env_key: str, fallback: str) -> str:
 
 
 def get_bins() -> Dict[str, str]:
+    default_open = "/usr/bin/open" if sys.platform == "darwin" else "xdg-open"
     return {
         "ctl": _bin("ROFI_REMARKABLE_CTL", "remarkable-ctl"),
         "notify": _bin("ROFI_REMARKABLE_NOTIFY", "nixos-notify"),
         "rofi": _bin("ROFI_REMARKABLE_ROFI", "rofi"),
         "ghostty": _bin("ROFI_REMARKABLE_GHOSTTY", "ghostty"),
         "yazi": _bin("ROFI_REMARKABLE_YAZI", "yazi"),
+        "clipboard_paste": os.environ.get("ROFI_REMARKABLE_CLIPBOARD_PASTE", ""),
         "wl_paste": _bin("ROFI_REMARKABLE_WL_PASTE", "wl-paste"),
-        "xdg_open": _bin("ROFI_REMARKABLE_XDG_OPEN", "xdg-open"),
+        "open": _bin("ROFI_REMARKABLE_OPEN", _bin("ROFI_REMARKABLE_XDG_OPEN", default_open)),
     }
 
 
@@ -169,9 +172,16 @@ def notify_with_actions(
 
 def read_clipboard_url() -> Optional[str]:
     bins = get_bins()
+    clip_cmd_str = bins["clipboard_paste"].strip()
+    if clip_cmd_str:
+        cmd = shlex.split(clip_cmd_str)
+    elif sys.platform == "darwin":
+        cmd = ["/usr/bin/pbpaste"]
+    else:
+        cmd = [bins["wl_paste"], "-n"]
     try:
         res = subprocess.run(
-            [bins["wl_paste"], "-n"],
+            cmd,
             capture_output=True,
             text=True,
             timeout=0.8,
@@ -225,17 +235,25 @@ def get_live_browser_tab() -> Optional[Dict[str, Any]]:
     return None
 
 
+def _ghostty_cmd(ghostty_bin: str, wm_class: str, *extra_args: str) -> List[str]:
+    cmd = [ghostty_bin]
+    if sys.platform != "darwin":
+        cmd.append(f"--class={wm_class}")
+    cmd.extend(extra_args)
+    return cmd
+
+
 def launch_auth_terminal() -> None:
     bins = get_bins()
     subprocess.Popen(
-        [
+        _ghostty_cmd(
             bins["ghostty"],
-            "--class=ghostty.remarkable",
+            "ghostty.remarkable",
             "--wait-after-command=true",
             "-e",
             bins["ctl"],
             "auth",
-        ],
+        ),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -262,7 +280,7 @@ def ensure_authenticated_interactive() -> bool:
 def open_in_yazi(path: Path) -> None:
     bins = get_bins()
     subprocess.Popen(
-        [bins["ghostty"], "--class=ghostty.yazi", "-e", bins["yazi"], "--", str(path)],
+        _ghostty_cmd(bins["ghostty"], "ghostty.yazi", "-e", bins["yazi"], "--", str(path)),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -273,7 +291,7 @@ def open_in_yazi(path: Path) -> None:
 def open_file(path: Path) -> None:
     bins = get_bins()
     subprocess.Popen(
-        [bins["xdg_open"], str(path)],
+        [bins["open"], str(path)],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -289,15 +307,15 @@ def pick_files_with_yazi(start_dir: Optional[Path] = None) -> List[Path]:
     chooser_path = Path(chooser_str)
     try:
         subprocess.run(
-            [
+            _ghostty_cmd(
                 bins["ghostty"],
-                "--class=ghostty.yazi",
+                "ghostty.yazi",
                 "-e",
                 bins["yazi"],
                 f"--chooser-file={chooser_path}",
                 "--",
                 str(start),
-            ],
+            ),
             check=False,
         )
         if not chooser_path.is_file():

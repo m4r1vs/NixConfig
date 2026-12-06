@@ -17,8 +17,8 @@ in {
       export ROFI_REMARKABLE_ROFI="${pkgs.rofi}/bin/rofi"
       export ROFI_REMARKABLE_GHOSTTY="${lib.getExe pkgs.ghostty}"
       export ROFI_REMARKABLE_YAZI="${pkgs.yazi}/bin/yazi"
-      export ROFI_REMARKABLE_WL_PASTE="${pkgs.wl-clipboard}/bin/wl-paste"
-      export ROFI_REMARKABLE_XDG_OPEN="${pkgs.xdg-utils}/bin/xdg-open"
+      export ROFI_REMARKABLE_CLIPBOARD_PASTE=${lib.escapeShellArg helpers.clipboard.paste}
+      export ROFI_REMARKABLE_OPEN=${lib.escapeShellArg helpers.openUrl}
       exec ${controller} "$@"
     '';
   };

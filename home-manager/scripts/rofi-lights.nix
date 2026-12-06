@@ -1,5 +1,7 @@
 {
   pkgs,
+  lib,
+  host,
   scripts,
   helpers,
   ...
@@ -18,14 +20,14 @@
     text =
       # bash
       ''
-        icon="${pkgs.papirus-icon-theme}/share/icons/Papirus/48x48/apps/gammastep.svg"
+        ${lib.optionalString (!host.isDarwin) ''icon="${pkgs.papirus-icon-theme}/share/icons/Papirus/48x48/apps/gammastep.svg"''}
         state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-lights-state.json"
 
         notify() {
           local urgency="$1"
           local summary="$2"
           local body="$3"
-          ${scripts.nixos-notify} -u "$urgency" -e -t 4000 -i "$icon" -h string:synchronous:manage-lights "$summary" "$body"
+          ${scripts.nixos-notify} -u "$urgency" -e -t 4000 ${lib.optionalString (!host.isDarwin) ''-i "$icon" ''}-h string:synchronous:manage-lights "$summary" "$body"
         }
 
         ${helpers.rofiPlaceholder}
@@ -386,7 +388,11 @@
         # Standard selection (ROFI_RETV == 1)
         case "$info" in
           setup)
-            nohup "${pkgs.ghostty}/bin/ghostty" --class=ghostty.openhue --wait-after-command=true -e "${pkgs.openhue-cli}/bin/openhue" setup </dev/null >/dev/null 2>&1 &
+            ${
+          if host.isDarwin
+          then ''nohup "${pkgs.ghostty}/bin/ghostty" --wait-after-command=true -e "${pkgs.openhue-cli}/bin/openhue" setup </dev/null >/dev/null 2>&1 &''
+          else ''nohup "${pkgs.ghostty}/bin/ghostty" --class=ghostty.openhue --wait-after-command=true -e "${pkgs.openhue-cli}/bin/openhue" setup </dev/null >/dev/null 2>&1 &''
+        }
             exit 0
             ;;
           retry)

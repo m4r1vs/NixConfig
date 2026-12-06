@@ -69,7 +69,7 @@ in {
         pkgs.rmapi
         (pkgs.writeShellScriptBin "remarkable-ctl" ''exec ${scripts.remarkable-ctl} "$@"'')
       ]
-      ++ lib.optionals host.isDesktop [
+      ++ lib.optionals host.isGraphical [
         (pkgs.writeShellScriptBin "rofi-remarkable" ''exec ${scripts.rofi-remarkable} "$@"'')
         (pkgs.writeShellScriptBin "send-to-remarkable" ''exec ${scripts.send-to-remarkable} "$@"'')
       ];

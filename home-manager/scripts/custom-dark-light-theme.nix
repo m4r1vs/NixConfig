@@ -46,6 +46,17 @@ in {
           HYPR_INACTIVE_BORDER="rgba(${darkBgHex}22)"
         ''}
           NOTIFY_STRING="Let there be light 󰓠 "
+        ${lib.optionalString host.isDarwin ''
+          elif [[ "''${1:-}" == "toggle" ]]; then
+            /usr/bin/osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to not dark mode'
+            if [[ "$(/usr/bin/defaults read -g AppleInterfaceStyle 2>/dev/null || true)" == "Dark" ]]; then
+              printf 'dark\n' > "$HOME/.theme/mode"
+              NOTIFY_STRING="I'm switching to dark mode 󰏒 "
+            else
+              printf 'light\n' > "$HOME/.theme/mode"
+              NOTIFY_STRING="Let there be light 󰓠 "
+            fi
+        ''}
         else
           ${scripts.nixos-notify} -e "scripts/custom-dark-light-theme" "Please provide 'light' or 'dark' as an argument." || true
         fi
@@ -57,7 +68,9 @@ in {
         ${lib.optionalString hasSwaync ''
           ${pkgs.swaynotificationcenter}/bin/swaync-client -rs >/dev/null 2>&1 || true
         ''}
-        ${scripts.nixos-notify} -u low -e -t 4000 -h string:synchronous:startup-script "$NOTIFY_STRING"
+        if [[ -n "$NOTIFY_STRING" ]]; then
+          ${scripts.nixos-notify} -u low -e -t 4000 -h string:synchronous:startup-script "$NOTIFY_STRING"
+        fi
       '';
   };
 }

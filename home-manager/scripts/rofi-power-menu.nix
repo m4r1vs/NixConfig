@@ -15,20 +15,21 @@
   exitEntry = pkgs.lib.optionalString exitHyprland ''
 
     texts[hyprland]="restart hyprland"
-    icons[hyprland]="\Uf0343"
-    actions[hyprland]="${pkgs.hyprland}/bin/hyprctl dispatch hl.dsp.exit()"'';
+    icons[hyprland]="\Uf0343"'';
 in {
   rofi-power-menu = helpers.mkScript {
     name = "rofi-power-menu";
     # loginctl and systemctl
     runtimeInputs = pkgs.lib.optional (!host.isDarwin) pkgs.systemd;
-    # print_selection runs its own output on purpose. On darwin the reboot and
-    # shutdown actions hold quotes that word splitting passes on literally
-    # (SC2089/SC2090), so osascript gets a broken script; kept as it was.
-    excludeShellChecks = ["SC2091"] ++ pkgs.lib.optionals host.isDarwin ["SC2089" "SC2090"];
+    # print_selection runs its own output on purpose.
+    excludeShellChecks = ["SC2091"];
     text = ''
       # All supported choices
-      all=(shutdown reboot suspend hibernate lockscreen${pkgs.lib.optionalString exitHyprland " hyprland"})
+      ${
+        if host.isDarwin
+        then "all=(shutdown reboot suspend lockscreen screensaver)"
+        else "all=(shutdown reboot suspend hibernate lockscreen${pkgs.lib.optionalString exitHyprland " hyprland"})"
+      }
 
       # By default, show all (i.e., just copy the array)
       show=("''${all[@]}")
@@ -36,39 +37,61 @@ in {
       declare -A texts
       texts[lockscreen]="lock screen"
       texts[suspend]="suspend"
-      texts[hibernate]="hibernate"
+      ${
+        if host.isDarwin
+        then ''texts[screensaver]="show screensaver"''
+        else ''texts[hibernate]="hibernate"''
+      }
       texts[reboot]="reboot"
       texts[shutdown]="shut down"
 
       declare -A icons
       icons[lockscreen]="\Uf033e"
       icons[suspend]="\Uf04b2"
-      icons[hibernate]="\Uf02ca"
+      ${
+        if host.isDarwin
+        then ''icons[screensaver]="\Uf0379"''
+        else ''icons[hibernate]="\Uf02ca"''
+      }
       icons[reboot]="\Uf0709"
       icons[shutdown]="\Uf0425"
       icons[cancel]="\Uf0156"
 
-      declare -A actions
-      ${
-        if host.isDarwin
-        then ''
-          actions[lockscreen]="/usr/bin/pmset displaysleepnow"
-          actions[suspend]="/usr/bin/pmset sleepnow"
-          actions[hibernate]="/usr/bin/pmset sleepnow"
-          actions[reboot]="/usr/bin/osascript -e 'tell app \"System Events\" to restart'"
-          actions[shutdown]="/usr/bin/osascript -e 'tell app \"System Events\" to shut down'"
-        ''
-        else ''
-          actions[lockscreen]="loginctl lock-session ''${XDG_SESSION_ID-}"
-          actions[suspend]="systemctl suspend"
-          actions[hibernate]="systemctl hibernate"
-          actions[reboot]="${scripts.graceful-run "systemctl reboot"}"
-          actions[shutdown]="${scripts.graceful-run "systemctl poweroff"}"
-        ''
-      }
-
       # By default, ask for confirmation for actions that are irreversible
       confirmations=(reboot shutdown${pkgs.lib.optionalString exitHyprland " hyprland"})${exitEntry}
+
+      function run_action {
+          case "$1" in
+            ${
+        if host.isDarwin
+        then ''
+          lockscreen) /usr/bin/pmset displaysleepnow ;;
+          suspend) /usr/bin/pmset sleepnow ;;
+          screensaver) /usr/bin/open -a ScreenSaverEngine ;;
+          reboot) /usr/bin/osascript -e 'tell application "System Events" to restart' ;;
+          shutdown) /usr/bin/osascript -e 'tell application "System Events" to shut down' ;;
+        ''
+        else ''
+          lockscreen)
+            if [ -n "''${XDG_SESSION_ID-}" ]; then
+              loginctl lock-session "$XDG_SESSION_ID"
+            else
+              loginctl lock-session
+            fi
+            ;;
+          suspend) systemctl suspend ;;
+          hibernate) systemctl hibernate ;;
+          reboot) ${scripts.graceful-run "systemctl reboot"} ;;
+          shutdown) ${scripts.graceful-run "systemctl poweroff"} ;;
+          ${pkgs.lib.optionalString exitHyprland ''hyprland) ${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.exit()' ;;''}
+        ''
+      }
+            *)
+              echo "Unknown action: $1" >&2
+              exit 1
+              ;;
+          esac
+      }
 
       function write_message {
           icon="<span font_size=\"medium\">$1</span>"
@@ -135,7 +158,7 @@ in {
               if [ "$selection" = "$(print_selection "''${confirmationMessages[$entry]}")" ]
               then
                   # Perform the action
-                  ''${actions[$entry]}
+                  run_action "$entry"
                   exit 0
               fi
               if [ "$selection" = "$(print_selection "''${confirmationMessages[cancel]}")" ]
