@@ -340,7 +340,7 @@ in {
         ''}
           ${lib.optionalString hasBrowserIntegration ''
           pins | pinned-tabs)
-            ${scripts.rofi-pinned-tabs}
+            exec ${scripts.rofi-pinned-tabs}
             ;;
         ''}
           obsidian)

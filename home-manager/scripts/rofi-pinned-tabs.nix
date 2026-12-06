@@ -80,24 +80,83 @@ in {
     text =
       # bash
       ''
-        raw_json=$("${ctl}" list-pinned-tabs --json 2>/dev/null || true)
-        if [ -z "$raw_json" ] || ! jq -e '.ok == true and (.tabs | type == "array")' >/dev/null 2>&1 <<<"$raw_json"; then
-          err_msg=$(jq -r '.error // "No browser connected to nixos-browser-ctl"' <<<"$raw_json" 2>/dev/null || printf 'No browser connected to nixos-browser-ctl')
-          ${scripts.nixos-notify} -u low -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "$err_msg" || true
-          exit 0
+        if [ -n "''${XDG_RUNTIME_DIR:-}" ]; then
+          bridge_dir="''${XDG_RUNTIME_DIR}/nixos-browser-bridge"
+          cache_dir="''${XDG_RUNTIME_DIR}/rofi-pinned-tabs"
+        else
+          uid_val="''${UID:-$(id -u)}"
+          tmp_base="''${TMPDIR:-/tmp}"
+          tmp_base="''${tmp_base%/}"
+          bridge_dir="''${tmp_base}/nixos-browser-bridge-''${uid_val}"
+          cache_dir="''${tmp_base}/rofi-pinned-tabs-''${uid_val}"
         fi
 
-        # Hide the currently active tab from results
-        tabs_json=$(jq -c '[.tabs[] | select(.active != true)]' <<<"$raw_json")
-        count=$(jq 'length' <<<"$tabs_json")
-        if [ "$count" -eq 0 ]; then
-          ${scripts.nixos-notify} -u low -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No other pinned tabs found." || true
-          exit 0
-        fi
+        cache_rows="$cache_dir/rows"
+        cache_refs="$cache_dir/refs"
+        cache_stamp="$cache_dir/stamp"
+        lock_dir="$cache_dir/refresh.lock"
+        refresh_err=""
 
-        # Pipe jq directly into rofi so bash command substitution never strips NUL (\0) row delimiters.
-        # Show only the pinned tab name + smaller muted URL (stripped of query/fragment) with favicon.
-        choice_idx=$(
+        compute_stamp() {
+          local socks=()
+          shopt -s nullglob
+          socks=("$bridge_dir"/bridge-*.sock)
+          shopt -u nullglob
+          printf '%s|%s' "$0" "''${socks[*]}"
+        }
+
+        refresh_cache() {
+          refresh_err=""
+          mkdir -p "$cache_dir"
+          chmod 700 "$cache_dir" 2>/dev/null || true
+
+          # Atomic mkdir lock; clear stale lock if holding PID is no longer alive.
+          if ! mkdir "$lock_dir" 2>/dev/null; then
+            local lock_pid=""
+            if [ -r "$lock_dir/pid" ]; then
+              IFS= read -r lock_pid <"$lock_dir/pid" || true
+            fi
+            if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
+              return 0
+            fi
+            rm -rf "$lock_dir" 2>/dev/null || true
+            mkdir "$lock_dir" 2>/dev/null || return 0
+          fi
+          printf '%s\n' "$$" >"$lock_dir/pid"
+
+          local raw_json tmp_refs="" tmp_rows="" tmp_stamp=""
+          raw_json=$("${ctl}" list-pinned-tabs --json 2>/dev/null || true)
+          if [ -z "$raw_json" ]; then
+            refresh_err="No browser connected to nixos-browser-ctl"
+            rm -rf "$lock_dir" 2>/dev/null || true
+            return 1
+          fi
+
+          tmp_refs=$(mktemp "$cache_dir/.refs.XXXXXX")
+          tmp_rows=$(mktemp "$cache_dir/.rows.XXXXXX")
+          tmp_stamp=$(mktemp "$cache_dir/.stamp.XXXXXX")
+
+          if ! jq -r '
+            if (.ok == true and (.tabs | type == "array")) then
+              .tabs[]
+              | ((.browser // "") as $b | (.id // "" | tostring) as $id | if $b != "" then $b + ":" + $id else $id end)
+            else
+              error("invalid")
+            end
+          ' <<<"$raw_json" >"$tmp_refs" 2>/dev/null; then
+            refresh_err=$(jq -r '.error // "No browser connected to nixos-browser-ctl"' <<<"$raw_json" 2>/dev/null || printf 'No browser connected to nixos-browser-ctl')
+            rm -f "$tmp_refs" "$tmp_rows" "$tmp_stamp" 2>/dev/null || true
+            rm -rf "$lock_dir" 2>/dev/null || true
+            return 1
+          fi
+
+          if [ ! -s "$tmp_refs" ]; then
+            rm -f "$tmp_refs" "$tmp_rows" "$tmp_stamp" "$cache_refs" "$cache_rows" "$cache_stamp" 2>/dev/null || true
+            rm -rf "$lock_dir" 2>/dev/null || true
+            return 2
+          fi
+
+          # Render rows directly to disk so bash never strips NUL (\0) row delimiters.
           jq -r --arg fallback ${lib.escapeShellArg fallbackIcon} '
             def esc:
               tostring
@@ -118,42 +177,86 @@ in {
               | sub("/+$"; "")
               | if length > 56 then .[0:55] + "…" else . end;
 
-            .[]
+            .tabs[]
             | (.customLabel // .label // .url // "Untitled" | clean) as $name
             | (.url // "" | strip_url) as $url_clean
             | (.url // "" | pretty_url) as $url_short
             | (.iconPath // "" | clean) as $icon_path
             | (if $icon_path != "" then $icon_path else $fallback end) as $icon
             ${jqRowExpr}
-          ' <<<"$tabs_json" | ${pkgs.rofi}/bin/rofi ${rofiFlags} || true
-        )
-        if ! [[ "$choice_idx" =~ ^[0-9]+$ ]]; then
-          exit 0
-        fi
+          ' <<<"$raw_json" >"$tmp_rows"
 
-        selected=$(jq -c --argjson idx "$choice_idx" '.[$idx] // empty' <<<"$tabs_json")
-        if [ -z "$selected" ]; then
-          exit 0
-        fi
+          compute_stamp >"$tmp_stamp"
+          printf '\n' >>"$tmp_stamp"
 
-        browser=$(jq -r '.browser // ""' <<<"$selected")
-        tab_id=$(jq -r '.id // ""' <<<"$selected")
-        if [ -z "$tab_id" ]; then
-          exit 0
-        fi
-
-        if [ -n "$browser" ]; then
-          ref="$browser:$tab_id"
-        else
-          ref="$tab_id"
-        fi
-
-        "${ctl}" focus-tab "$ref" >/dev/null 2>&1 || {
-          ${scripts.nixos-notify} -u low -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "Failed to switch to tab $ref" || true
-          exit 1
+          mv -f "$tmp_refs" "$cache_refs"
+          mv -f "$tmp_rows" "$cache_rows"
+          mv -f "$tmp_stamp" "$cache_stamp"
+          rm -rf "$lock_dir" 2>/dev/null || true
+          return 0
         }
 
-        ${focusBrowserSnippet}
+        if [ "''${1:-}" = "--refresh" ]; then
+          refresh_cache || true
+          exit 0
+        fi
+
+        # Zero-fork cache validity check (invalidates automatically on script rebuild or Zen restart).
+        shopt -s nullglob
+        socks=("$bridge_dir"/bridge-*.sock)
+        shopt -u nullglob
+        current_stamp="''${0}|''${socks[*]}"
+
+        cached_stamp=""
+        if [ -r "$cache_stamp" ]; then
+          IFS= read -r cached_stamp <"$cache_stamp" || true
+        fi
+
+        need_bg_refresh=1
+        if [ ! -s "$cache_rows" ] || [ ! -s "$cache_refs" ] || [ "$cached_stamp" != "$current_stamp" ]; then
+          rc=0
+          refresh_cache || rc=$?
+          if [ "$rc" -eq 2 ]; then
+            ${scripts.nixos-notify} -u low -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No pinned tabs found." || true
+            exit 0
+          elif [ "$rc" -ne 0 ] || [ ! -s "$cache_rows" ] || [ ! -s "$cache_refs" ]; then
+            ${scripts.nixos-notify} -u low -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "''${refresh_err:-No browser connected to nixos-browser-ctl}" || true
+            exit 0
+          fi
+          need_bg_refresh=0
+        fi
+
+        # Snapshot refs in memory (<1ms, zero forks) before Rofi runs.
+        mapfile -t refs <"$cache_refs"
+
+        choice_idx=$(
+          ${pkgs.rofi}/bin/rofi ${rofiFlags} <"$cache_rows" || true
+        )
+
+        focus_rc=0
+        if [[ "$choice_idx" =~ ^[0-9]+$ ]] && [ "$choice_idx" -lt "''${#refs[@]}" ]; then
+          ref="''${refs[$choice_idx]}"
+          if [ -n "$ref" ]; then
+            browser=""
+            if [[ "$ref" == *:* ]]; then
+              browser="''${ref%%:*}"
+            fi
+
+            if "${ctl}" focus-tab "$ref" >/dev/null 2>&1; then
+              ${focusBrowserSnippet}
+            else
+              ${scripts.nixos-notify} -u low -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "Failed to switch to tab $ref" || true
+              focus_rc=1
+            fi
+          fi
+        fi
+
+        # Lazily refresh the cache in the background for the next invocation.
+        if [ "$need_bg_refresh" -eq 1 ] || [ "$focus_rc" -ne 0 ]; then
+          ("$0" --refresh </dev/null >/dev/null 2>&1 &)
+        fi
+
+        exit "$focus_rc"
       '';
   };
 }
