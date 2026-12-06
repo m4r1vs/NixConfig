@@ -25,7 +25,7 @@
   rofiFlags =
     if host.isDarwin
     then ''-dmenu -i -format i -markup-rows -show-icons -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"''
-    else ''-dmenu -i -format i -markup-rows -show-icons -matching fuzzy -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"'';
+    else ''-dmenu -i -format i -markup-rows -show-icons -matching fuzzy -sort -sorting-method fzf -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"'';
 
   focusBrowserSnippet =
     if host.isDarwin
@@ -72,39 +72,40 @@ in {
           exit 0
         fi
 
-        # Show only the pinned tab name + smaller muted URL with favicon; keep full URL/space searchable via meta
-        rofi_input=$(jq -r --arg fallback ${lib.escapeShellArg fallbackIcon} '
-          def esc:
-            tostring
-            | gsub("&"; "&amp;")
-            | gsub("<"; "&lt;")
-            | gsub(">"; "&gt;")
-            | gsub("\""; "&quot;");
-          def clean:
-            tostring | gsub("[\u0000-\u001f\r\n]+"; " ") | gsub("  +"; " ") | gsub("^ +| +$"; "");
-          def pretty_url:
-            clean
-            | sub("^https?://"; "")
-            | sub("^www\\."; "")
-            | sub("/+$"; "")
-            | if length > 56 then .[0:55] + "…" else . end;
+        # Pipe jq directly into rofi so bash command substitution never strips NUL (\0) row delimiters.
+        # Show only the pinned tab name + smaller muted URL with favicon; only attach full URL as meta when truncated.
+        choice_idx=$(
+          jq -r --arg fallback ${lib.escapeShellArg fallbackIcon} '
+            def esc:
+              tostring
+              | gsub("&"; "&amp;")
+              | gsub("<"; "&lt;")
+              | gsub(">"; "&gt;")
+              | gsub("\""; "&quot;");
+            def clean:
+              tostring | gsub("[\u0000-\u001f\r\n]+"; " ") | gsub("  +"; " ") | gsub("^ +| +$"; "");
+            def strip_url:
+              clean
+              | sub("^https?://"; "")
+              | sub("^www\\."; "")
+              | sub("/+$"; "");
+            def pretty_url:
+              strip_url
+              | if length > 56 then .[0:55] + "…" else . end;
 
-          .[]
-          | (.customLabel // .label // .url // "Untitled" | clean) as $name
-          | (.url // "" | clean) as $url
-          | ($url | pretty_url) as $url_short
-          | (.spaceName // "" | clean) as $space
-          | (.iconPath // "" | clean) as $icon_path
-          | (if $icon_path != "" then $icon_path else $fallback end) as $icon
-          | (
-              ($name | esc)
-              + (if $url_short != "" then " <span weight=\u0027regular\u0027 size=\u0027small\u0027 alpha=\u002755%\u0027> " + ($url_short | esc) + "</span>" else "" end)
-            ) as $row
-          | ([ $name, $url, $space ] | map(select(. != "")) | join(" ")) as $meta
-          | $row + "\u0000icon\u001f" + $icon + "\u001fmeta\u001f" + $meta
-        ' <<<"$tabs_json")
-
-        choice_idx=$(printf '%s\n' "$rofi_input" | ${pkgs.rofi}/bin/rofi ${rofiFlags} || true)
+            .[]
+            | (.customLabel // .label // .url // "Untitled" | clean) as $name
+            | (.url // "" | strip_url) as $url_clean
+            | (.url // "" | pretty_url) as $url_short
+            | (.iconPath // "" | clean) as $icon_path
+            | (if $icon_path != "" then $icon_path else $fallback end) as $icon
+            | (
+                ($name | esc)
+                + (if $url_short != "" then " <span weight=\u0027regular\u0027 size=\u0027small\u0027 alpha=\u002755%\u0027> " + ($url_short | esc) + "</span>" else "" end)
+              ) as $row
+            | $row + "\u0000icon\u001f" + $icon + (if $url_clean != $url_short then "\u001fmeta\u001f" + $url_clean else "" end)
+          ' <<<"$tabs_json" | ${pkgs.rofi}/bin/rofi ${rofiFlags} || true
+        )
         if ! [[ "$choice_idx" =~ ^[0-9]+$ ]]; then
           exit 0
         fi

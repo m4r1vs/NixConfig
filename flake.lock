@@ -28,11 +28,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796570698,
-        "narHash": "sha256-7OGaj5kp6IRXQFRn2BbYi+ZtYbRdwG2aFq6ZxtlYMc8=",
+        "lastModified": 1796571426,
+        "narHash": "sha256-KIfWNy20FIiYeE84bnV6SoqFxeJryG4JpEFYcCEhLVI=",
         "owner": "m4r1vs",
         "repo": "NixConfig-Browser-Extension",
-        "rev": "7b855e0e8bf5f1f558e6421e65049f85a6a91e25",
+        "rev": "a2f6751fcadcfaa3953eebfa0e584bd6bd892235",
         "type": "github"
       },
       "original": {
