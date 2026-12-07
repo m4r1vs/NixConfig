@@ -1516,11 +1516,6 @@ in {
         ++ optional hasVault eveningWrapupSkill;
       mcp = {
         servers = mcpServers;
-        # Keep hey-computer/agy on its own independent mcp_oauth_tokens.json
-        # instead of symlinking ~/.gemini/antigravity-cli/mcp_oauth_tokens.json
-        # so Dex's single-use rotating refresh tokens (Grafana MCP) never race
-        # between interactive `agy` and the background daemon.
-        oauthTokensFile = null;
       };
       toolIcons.enable = true;
       notifications = mkIf cfg.notifications.enable {
@@ -1785,7 +1780,7 @@ in {
             (mkSection "Off-limits" [
               "- Never run `rebuild`, `nixos-rebuild`, `nh`, or `home-manager switch` (leave system activation to Marius)."
               "- Do not directly edit, create, or delete files in `${host.flakePath}` from the voice assistant itself (reading is fine); delegate NixConfig and code repo chores to a coding CLI via `hey-computer coding` (works directly in `${host.flakePath}`; verify with `nix flake check` / `nix build .#nixosConfigurations.<host>.config.system.build.toplevel`) rather than leaving trivial follow-ups to Marius."
-              "- **Git pushes & flake inputs:** In personal repos (`hey-computer`, `NixConfig`, `npu-dictate`, `golazo`, etc.), once verified (tests / `nix flake check` / `nix build`), automatically commit and normal-push to `origin`; after pushing a personal flake-input repo, automatically run `nix flake update <input>` in `${host.flakePath}`, verify, commit, and push `origin main`. Never force-push without explicit approval, never push to `yannix`, and never push or merge in work repos (Meetovo / GitLab) unless explicitly asked."
+              "- **Git pushes & flake inputs:** In delegated coding sessions on personal repos (`hey-computer`, `NixConfig`, `npu-dictate`, `golazo`, etc.), once verified (tests / `nix flake check` / `nix build`), automatically commit and normal-push to `origin`; after pushing a personal flake-input repo, have the delegated coding session also run `nix flake update <input>` in `${host.flakePath}`, verify, commit, and push `origin main`. Never force-push without explicit approval, never push to `yannix`, and never push or merge in work repos (Meetovo / GitLab) unless explicitly asked."
               (optionalString ((osConfig.age.secrets or {}) ? hey-computer-memory) "- **Memory & agenix secrets:** `${osConfig.age.secrets.hey-computer-memory.path}` is read-only — persist ordinary durable facts/preferences to `${config.xdg.stateHome}/hey-computer/memory.md`. To fix or update base memory (`secrets/hey-computer-memory.age`) or other personal agenix secrets in `${host.flakePath}`, delegate to a coding CLI using non-interactive piped `agenix -e <file>` + `agenix -c`, commit, and push.")
             ])
           ];
