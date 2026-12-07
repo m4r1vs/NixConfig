@@ -1241,6 +1241,12 @@ in {
         description = "Maximum seconds SwayNC holds a matched notification waiting for 2-stage triage + enrichment.";
       };
 
+      maxTurnSecs = mkOption {
+        type = types.number;
+        default = 25;
+        description = "Hard wall-clock cap in seconds per Stage 2 restricted notification enrichment turn.";
+      };
+
       maxToolCalls = mkOption {
         type = types.ints.unsigned;
         default = 6;
@@ -1524,6 +1530,7 @@ in {
           triageTimeoutSecs
           profile
           maxHoldSecs
+          maxTurnSecs
           maxToolCalls
           allowedMcpTools
           extraInstructions
@@ -1559,6 +1566,7 @@ in {
           thought_level = "low";
           inactivity_timeout_secs = 0;
           max_turn_secs = 0;
+          max_tool_calls = 40;
         };
         # Automated work (scheduled jobs, notification and messenger
         # enrichment, phone self-chat, distill) runs on a Gemini API key, never
@@ -1579,16 +1587,19 @@ in {
           notify-triage = {
             model = "gemini-3.8-flash";
             thought_level = "low";
-            inactivity_timeout_secs = 15;
-            max_turn_secs = 15;
+            inactivity_timeout_secs = cfg.notifications.triageTimeoutSecs;
+            max_turn_secs = cfg.notifications.triageTimeoutSecs;
+            # Note: `0` disables the cap (unlimited) in hey-computer's profile schema;
+            # Stage 1 notification triage enforces 0 tool calls in conductor.rs.
+            max_tool_calls = 1;
             mcp_servers = [];
           };
           notify-enrich = {
             model = "gemini-4-hydrogen";
             thought_level = "medium";
-            inactivity_timeout_secs = 25;
-            max_turn_secs = 25;
-            max_tool_calls = 6;
+            inactivity_timeout_secs = cfg.notifications.maxTurnSecs;
+            max_turn_secs = cfg.notifications.maxTurnSecs;
+            max_tool_calls = cfg.notifications.maxToolCalls;
             mcp_servers = optional googleWorkspace.enable "google-workspace";
           };
           deep = {
