@@ -63,7 +63,7 @@ in {
       # Only where npu-dictate can trigger it ("Hey Computer, …"). Its agent runs
       # shell commands without confirmation, and can become root wherever this
       # account can without a password (hey-computer's README, "Permission model").
-      hey-computer.enable = host.isDev && host.hasNpuServer && host.windowManager == "hyprland";
+      hey-computer.enable = host.isDev && host.hasSttServer && host.windowManager == "hyprland";
       hunk.enable = host.isDev;
       hyprland.gameMode.enable = host.isDev && host.isX86;
       lazygit.enable = true;
@@ -111,7 +111,7 @@ in {
           https://stereogum.com/feed "~Stereogum" music
         '';
       };
-      npu-dictate.enable = host.isDesktop && host.hasNpuServer;
+      npu-dictate.enable = host.isDesktop && host.hasSttServer;
       oh-my-posh.enable = true;
       opencode.enable = host.isDev;
       openhue.enable = host.isGraphical;

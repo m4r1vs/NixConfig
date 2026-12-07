@@ -111,7 +111,8 @@
       url = "github:noamsto/nix-amd-ai";
     };
     npu-dictate = {
-      # Push-to-talk dictation on the NPU; needs configured.npu.server.enable.
+      # Push-to-talk & wakeword dictation; needs configured.npu.server.enable
+      # (worknix) or configured.whisperStt.enable (desknix).
       # Deliberately NOT following our nixpkgs: its live recogniser links
       # sherpa-onnx, and the flake pins the nixpkgs whose sherpa-onnx matches
       # the crate it builds with. Following would fail its version assertion.

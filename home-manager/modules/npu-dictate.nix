@@ -89,7 +89,7 @@ in {
       micNode = mkOption {
         type = types.nullOr types.str;
         default = null;
-        description = "PipeWire capture target.object pinned to the integrated laptop microphone for WebRTC echo cancellation.";
+        description = "PipeWire capture target.object pinned to the primary microphone for WebRTC echo cancellation.";
       };
     };
     voiceCommand = mkOption {
@@ -140,7 +140,10 @@ in {
       settings = {
         server = {
           # Named in the notification when the backend is down
-          unit = "flm-serve.service";
+          unit =
+            if host.sttServerUnit != null
+            then host.sttServerUnit
+            else "flm-serve.service";
         };
         audio = {
           # Accidental taps are dropped without a notification
@@ -359,7 +362,7 @@ in {
               }
               source.props = {
                 node.name = "hey_computer_aec.source"
-                node.description = "Built-in Microphone (Echo-Cancelled)"
+                node.description = "Microphone (Echo-Cancelled)"
                 media.class = "Audio/Source"
                 priority.session = 500
               }

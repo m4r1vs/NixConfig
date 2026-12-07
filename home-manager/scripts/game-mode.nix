@@ -14,6 +14,8 @@
   launchSteamDefault = gameModeCfg.launchSteamBigPicture or true;
   lgDualModeEnabled = gameModeCfg.lgDualMode or true;
   fpsOverlayEnabled = gameModeCfg.fpsOverlay or true;
+  hasWhisperStt = config.configured.whisperStt.enable or false;
+  whisperSttPort = config.configured.whisperStt.port or 52625;
   lg = helpers.lgUltragear;
   steamBin = lib.optionalString (config.programs.steam.enable or false) "${config.programs.steam.package}/bin/steam";
 in {
@@ -31,6 +33,9 @@ in {
       ]
       ++ lib.optionals lgDualModeEnabled [
         pkgs.ddcutil
+      ]
+      ++ lib.optionals hasWhisperStt [
+        pkgs.curl
       ];
     text =
       # bash
@@ -296,6 +301,11 @@ in {
 
           ${lib.optionalString fpsOverlayEnabled ''
           write_mangohud_config on || true
+        ''}
+
+          ${lib.optionalString hasWhisperStt ''
+          # Reclaim Vulkan Whisper GPU VRAM immediately instead of waiting for idle timeout
+          curl -fsS --max-time 2 -X POST "http://127.0.0.1:${toString whisperSttPort}/unload" >/dev/null 2>&1 || true
         ''}
 
           systemd-inhibit \

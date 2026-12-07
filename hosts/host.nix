@@ -64,6 +64,21 @@ in {
     };
     hasPowerProfiles = readOnly "power-profiles-daemon is enabled" (config.services.power-profiles-daemon.enable or false);
     hasNpuServer = readOnly "NPU transcription server is enabled" (config.configured.npu.server.enable or false);
+    hasSttServer = readOnly "Local STT transcription server (NPU or Vulkan Whisper) is enabled" (
+      (config.configured.npu.server.enable or false)
+      || (config.configured.whisperStt.enable or false)
+    );
+    sttServerUnit = mkOption {
+      type = types.nullOr types.str;
+      readOnly = true;
+      default =
+        if config.configured.npu.server.enable or false
+        then "flm-serve.service"
+        else if config.configured.whisperStt.enable or false
+        then "whisper-stt.service"
+        else null;
+      description = "Systemd unit name of the active local STT transcription server.";
+    };
     flakePath = mkOption {
       type = types.str;
       default = "${config.users.users.${systemArgs.username}.home}/NixConfig";
