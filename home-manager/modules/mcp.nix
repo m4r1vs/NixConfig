@@ -76,7 +76,8 @@ with lib; let
   # manual `oauth` credentials, which Dex's loopback-only `mcp-cli` client
   # rejects. This helper runs a one-off loopback PKCE login against Dex and
   # writes an independent token entry (with `refresh_token`) into `agy`'s
-  # `mcp_oauth_tokens.json` (shared via symlink with `hey-computer`).
+  # `mcp_oauth_tokens.json` (supporting separate stores for interactive `agy`
+  # and `hey-computer` so rotating Dex refresh tokens never contend).
   grafanaMcpAuth = pkgs.writeScriptBin "grafana-mcp-auth" ''
     #!${pkgs.python3}/bin/python3
     import argparse
@@ -100,6 +101,9 @@ with lib; let
     DEFAULT_PORT = ${toString grafana.callbackPort}
     DEFAULT_SCOPES = ${builtins.toJSON grafana.scopes}
     DEFAULT_TOKEN_FILE = os.path.expanduser("~/.gemini/antigravity-cli/mcp_oauth_tokens.json")
+    HEY_COMPUTER_TOKEN_FILE = os.path.expanduser(
+        "${config.xdg.stateHome}/hey-computer/agy/antigravity-cli/mcp_oauth_tokens.json"
+    )
 
 
     def fetch_json(url, data=None, headers=None):
@@ -298,20 +302,47 @@ with lib; let
         return 0
 
 
+    def resolve_token_files(args):
+        if args.token_file:
+            return [("custom", os.path.expanduser(args.token_file))]
+        if args.target == "interactive":
+            return [("interactive", DEFAULT_TOKEN_FILE)]
+        if args.target == "hey-computer":
+            return [("hey-computer", HEY_COMPUTER_TOKEN_FILE)]
+        return [
+            ("interactive", DEFAULT_TOKEN_FILE),
+            ("hey-computer", HEY_COMPUTER_TOKEN_FILE),
+        ]
+
+
     def main():
         p = argparse.ArgumentParser(description="Seed Antigravity CLI MCP OAuth tokens via loopback PKCE.")
         p.add_argument("--status", action="store_true", help="Show stored token metadata and exit")
+        p.add_argument(
+            "--target",
+            choices=("interactive", "hey-computer", "all"),
+            default="interactive",
+            help="Which agy token store to target (ignored when --token-file is set)",
+        )
         p.add_argument("--url", default=DEFAULT_URL, help="MCP server URL")
         p.add_argument("--metadata-url", default=DEFAULT_METADATA_URL, help="OIDC discovery URL")
         p.add_argument("--client-id", default=DEFAULT_CLIENT_ID, help="OAuth client_id")
         p.add_argument("--port", type=int, default=DEFAULT_PORT, help="Loopback callback port")
         p.add_argument("--scopes", default=DEFAULT_SCOPES, help="Space-separated OAuth scopes")
-        p.add_argument("--token-file", default=DEFAULT_TOKEN_FILE, help="Path to agy mcp_oauth_tokens.json")
+        p.add_argument("--token-file", default=None, help="Explicit path to agy mcp_oauth_tokens.json")
         p.add_argument("--no-browser", action="store_true", help="Print URL without opening browser")
         args = p.parse_args()
-        if args.status:
-            sys.exit(show_status(args.token_file, args.url))
-        sys.exit(run_oauth(args))
+        targets = resolve_token_files(args)
+        rc = 0
+        for label, token_file in targets:
+            if len(targets) > 1:
+                print(f"=== {label} ({token_file}) ===")
+            if args.status:
+                rc = max(rc, show_status(token_file, args.url))
+            else:
+                args.token_file = token_file
+                rc = max(rc, run_oauth(args))
+        sys.exit(rc)
 
 
     if __name__ == "__main__":

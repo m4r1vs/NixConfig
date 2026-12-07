@@ -1516,10 +1516,11 @@ in {
         ++ optional hasVault eveningWrapupSkill;
       mcp = {
         servers = mcpServers;
-        oauthTokensFile =
-          if config.programs.configured.antigravity-cli.enable
-          then "${config.home.homeDirectory}/.gemini/antigravity-cli/mcp_oauth_tokens.json"
-          else null;
+        # Keep hey-computer/agy on its own independent mcp_oauth_tokens.json
+        # instead of symlinking ~/.gemini/antigravity-cli/mcp_oauth_tokens.json
+        # so Dex's single-use rotating refresh tokens (Grafana MCP) never race
+        # between interactive `agy` and the background daemon.
+        oauthTokensFile = null;
       };
       toolIcons.enable = true;
       notifications = mkIf cfg.notifications.enable {
