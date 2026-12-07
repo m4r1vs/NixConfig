@@ -842,6 +842,51 @@ with lib; let
     remarkable-ctl send-article [file|--stdin] [--dir <remote_dir>] [--title <title>] [--force] [--notify] [--json]
     ```
   '';
+
+  # Upstream programs.hey-computer.obsidian.enable symlinks obsidian-cli/SKILL.md
+  # directly from obsidian-skills and bails on duplicate skill names. Disable the
+  # upstream toggle and supply the shim + skills here so obsidian-cli/SKILL.md can
+  # be patched cleanly for offline safety (no hanging bare `obsidian help`) and
+  # Marius's categorized daily-note TODO sections.
+  obsidianShim = pkgs.writeShellScriptBin "obsidian" ''
+    exec ${getExe' pkgs.obsidian "obsidian-cli"} "$@"
+  '';
+
+  obsidianSkillsSrc = inputs.hey-computer.inputs.obsidian-skills;
+
+  obsidianExtraSkills =
+    map (name: "${obsidianSkillsSrc}/plugins/obsidian/skills/${name}")
+    ["obsidian-markdown" "obsidian-bases" "json-canvas"];
+
+  patchedObsidianCliSkill = let
+    raw = builtins.readFile "${obsidianSkillsSrc}/plugins/obsidian/skills/obsidian-cli/SKILL.md";
+    patches = [
+      {
+        from = "Run `obsidian help` to check availability. If the command is missing, explain how to turn on the CLI using https://help.obsidian.md/cli. The `obsidian` command ships with the Obsidian installer; don't install the unrelated npm package `obsidian-cli`. If it can't find Obsidian, ask the user to open the desktop app, then retry. In a sandboxed shell the same message can mean the sandbox blocked the CLI's local socket.";
+        to = "**Do NOT run bare `obsidian help` as an availability check** — when the Obsidian desktop app is closed, `obsidian` (`obsidian-cli`) can hang indefinitely waiting for the IPC socket. Check `pgrep -x obsidian` first (or use `timeout 3s obsidian help`). When Obsidian is not running, fall back directly to reading/editing vault Markdown files in `${vaultDir}` instead of blocking or asking to open Obsidian unless a live-app operation (such as link-updating `rename`/`move` or plugin dev) is needed.";
+      }
+      {
+        from = "Run `obsidian help` to see all available commands. This is always up to date. Full docs: https://help.obsidian.md/cli";
+        to = "Run `timeout 3s obsidian help` (only after verifying `pgrep -x obsidian`) to see all available commands. Full docs: https://help.obsidian.md/cli";
+      }
+      {
+        from = ''obsidian daily:append content="- [ ] New task"'';
+        to = ''obsidian daily:append content="Bottom note line"   # appends to EOF — NEVER use for daily TODOs (see warning below)'';
+      }
+      {
+        from = "Use `rename` and `move`, not filesystem `mv`";
+        to = "**Daily notes warning (`daily:append`):** `obsidian daily:append` appends to the very **bottom** of the daily note (after `## Morning Brief` and `## Evening Wrap-Up`). Never use `daily:append` to add daily-note TODOs — edit `Journal/YYYY-MM-DD.md` directly and insert `- [ ]` checkboxes (with `\\t`-indented sub-TODOs) under the matching `##` TODO section (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`, defaulting to `## Personal`).\n\nUse `rename` and `move`, not filesystem `mv`";
+      }
+      {
+        from = "Run `obsidian help` to see additional developer commands including CDP and debugger controls.";
+        to = "Run `timeout 3s obsidian help` (when `pgrep -x obsidian` succeeds) to see additional developer commands including CDP and debugger controls.";
+      }
+    ];
+    allMatched = all (p: hasInfix p.from raw) patches;
+    patched = assert assertMsg allMatched "obsidian-cli/SKILL.md upstream wording changed; update patch targets in home-manager/modules/hey-computer.nix";
+      replaceStrings (map (p: p.from) patches) (map (p: p.to) patches) raw;
+  in
+    pkgs.writeTextDir "obsidian-cli/SKILL.md" patched;
 in {
   /*
   The upstream flake only builds for x86_64-linux and aarch64-linux (as with
@@ -1373,9 +1418,13 @@ in {
           optional ((osConfig.age.secrets or {}) ? hey-computer-memory)
           "${config.xdg.stateHome}/hey-computer/memory.md";
       };
-      # The same Obsidian the desktop starts (hyprland.nix startupApps); the
-      # agent drives it through its obsidian-cli
-      obsidian.package = pkgs.obsidian;
+      # Supply our own obsidian shim + patched obsidian-cli skill (below) so
+      # offline availability checks never hang and daily:append warns about
+      # bottom-of-file appending without colliding with upstream skill names.
+      obsidian = {
+        enable = false;
+        package = pkgs.obsidian;
+      };
       openhue = mkIf hasOpenhue {
         enable = true;
         package = pkgs.openhue-cli;
@@ -1424,6 +1473,7 @@ in {
       */
       extraPackages =
         [desktopScriptsPkg]
+        ++ optional hasVault obsidianShim
         ++ optional hasSwaync config.services.swaync.package
         ++ optional hasKdeConnect config.services.kdeconnect.package
         ++ [pkgs.golazo]
@@ -1450,6 +1500,7 @@ in {
           desktopScriptsSkill
           transitSkill
         ]
+        ++ optionals hasVault ([patchedObsidianCliSkill] ++ obsidianExtraSkills)
         ++ optional hasOpenhue homeLightsSkill
         ++ [golazoSkill]
         ++ optional hasNewsboat newsboatSkill
