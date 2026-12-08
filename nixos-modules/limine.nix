@@ -63,7 +63,7 @@ in {
             + (optionalString cfg.memtest ''
               /Memtest86+
                   protocol: efi
-                  path: boot():/limine/efi/memtest86/memtest.efi
+                  path: boot():/EFI/memtest86/memtest.efi
                   comment: Find out if memory is broken (just like mine on April 21st)
             '');
           style = {
