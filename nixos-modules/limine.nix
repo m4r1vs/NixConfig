@@ -7,6 +7,8 @@
 }:
 with lib; let
   cfg = config.configured.limine;
+  efiMount = config.boot.loader.efi.efiSysMountPoint;
+  efiBootFile = "BOOT${toUpper pkgs.stdenv.hostPlatform.efiArch}.EFI";
 in {
   options.configured.limine = {
     enable = mkEnableOption "Enable Limine bootloader.";
@@ -53,6 +55,17 @@ in {
           additionalFiles = mkIf cfg.memtest {
             "efi/memtest86/memtest.efi" = "${pkgs.memtest86-efi}/BOOTX64.efi";
           };
+          # Mirror the config-enrolled, sbctl-signed Limine image to the UEFI
+          # default fallback path so a BIOS update / NVRAM wipe still boots Limine.
+          extraInstallCommands = optionalString (!config.boot.loader.limine.efiInstallAsRemovable) ''
+            efi=${escapeShellArg efiMount}
+            src="$efi/efi/limine/${efiBootFile}"
+            dst="$efi/EFI/BOOT/${efiBootFile}"
+            ${pkgs.coreutils}/bin/mkdir -p "$efi/EFI/BOOT"
+            ${pkgs.coreutils}/bin/cp "$src" "$dst.tmp"
+            ${pkgs.coreutils}/bin/mv -f "$dst.tmp" "$dst"
+            ${pkgs.coreutils}/bin/sync -f "$efi"
+          '';
           extraEntries =
             (optionalString (cfg.windowsPartUUID != null) ''
               /Microslop Windows 11
