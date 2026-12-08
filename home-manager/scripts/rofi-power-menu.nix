@@ -28,7 +28,7 @@ in {
       ${
         if host.isDarwin
         then "all=(shutdown reboot suspend lockscreen screensaver)"
-        else "all=(shutdown reboot suspend hibernate lockscreen${pkgs.lib.optionalString exitHyprland " hyprland"})"
+        else "all=(shutdown reboot suspend hibernate lockscreen bios${pkgs.lib.optionalString exitHyprland " hyprland"})"
       }
 
       # By default, show all (i.e., just copy the array)
@@ -40,7 +40,10 @@ in {
       ${
         if host.isDarwin
         then ''texts[screensaver]="show screensaver"''
-        else ''texts[hibernate]="hibernate"''
+        else ''
+          texts[hibernate]="hibernate"
+          texts[bios]="reboot to BIOS"
+        ''
       }
       texts[reboot]="reboot"
       texts[shutdown]="shut down"
@@ -51,14 +54,17 @@ in {
       ${
         if host.isDarwin
         then ''icons[screensaver]="\Uf0379"''
-        else ''icons[hibernate]="\Uf02ca"''
+        else ''
+          icons[hibernate]="\Uf02ca"
+          icons[bios]="\Uf035b"
+        ''
       }
       icons[reboot]="\Uf0709"
       icons[shutdown]="\Uf0425"
       icons[cancel]="\Uf0156"
 
       # By default, ask for confirmation for actions that are irreversible
-      confirmations=(reboot shutdown${pkgs.lib.optionalString exitHyprland " hyprland"})${exitEntry}
+      confirmations=(reboot shutdown${pkgs.lib.optionalString (!host.isDarwin) " bios"}${pkgs.lib.optionalString exitHyprland " hyprland"})${exitEntry}
 
       function run_action {
           case "$1" in
@@ -82,6 +88,7 @@ in {
           suspend) systemctl suspend ;;
           hibernate) systemctl hibernate ;;
           reboot) ${scripts.graceful-run "systemctl reboot"} ;;
+          bios) ${scripts.graceful-run "systemctl reboot --firmware-setup"} ;;
           shutdown) ${scripts.graceful-run "systemctl poweroff"} ;;
           ${pkgs.lib.optionalString exitHyprland ''hyprland) ${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.exit()' ;;''}
         ''
