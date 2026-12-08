@@ -93,6 +93,11 @@ in {
           lights)
             ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"
             ;;
+          ${lib.optionalString host.isDarwin ''
+          menubar)
+            ${pkgs.rofi}/bin/rofi -show menubar -i -theme-str "entry {placeholder:\"Search Menu Bar...\";}"
+            ;;
+        ''}
           ${lib.optionalString (!host.isDarwin) ''
           bluetooth)
             ${scripts.rofi-bluetooth}

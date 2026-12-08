@@ -130,6 +130,7 @@ in {
         lcmd - d : rofi-launch search
         lcmd + shift - v : rofi-launch cliphist
         lcmd - m : rofi-launch emoji
+        lcmd + shift - m : rofi-launch menubar
         lcmd + shift - o : rofi-launch obsidian
         lcmd + shift - g : rofi-launch gitlab
         lcmd + shift - d : toggle-darkmode
