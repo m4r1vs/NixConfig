@@ -191,6 +191,14 @@ in {
             exec = ["${scripts.custom-dark-light-theme}" "toggle"];
           }
         ]
+        ++ optional (systemArgs.hostname == "nixbook") {
+          id = "toggle-hdr-reference-mode";
+          name = "Toggle HDR Reference Mode";
+          subtitle = "Apple XDR ↔ HDR Video (P3-ST 2084)";
+          keywords = ["hdr" "xdr" "reference" "mode" "preset" "display" "screen" "color" "p3" "2084" "1600" "nits" "toggle"];
+          icon = "display";
+          exec = ["${scripts.toggle-hdr-reference-mode}"];
+        }
         ++ optional hasYazi {
           id = "yazi";
           name = "Yazi";
