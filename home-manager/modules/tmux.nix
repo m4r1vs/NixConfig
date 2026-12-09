@@ -8,7 +8,7 @@
 }:
 with lib; let
   cfg = config.programs.configured.tmux;
-  inherit (host) isDarwin;
+  inherit (host) isDarwin isWSL;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
   heyComputer = lib.getExe config.programs.hey-computer.package;
   tmuxAskPane = pkgs.writeShellScript "tmux-ask-pane" ''
@@ -201,8 +201,12 @@ in {
         ''
           set -g allow-passthrough all
           set -g focus-events on
-          set -s extended-keys on
+          set -s extended-keys always
+          set -s extended-keys-format csi-u
           set -as terminal-features 'xterm*:extkeys'
+          ${lib.optionalString isWSL ''
+            set -s copy-command '${pkgs.win32yank}/bin/win32yank.exe -i --crlf'
+          ''}
           set -ga update-environment TERM
           set -ga update-environment TERM_PROGRAM
           ${lib.optionalString (!isDarwin) ''
@@ -267,7 +271,9 @@ in {
 
           bind-key -T copy-mode-vi v send-keys -X begin-selection
           bind-key -T copy-mode-vi C-v send-keys -X rectangle-toggle
-          bind-key -T copy-mode-vi y send-keys -X copy-selection-and-cancel
+          ${lib.optionalString (!isWSL) ''
+            bind-key -T copy-mode-vi y send-keys -X copy-selection-and-cancel
+          ''}
           bind-key v copy-mode
           bind-key k copy-mode
 
@@ -366,7 +372,12 @@ in {
         '';
       plugins = with pkgs.tmuxPlugins; [
         jump
-        yank
+        {
+          plugin = yank;
+          extraConfig = lib.optionalString isWSL ''
+            set -g @override_copy_command '${pkgs.win32yank}/bin/win32yank.exe -i --crlf'
+          '';
+        }
         {
           plugin = minimal-tmux-status;
           extraConfig = ''
