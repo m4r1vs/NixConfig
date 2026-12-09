@@ -8,9 +8,11 @@
   cominPostDeployGc = pkgs.writeShellScript "comin-post-deploy-gc" ''
     set -euo pipefail
     if [ "''${COMIN_STATUS:-}" = "done" ]; then
-      # Keep at most 2 generations in the system profile (comin retains 2 in its own
-      # system-profiles/comin profile) and reclaim unreferenced store paths immediately.
-      ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system --delete-generations +2 || true
+      # Keep at most 2 generations in comin's profile and remove stale pre-comin system
+      # generations, then reclaim unreferenced store paths immediately (sites live under
+      # /nix/var/nix/profiles/sites/* and keep their own +2 GC roots).
+      ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system-profiles/comin --delete-generations +2 || true
+      ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system --delete-generations +1 || true
       ${config.nix.package}/bin/nix-collect-garbage
     fi
   '';
@@ -19,6 +21,7 @@ in {
     ./disks.nix
     ./dns.nix
     ./hardware-configuration.nix
+    ./sites.nix
   ];
 
   services = {
