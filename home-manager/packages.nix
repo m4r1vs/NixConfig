@@ -6,7 +6,7 @@
   host,
   ...
 }: let
-  inherit (host) isDarwin isDesktop isGraphical isX86;
+  inherit (host) isDarwin isDesktop isGraphical isWSL isX86;
 in {
   # Drop packages not built for this platform (e.g. slack/postman on aarch64 virtnix)
   home.packages = with pkgs;
@@ -42,6 +42,10 @@ in {
       ]
       ++ lib.optionals isGraphical [
         (writeShellScriptBin "auto-upgrade" ''exec ${scripts.auto-upgrade} "$@"'')
+      ]
+      ++ lib.optionals isWSL [
+        # Forward notify-send calls to Windows Toast notifications via nixos-notify
+        (writeShellScriptBin "notify-send" ''exec ${scripts.nixos-notify} "$@"'')
       ]
       ++ lib.optionals isDarwin [
         # Install on MacOS only:
