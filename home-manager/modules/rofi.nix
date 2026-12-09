@@ -229,7 +229,10 @@ in {
       };
     }))
     (mkIf host.isDesktop {
-      home.file = {
+      home.file = let
+        darkPlaceholder = "#b5afa7";
+        lightPlaceholder = "#121212";
+      in {
         ".theme/rofi/dark.rasi".text =
           /*
           rasi
@@ -243,7 +246,10 @@ in {
             }
             entry {
               text-color: #EFE7DD;
-              placeholder-color: #b5afa7;
+              placeholder-color: ${darkPlaceholder};
+            }
+            textbox {
+              text-color: ${darkPlaceholder};
             }
             element {
               text-color: #EFE7DD;
@@ -266,7 +272,10 @@ in {
             }
             entry {
               text-color: #000000;
-              placeholder-color: #121212;
+              placeholder-color: ${lightPlaceholder};
+            }
+            textbox {
+              text-color: ${lightPlaceholder};
             }
             element {
               text-color: #000000;
@@ -412,8 +421,6 @@ in {
               enabled: false;
             }
 
-            @import "${config.home.homeDirectory}/.theme/rofi/current.rasi"
-
             message {
               expand: false;
               background-color: transparent;
@@ -425,11 +432,12 @@ in {
 
             textbox {
               background-color: transparent;
-              text-color: #FFFFFF;
               vertical-align: 0.5;
               horizontal-align: 0.5;
               highlight: none;
             }
+
+            @import "${config.home.homeDirectory}/.theme/rofi/current.rasi"
           '');
       };
     })
