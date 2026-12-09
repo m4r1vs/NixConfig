@@ -1,9 +1,24 @@
-_: {
+{
+  lib,
+  systemArgs,
+  ...
+}: let
+  hasGitlabPat = builtins.pathExists ../../../secrets/gitlab-pat.age;
+in {
   configured.darwin.enable = true;
 
   homebrew.casks = [
     "middleclick"
   ];
+
+  age.secrets = lib.optionalAttrs hasGitlabPat {
+    gitlab-pat = {
+      file = ../../../secrets/gitlab-pat.age;
+      owner = systemArgs.username;
+      group = "staff";
+      mode = "0400";
+    };
+  };
 
   networking = {
     computerName = "Marius' NixBook";

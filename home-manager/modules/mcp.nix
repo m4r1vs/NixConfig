@@ -360,9 +360,9 @@ in {
         type = types.bool;
         default = systemArgs ? gitlab;
         description = ''
-          Whether to expose the GitLab MCP server (OAuth2 authenticated).
-          Defaults to `systemArgs ? gitlab` so hosts without a configured work
-          GitLab instance (or NetBird VPN) do not spawn it.
+          Whether to expose the GitLab MCP server (Personal Access Token
+          authenticated). Defaults to `systemArgs ? gitlab` so hosts without a
+          configured work GitLab instance (or NetBird VPN) do not spawn it.
         '';
       };
 
@@ -370,10 +370,7 @@ in {
         type = types.str;
         default = "${systemArgs.gitlab.url or "https://gitlab.tools.meetovo.dev"}/api/v4";
         example = "https://gitlab.example.com/api/v4";
-        description = ''
-          GitLab API v4 endpoint. The OAuth endpoints are derived from it by
-          stripping the `/api/v4` suffix.
-        '';
+        description = "GitLab API v4 endpoint.";
       };
 
       permissionMode = mkOption {
@@ -382,31 +379,17 @@ in {
         description = "Which subset of the GitLab MCP tools is exposed.";
       };
 
-      clientId = mkOption {
+      patFile = mkOption {
         type = types.str;
-        default = "4fa10a200cd268c5ef6be43a16f28a46c3dac7b0048b36930152a4b3e16c7cdf";
+        default =
+          if ageSecrets ? gitlab-pat
+          then ageSecrets.gitlab-pat.path
+          else "${config.xdg.stateHome}/gitlab-mcp/pat";
         description = ''
-          Application ID of the GitLab OAuth application. Public
-          (non-confidential) OAuth clients use PKCE, so this ID is not a secret.
-        '';
-      };
-
-      redirectUri = mkOption {
-        type = types.str;
-        default = "http://127.0.0.1:8888/callback";
-        description = ''
-          Redirect URI registered with the GitLab OAuth application. The server
-          listens on its port while completing the browser flow.
-        '';
-      };
-
-      tokenPath = mkOption {
-        type = types.str;
-        default = "${config.xdg.stateHome}/gitlab-mcp/token.json";
-        description = ''
-          Where the OAuth access/refresh token is cached (mode 0600). The
-          server does not create missing parent directories, so this module
-          does it during activation.
+          Path to the file containing the GitLab Personal Access Token (read at
+          startup by the Home Manager env-file wrapper, never placed in
+          `/nix/store`). Defaults to the agenix `gitlab-pat` secret when
+          configured on the host, falling back to `$XDG_STATE_HOME/gitlab-mcp/pat`.
         '';
       };
     };
@@ -534,9 +517,9 @@ in {
     home.packages = optional grafana.enable grafanaMcpAuth;
 
     home.activation =
-      optionalAttrs gitlab.enable {
+      optionalAttrs (gitlab.enable && !(ageSecrets ? gitlab-pat)) {
         gitlabMcpTokenDir = hm.dag.entryAfter ["writeBoundary"] ''
-          run install -d -m 700 ${escapeShellArg (dirOf gitlab.tokenPath)}
+          run install -d -m 700 ${escapeShellArg (dirOf gitlab.patFile)}
         '';
       }
       // optionalAttrs slack.enable {
@@ -574,10 +557,7 @@ in {
             env = {
               GITLAB_API_URL = gitlab.apiUrl;
               GITLAB_PERMISSION_MODE = gitlab.permissionMode;
-              GITLAB_USE_OAUTH = "true";
-              GITLAB_OAUTH_CLIENT_ID = gitlab.clientId;
-              GITLAB_OAUTH_REDIRECT_URI = gitlab.redirectUri;
-              GITLAB_OAUTH_TOKEN_PATH = gitlab.tokenPath;
+              GITLAB_PERSONAL_ACCESS_TOKEN.file = gitlab.patFile;
             };
           };
         }

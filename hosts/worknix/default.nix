@@ -13,6 +13,7 @@
   Until it exists, the proxy stays off and hey-computer refuses automated work.
   */
   hasGeminiKey = builtins.pathExists ../../secrets/gemini-api-key.age;
+  hasGitlabPat = builtins.pathExists ../../secrets/gitlab-pat.age;
 in {
   imports = [
     ./disks.nix
@@ -226,23 +227,27 @@ in {
       group = "users";
       mode = "0400";
     };
-  in {
-    hey-computer-memory = userSecret ../../secrets/hey-computer-memory.age;
-    hey-computer-notification-senders = userSecret ../../secrets/hey-computer-notification-senders.age;
-    hey-computer-whatsapp-allow = userSecret ../../secrets/hey-computer-whatsapp-allow.age;
-    hey-computer-signal-allow = userSecret ../../secrets/hey-computer-signal-allow.age;
-    hey-computer-signal-account = userSecret ../../secrets/hey-computer-signal-account.age;
-    google-workspace-client-secret = userSecret ../../secrets/google-workspace-client-secret.age;
-    slack-mcp-xoxc = userSecret ../../secrets/slack-mcp-xoxc.age;
-    slack-mcp-xoxd = userSecret ../../secrets/slack-mcp-xoxd.age;
-    # Root only: systemd hands it to gemini-key-proxy's dynamic user.
-    gemini-api-key = lib.mkIf hasGeminiKey {
-      file = ../../secrets/gemini-api-key.age;
-      owner = "root";
-      group = "root";
-      mode = "0400";
+  in
+    {
+      hey-computer-memory = userSecret ../../secrets/hey-computer-memory.age;
+      hey-computer-notification-senders = userSecret ../../secrets/hey-computer-notification-senders.age;
+      hey-computer-whatsapp-allow = userSecret ../../secrets/hey-computer-whatsapp-allow.age;
+      hey-computer-signal-allow = userSecret ../../secrets/hey-computer-signal-allow.age;
+      hey-computer-signal-account = userSecret ../../secrets/hey-computer-signal-account.age;
+      google-workspace-client-secret = userSecret ../../secrets/google-workspace-client-secret.age;
+      slack-mcp-xoxc = userSecret ../../secrets/slack-mcp-xoxc.age;
+      slack-mcp-xoxd = userSecret ../../secrets/slack-mcp-xoxd.age;
+      # Root only: systemd hands it to gemini-key-proxy's dynamic user.
+      gemini-api-key = lib.mkIf hasGeminiKey {
+        file = ../../secrets/gemini-api-key.age;
+        owner = "root";
+        group = "root";
+        mode = "0400";
+      };
+    }
+    // lib.optionalAttrs hasGitlabPat {
+      gitlab-pat = userSecret ../../secrets/gitlab-pat.age;
     };
-  };
 
   system = {
     nixos.label = systemArgs.hostname + ".meetovo.de";
