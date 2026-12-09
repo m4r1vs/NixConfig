@@ -46,7 +46,7 @@ in {
         From master Nixpkgs
         */
 
-        inherit (pkgsMaster) claude-code antigravity-cli;
+        inherit (pkgsMaster) claude-code claude-agent-acp antigravity-cli;
 
         /*
         Platform adaptations

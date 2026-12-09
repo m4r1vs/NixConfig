@@ -1488,6 +1488,7 @@ in {
         ++ optional hasSpotifyPlayer pkgs.spotify-player
         ++ optionals (config.programs.configured.claude-code.enable && config.programs.claude-code.package != null) [
           config.programs.claude-code.finalPackage
+          pkgs.claude-agent-acp
         ]
         ++ optionals (config.programs.configured.antigravity-cli.enable && config.programs.antigravity-cli.package != null) [
           config.programs.antigravity-cli.package
@@ -1500,6 +1501,7 @@ in {
           gcalcli
           nodejs
           tmux
+          direnv
         ]);
       skills.extra =
         [

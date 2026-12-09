@@ -151,6 +151,8 @@ in {
             "Bash(git push --force:*)"
           ];
         };
+        # Prevent Claude Code's MCP Lazy dedup from suppressing `plugin:hm:linear` against unauthenticated `claude.ai` connectors.
+        disableClaudeAiConnectors = true;
         editorMode = "vim";
         enableArtifact = false;
         model = "opus[1m]";
