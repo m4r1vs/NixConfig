@@ -145,16 +145,6 @@ in {
               else prev.hyprlandPlugins.hypr-dynamic-cursors;
           };
 
-        # Obsidian 1.15.1 ships with Electron 43.8.9 and dereferences `details.frame.origin`
-        # unconditionally in its `app://` webRequest.onBeforeRequest hook; under nixos-26.11's
-        # Electron 45.4.1 `details.frame` can be undefined at startup, throwing an uncaught
-        # TypeError in the main process. Pin to electron_43 until upstream Obsidian moves past 43
-        # or guards `details.frame`.
-        obsidian =
-          if prev.stdenv.hostPlatform.isLinux && prev.obsidian.version == "1.15.1"
-          then prev.obsidian.override {electron = prev.electron_43;}
-          else prev.obsidian;
-
         # Fix cursor landing N columns right of target on tmux 3.7+ (schasse/tmux-jump#50)
         tmuxPlugins =
           prev.tmuxPlugins
