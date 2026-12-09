@@ -8,8 +8,11 @@
 }:
 with lib; let
   cfg = config.programs.configured.mcp;
-  inherit (cfg) gitlab slack context7 grafana;
+  inherit (cfg) gitlab slack context7 grafana linear;
   ageSecrets = osConfig.age.secrets or {};
+  hasNetbird =
+    (osConfig.services.netbird.enable or false)
+    || any (b: (b.name or b) == "netbirdio/tap/netbird") (osConfig.homebrew.brews or []);
 
   slackReadonlyTools = [
     "channels_list"
@@ -355,13 +358,17 @@ in {
     gitlab = {
       enable = mkOption {
         type = types.bool;
-        default = true;
-        description = "Whether to expose the GitLab MCP server (OAuth2 authenticated).";
+        default = systemArgs ? gitlab;
+        description = ''
+          Whether to expose the GitLab MCP server (OAuth2 authenticated).
+          Defaults to `systemArgs ? gitlab` so hosts without a configured work
+          GitLab instance (or NetBird VPN) do not spawn it.
+        '';
       };
 
       apiUrl = mkOption {
         type = types.str;
-        default = "https://gitlab.tools.meetovo.dev/api/v4";
+        default = "${systemArgs.gitlab.url or "https://gitlab.tools.meetovo.dev"}/api/v4";
         example = "https://gitlab.example.com/api/v4";
         description = ''
           GitLab API v4 endpoint. The OAuth endpoints are derived from it by
@@ -465,11 +472,11 @@ in {
     grafana = {
       enable = mkOption {
         type = types.bool;
-        default = true;
+        default = hasNetbird;
         description = ''
           Whether to expose the Meetovo Grafana MCP server (read-only metrics,
           logs, and traces; VPN-only behind NetBird `grafana-users`, authenticated
-          via Dex OIDC).
+          via Dex OIDC). Defaults to hosts with NetBird configured.
         '';
       };
 
@@ -503,6 +510,24 @@ in {
         description = "Space-separated OAuth scopes requested from Dex.";
       };
     };
+
+    linear = {
+      enable = mkOption {
+        type = types.bool;
+        default = systemArgs.useWorkProfileByDefault || (systemArgs ? gitlab) || hasNetbird;
+        description = ''
+          Whether to expose the Linear MCP server (`https://mcp.linear.app/mcp`).
+          Defaults to work hosts (those with `useWorkProfileByDefault`, `gitlab`,
+          or NetBird configured).
+        '';
+      };
+
+      url = mkOption {
+        type = types.str;
+        default = "https://mcp.linear.app/mcp";
+        description = "Streamable HTTP endpoint for the Linear MCP server.";
+      };
+    };
   };
 
   config = mkIf cfg.enable {
@@ -530,8 +555,10 @@ in {
             command = getExe pkgs.mcp-nixos;
             enabled = true;
           };
+        }
+        // optionalAttrs linear.enable {
           linear = {
-            url = "https://mcp.linear.app/mcp";
+            inherit (linear) url;
           };
         }
         // optionalAttrs context7.enable {

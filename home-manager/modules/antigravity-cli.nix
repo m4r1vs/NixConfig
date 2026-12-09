@@ -56,8 +56,10 @@ in {
       permissions = {
         allow =
           [
-            "mcp(gitlab/*)"
             "mcp(nixos/*)"
+          ]
+          ++ optionals (config.programs.configured.mcp.enable && config.programs.configured.mcp.gitlab.enable) [
+            "mcp(gitlab/*)"
           ]
           ++ optionals (config.programs.configured.mcp.enable && config.programs.configured.mcp.slack.enable) [
             "mcp(slack/*)"
