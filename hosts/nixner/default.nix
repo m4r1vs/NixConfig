@@ -17,6 +17,7 @@
 in {
   imports = [
     ./disks.nix
+    ./dns.nix
     ./hardware-configuration.nix
   ];
 

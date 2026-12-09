@@ -1,41 +1,210 @@
 {
   lib,
   config,
+  pkgs,
   ...
 }:
 with lib; let
   cfg = config.configured.server.services.bind;
-in {
-  options.configured.server.services.bind = {
-    enable = mkEnableOption "Enable BIND as a DNS Server.";
-    domain = mkOption {
-      type = types.singleLineStr;
-      default = null;
-      description = "The Domain to certify (including all subdomains)";
-    };
-    dnsSettings = mkOption {
-      type = types.lines;
-      default = null;
-      description = "BIND DNS Config";
+  zoneDir = "/var/lib/bind/zones";
+
+  zoneStoreFiles =
+    mapAttrs (name: zone: pkgs.writeText "${name}.zone" zone.text) cfg.zones;
+
+  allSlaves = unique (
+    cfg.defaultSlaves
+    ++ concatLists (mapAttrsToList (_: zone: zone.slaves) cfg.zones)
+  );
+
+  exemptList = unique (["127.0.0.1" "::1"] ++ cfg.exemptClients ++ allSlaves);
+
+  zoneSubmodule = types.submodule {
+    options = {
+      text = mkOption {
+        type = types.lines;
+        description = "BIND zone file contents.";
+      };
+      slaves = mkOption {
+        type = types.listOf types.singleLineStr;
+        default = [];
+        description = "Additional secondary DNS IPs allowed to AXFR and receive NOTIFY for this zone.";
+      };
+      extraConfig = mkOption {
+        type = types.lines;
+        default = "";
+        description = "Extra BIND directives appended to this zone block.";
+      };
     };
   };
-  config = mkIf cfg.enable {
-    system.activationScripts.bind-zones.text = ''
-      mkdir -p /etc/bind/zones
-      chown named:named /etc/bind/zones
-    '';
-    environment.etc."bind/zones/${cfg.domain}.zone" = {
-      enable = true;
-      user = "named";
-      group = "named";
-      mode = "0644";
-      text = cfg.dnsSettings;
+in {
+  options.configured.server.services.bind = {
+    enable = mkEnableOption "Enable hardened authoritative BIND DNS server.";
+
+    ipv4Only = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Run BIND on IPv4 only (disable IPv6 listeners).";
     };
+
+    defaultSlaves = mkOption {
+      type = types.listOf types.singleLineStr;
+      default = [];
+      description = "Secondary DNS IPs allowed to AXFR and receive NOTIFY for every zone.";
+    };
+
+    exemptClients = mkOption {
+      type = types.listOf types.singleLineStr;
+      default = [];
+      description = "Client IPs/CIDRs exempt from BIND response rate limiting and fail2ban DNS jails.";
+    };
+
+    fail2ban.enable = mkOption {
+      type = types.bool;
+      default = true;
+      description = "Ban persistent scanners triggering BIND refused/security logs on port 53.";
+    };
+
+    zones = mkOption {
+      type = types.attrsOf zoneSubmodule;
+      default = {};
+      description = "Authoritative primary DNS zones keyed by domain name.";
+    };
+  };
+
+  config = mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.zones != {};
+        message = "configured.server.services.bind.zones must define at least one zone.";
+      }
+    ];
+
+    # BIND is strictly authoritative (recursion no); keep host outbound DNS on DHCP/upstream.
+    networking = {
+      resolvconf.useLocalResolver = false;
+      firewall = {
+        allowedTCPPorts = [53];
+        allowedUDPPorts = [53];
+      };
+    };
+
+    systemd.tmpfiles.rules = [
+      "d /var/lib/bind 0750 named named -"
+      "d ${zoneDir} 0750 named named -"
+    ];
+
+    # preStart runs as User = named; copy declarative zones into the writable
+    # zoneDir (kept writable for future RFC2136/ACME journals).
+    systemd.services.bind.preStart = mkBefore (
+      concatStringsSep "\n" (
+        mapAttrsToList (name: storeFile: ''
+          install -m 0644 ${storeFile} ${zoneDir}/${name}.zone
+        '')
+        zoneStoreFiles
+      )
+    );
+
     services.bind = {
       enable = true;
-      zones."${cfg.domain}" = {
-        file = "/etc/bind/zones/${cfg.domain}.zone";
-        master = true;
+      inherit (cfg) ipv4Only;
+      listenOn = ["any"];
+      listenOnIpv6 =
+        if cfg.ipv4Only
+        then ["none"]
+        else ["any"];
+      cacheNetworks = ["none"];
+      forwarders = [];
+
+      # Substitute writable /var/lib/bind/zones/*.zone with pure store paths so
+      # named-checkconf -z validates every zone at Nix build time.
+      preCheckConfig = concatStringsSep "\n" (
+        mapAttrsToList (name: storeFile: ''
+          substituteInPlace $target --replace-fail '"${zoneDir}/${name}.zone"' '"${storeFile}"'
+        '')
+        zoneStoreFiles
+      );
+
+      extraOptions = ''
+        recursion no;
+        allow-recursion { none; };
+        allow-transfer { none; };
+        minimal-responses yes;
+        minimal-any yes;
+        edns-udp-size 1232;
+        max-udp-size 1232;
+        tcp-clients 50;
+        version "none";
+        hostname none;
+        server-id none;
+        notify yes;
+
+        rate-limit {
+          responses-per-second 10;
+          errors-per-second 5;
+          nxdomains-per-second 5;
+          referrals-per-second 5;
+          nodata-per-second 5;
+          all-per-second 30;
+          window 15;
+          slip 2;
+          qps-scale 250;
+          exempt-clients { ${concatMapStringsSep " " (ip: "${ip};") exemptList} };
+        };
+      '';
+
+      extraConfig = ''
+        logging {
+          channel security_syslog {
+            syslog daemon;
+            severity info;
+            print-category yes;
+            print-severity yes;
+          };
+          category security { security_syslog; };
+          category rate-limit { security_syslog; };
+        };
+      '';
+
+      zones =
+        mapAttrs (name: zone: let
+          zoneSlaves = unique (cfg.defaultSlaves ++ zone.slaves);
+        in {
+          master = true;
+          file = "${zoneDir}/${name}.zone";
+          slaves = zoneSlaves;
+          extraConfig = ''
+            // Trigger named reload when declarative zone changes: ${zoneStoreFiles.${name}}
+            ${optionalString (zoneSlaves != []) "also-notify { ${concatMapStringsSep " " (ip: "${ip};") zoneSlaves} };"}
+            ${zone.extraConfig}
+          '';
+        })
+        cfg.zones;
+    };
+
+    services.fail2ban = mkIf cfg.fail2ban.enable {
+      bantime-increment = {
+        enable = true;
+        maxtime = "168h";
+      };
+      jails = let
+        mkDnsJail = protocol: {
+          enabled = true;
+          # Pass filter inside settings to avoid nixpkgs' fail2ban.nix `builtins.isString lib.filter` bug.
+          settings = {
+            filter = "named-refused";
+            backend = "systemd";
+            journalmatch = "_SYSTEMD_UNIT=bind.service";
+            port = "53";
+            inherit protocol;
+            maxretry = 5;
+            findtime = "5m";
+            bantime = "1h";
+            ignoreip = concatStringsSep " " exemptList;
+          };
+        };
+      in {
+        named-refused-udp = mkDnsJail "udp";
+        named-refused-tcp = mkDnsJail "tcp";
       };
     };
   };
