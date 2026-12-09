@@ -86,6 +86,20 @@ vim.opt.smartindent = true
 vim.opt.tabstop = 4
 vim.opt.shiftwidth = 2
 vim.opt.clipboard = "unnamedplus" -- use system clipboard
+if require("nixconfig").is_wsl and vim.fn.executable("win32yank.exe") == 1 then
+  vim.g.clipboard = {
+    name = "win32yank-wsl",
+    copy = {
+      ["+"] = "win32yank.exe -i --crlf",
+      ["*"] = "win32yank.exe -i --crlf",
+    },
+    paste = {
+      ["+"] = "win32yank.exe -o --lf",
+      ["*"] = "win32yank.exe -o --lf",
+    },
+    cache_enabled = 0,
+  }
+end
 vim.opt.showtabline = 2
 vim.opt.cursorline = true
 vim.opt.swapfile = false -- do not create swapfile for unsaved files

@@ -28,6 +28,7 @@ in {
         return ${generators.toLua {} {
           inherit (cfg) profile;
           flake_path = host.flakePath;
+          is_wsl = host.isWSL;
         }}
       '';
     };
@@ -41,7 +42,7 @@ in {
       defaultEditor = true;
       viAlias = true;
       coc.enable = false;
-      extraPackages = (import ./nvim-programs.nix {inherit pkgs;}).${cfg.profile};
+      extraPackages = (import ./nvim-programs.nix {inherit pkgs;}).${cfg.profile} ++ lib.optionals host.isWSL [pkgs.win32yank];
       withNodeJs = cfg.profile == "full";
       withRuby = cfg.profile == "full";
       withPython3 = cfg.profile == "full";

@@ -13,6 +13,7 @@ local M = {
   -- Where the host's flake is checked out; downstream hosts check out their
   -- own repository there, which does not contain this directory
   flake_path = generated.flake_path or vim.fn.expand("~/NixConfig"),
+  is_wsl = generated.is_wsl or false,
 }
 
 -- Personal and development plugins only load on the full profile

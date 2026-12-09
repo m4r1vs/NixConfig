@@ -58,6 +58,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     "${lib.getExe pkgs.mpv} --no-video --no-config --no-terminal --volume=80 ${sounds.${kind}.soundFile} >/dev/null 2>&1 &";
 
   isDarwin = lib.attrByPath ["configured" "host" "isDarwin"] pkgs.stdenv.isDarwin config;
+  isWSL = lib.attrByPath ["configured" "host" "isWSL"] false config;
 
   # Clipboard commands of the active session, so scripts don't need `eval`
   clipboard =
@@ -65,6 +66,11 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     then {
       copy = "/usr/bin/pbcopy";
       paste = "/usr/bin/pbpaste";
+    }
+    else if isWSL
+    then {
+      copy = "${pkgs.win32yank}/bin/win32yank.exe -i --crlf";
+      paste = "${pkgs.win32yank}/bin/win32yank.exe -o --lf";
     }
     else {
       copy = "${pkgs.wl-clipboard}/bin/wl-copy";
@@ -74,6 +80,8 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   openUrl =
     if isDarwin
     then "/usr/bin/open"
+    else if isWSL
+    then "/run/current-system/sw/bin/xdg-open"
     else "${pkgs.xdg-utils}/bin/xdg-open";
 
   /*
