@@ -8,7 +8,7 @@ with lib; let
   cfg = config.programs.configured.ssh;
   inherit (host) isDarwin isDev;
   # Own machines that announce themselves via mDNS/Bonjour (configured.mdns
-  # on NixOS, networking.localHostName on darwin, Windows Dnscache on winix).
+  # on NixOS, networking.localHostName on darwin).
   lanHosts = ["worknix" "nixpad" "desknix" "nixbook" "winix"];
 in {
   options.programs.configured.ssh = {

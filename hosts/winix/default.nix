@@ -7,9 +7,18 @@
   wsl = {
     enable = true;
     defaultUser = systemArgs.username;
-    interop.includePath = false;
+    interop = {
+      includePath = false;
+      # Re-register WSLInterop via systemd-binfmt so .exe wrappers survive
+      # distro restarts inside a persistent WSL VM.
+      register = true;
+    };
     wslConf.boot.initTimeout = 60000;
   };
+
+  # Advertise winix.local on the LAN over WSL2 mirrored networking (Windows
+  # Dnscache does not respond to LAN mDNS queries for <hostname>.local).
+  configured.mdns.enable = true;
 
   # Keep user@1000.service (and /run/user/1000 + tmux child pane scopes) alive
   # after WSL's initial /bin/login PAM session closes.
