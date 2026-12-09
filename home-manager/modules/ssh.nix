@@ -18,25 +18,34 @@ in {
     programs.ssh = {
       enable = true;
       enableDefaultConfig = false;
-      # `ssh worknix` -> worknix.local, resolved on whatever LAN we're on.
-      settings."Host ${concatStringsSep " " lanHosts}" = mkIf isDev (hm.dag.entryBefore ["Host *"] {
-        HostName = "%h.local";
-      });
-      settings."Host *" = {
-        forwardAgent = false;
-        addKeysToAgent = "no";
-        compression = false;
-        serverAliveInterval = 0;
-        serverAliveCountMax = 3;
-        hashKnownHosts = false;
-        userKnownHostsFile = "~/.ssh/known_hosts";
-        controlMaster = "no";
-        controlPath = "~/.ssh/master-%r@%n:%p";
-        controlPersist = "no";
-        IdentityAgent =
-          if isDarwin
-          then "\"~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock\""
-          else "\"~/.1password/agent.sock\"";
+      settings = {
+        # `ssh worknix` -> worknix.local, resolved on whatever LAN we're on.
+        "Host ${concatStringsSep " " lanHosts}" = mkIf isDev (hm.dag.entryBefore ["Host *"] {
+          HostName = "%h.local";
+        });
+        # `ssh windows` / `ssh windows.local` -> native Windows OpenSSH (PowerShell 7)
+        # on winix port 2222 (WSL sshd owns port 22).
+        "Host windows windows.local" = mkIf isDev (hm.dag.entryBefore ["Host *"] {
+          HostName = "winix.local";
+          Port = 2222;
+          User = "mariu";
+        });
+        "Host *" = {
+          forwardAgent = false;
+          addKeysToAgent = "no";
+          compression = false;
+          serverAliveInterval = 0;
+          serverAliveCountMax = 3;
+          hashKnownHosts = false;
+          userKnownHostsFile = "~/.ssh/known_hosts";
+          controlMaster = "no";
+          controlPath = "~/.ssh/master-%r@%n:%p";
+          controlPersist = "no";
+          IdentityAgent =
+            if isDarwin
+            then "\"~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock\""
+            else "\"~/.1password/agent.sock\"";
+        };
       };
     };
   };
