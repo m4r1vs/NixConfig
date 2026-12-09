@@ -54,9 +54,9 @@ in {
         cclaude = mkIf config.programs.configured.claude-code.enable "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 claude";
         hud = mkIf config.programs.configured.hunk.enable "hunk diff --watch";
         la = "${lib.getExe pkgs.lsd} -la";
-        lg = "${lib.getExe pkgs.lazygit}";
+        lg = mkIf config.programs.configured.lazygit.enable "${lib.getExe pkgs.lazygit}";
         ls = "${lib.getExe pkgs.lsd}";
-        lsg = "ls-git";
+        lsg = mkIf host.isDev "ls-git";
         present = mkIf host.isGraphical "${lib.getExe pkgs.zathura} --mode=presentation";
         stty = mkIf isDarwin "/bin/stty"; # Fix for prompt error on macos
         tree = "${lib.getExe pkgs.lsd} --tree";

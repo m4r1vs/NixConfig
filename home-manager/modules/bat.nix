@@ -1,4 +1,5 @@
 {
+  host,
   lib,
   config,
   pkgs,
@@ -19,13 +20,17 @@ in {
         theme-dark = "default";
         theme-light = "GitHub";
       };
-      extraPackages = with pkgs.bat-extras; [
-        batpipe
-        prettybat
-        batman
-        batdiff
-        batgrep
-      ];
+      extraPackages = with pkgs.bat-extras;
+        [
+          batpipe
+          batman
+          batdiff
+          batgrep
+        ]
+        # prettybat pulls rustfmt/rustc, clang-tools/llvm, and prettier/nodejs (~3.3 GiB)
+        ++ lib.optionals host.isDev [
+          prettybat
+        ];
     };
   };
 }

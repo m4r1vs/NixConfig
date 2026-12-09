@@ -11,13 +11,13 @@ in {
   options.programs.configured.neovim = {
     enable = mkEnableOption "Neo VIM";
     profile = mkOption {
-      type = types.enum ["base" "full"];
+      type = types.enum ["minimal" "base" "full"];
       default = "full";
-      description = "base: minimal toolchain for servers/ISOs, full: every LSP and language provider.";
+      description = "minimal: bare neovim for servers (no plugins, gcc, or LSPs); base: lightweight toolchain for ISOs/non-dev desktops; full: every LSP and language provider.";
     };
   };
   config = mkIf cfg.enable {
-    xdg.configFile = {
+    xdg.configFile = mkIf (cfg.profile != "minimal") {
       "nvim" = {
         source = ./nvim;
         recursive = true;
@@ -36,13 +36,19 @@ in {
       enable = true;
       # Our init.lua replaces the generated one, so load HM's Lua (provider
       # paths etc.) via --cmd instead of writing it to init.lua
-      sideloadInitLua = true;
+      sideloadInitLua = cfg.profile != "minimal";
       package = pkgs.neovim-unwrapped;
       vimAlias = true;
       defaultEditor = true;
       viAlias = true;
       coc.enable = false;
-      extraPackages = (import ./nvim-programs.nix {inherit pkgs;}).${cfg.profile} ++ lib.optionals host.isWSL [pkgs.win32yank];
+      extraPackages =
+        (
+          if cfg.profile == "minimal"
+          then []
+          else (import ./nvim-programs.nix {inherit pkgs;}).${cfg.profile}
+        )
+        ++ lib.optionals host.isWSL [pkgs.win32yank];
       withNodeJs = cfg.profile == "full";
       withRuby = cfg.profile == "full";
       withPython3 = cfg.profile == "full";

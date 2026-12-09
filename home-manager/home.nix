@@ -74,6 +74,8 @@ in {
         profile =
           if host.isDev
           then "full"
+          else if host.isServer
+          then "minimal"
           else "base";
       };
       newsboat = {

@@ -12,13 +12,13 @@ in {
   home.packages = with pkgs;
     lib.filter (lib.meta.availableOn stdenv.hostPlatform) ([
         # Install on every system:
-        (writeShellScriptBin "ls-git" ''exec ${scripts.ls-git} "$@"'')
         (writeShellScriptBin "rebuild" ''exec ${scripts.rebuild} "$@"'')
-        pastel # manipulate colors and palettes
-        tlrc # Simplified manpages
       ]
       ++ lib.optionals host.isDev [
         # Install on dev machines (desktops, macOS, WSL):
+        (writeShellScriptBin "ls-git" ''exec ${scripts.ls-git} "$@"'')
+        pastel # manipulate colors and palettes
+        tlrc # Simplified manpages
         age # file encryption (used with agenix)
         inputs.agenix.packages.${stdenv.hostPlatform.system}.default
         (writeShellScriptBin "transit" ''exec ${scripts.transit} "$@"'')

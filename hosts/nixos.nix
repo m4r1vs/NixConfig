@@ -100,7 +100,8 @@ in {
   };
 
   programs = {
-    nix-index-database.comma.enable = true;
+    nix-index.enable = mkIf (!host.isDev) (mkForce false);
+    nix-index-database.comma.enable = host.isDev;
     nh = {
       enable = true;
       clean.enable = true;

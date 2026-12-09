@@ -1,4 +1,20 @@
-{systemArgs, ...}: {
+{
+  config,
+  lib,
+  pkgs,
+  systemArgs,
+  ...
+}: let
+  cominPostDeployGc = pkgs.writeShellScript "comin-post-deploy-gc" ''
+    set -euo pipefail
+    if [ "''${COMIN_STATUS:-}" = "done" ]; then
+      # Keep at most 2 generations in the system profile (comin retains 2 in its own
+      # system-profiles/comin profile) and reclaim unreferenced store paths immediately.
+      ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system --delete-generations +2 || true
+      ${config.nix.package}/bin/nix-collect-garbage
+    fi
+  '';
+in {
   imports = [
     ./disks.nix
     ./hardware-configuration.nix
@@ -16,12 +32,32 @@
           branches.main.name = "main";
         }
       ];
+      # Retain current + 1 rollback generation so old builds don't fill the 50 GB disk.
+      retention = {
+        deployment_boot_entry_capacity = 2;
+        deployment_successful_capacity = 2;
+        deployment_any_capacity = 2;
+      };
+      postDeploymentCommand = cominPostDeployGc;
     };
   };
 
   configured.server = {
     enable = true;
   };
+
+  # Avoid pinning the ~220 MiB nixpkgs source tree and HTML/info manuals on a small server.
+  nixpkgs.flake = {
+    setFlakeRegistry = false;
+    setNixPath = false;
+  };
+  documentation = {
+    nixos.enable = false;
+    doc.enable = false;
+    info.enable = false;
+  };
+
+  programs.nh.clean.extraArgs = lib.mkForce "--keep 2";
 
   # SSH is key-only (PasswordAuthentication = false, PermitRootLogin = "no") and
   # mn has no password after nixos-anywhere, so allow wheel passwordless sudo.

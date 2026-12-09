@@ -370,62 +370,64 @@ in {
           set-hook -g window-linked          'refresh-client -S'
           set-hook -g window-unlinked        'refresh-client -S'
         '';
-      plugins = with pkgs.tmuxPlugins; [
-        jump
-        {
-          plugin = yank;
-          extraConfig = lib.optionalString isWSL ''
-            set -g @override_copy_command '${pkgs.win32yank}/bin/win32yank.exe -i --crlf'
-          '';
-        }
-        {
-          plugin = minimal-tmux-status;
-          extraConfig = ''
-            set -g @minimal-tmux-fg "#000000"
-            set -g @minimal-tmux-justify "centre"
-            set -g @minimal-tmux-indicator-str ""
-            set -g @minimal-tmux-indicator true
-            set -g @minimal-tmux-status "bottom"
-            # tmux 3.8 changed window-status-current-style default to underscore,
-            # which minimal-tmux-status does not override.
-            set -g window-status-current-style default
+      plugins = with pkgs.tmuxPlugins;
+      # tmux-jump pulls ruby (~41 MiB); only install on dev hosts
+        lib.optionals host.isDev [jump]
+        ++ [
+          {
+            plugin = yank;
+            extraConfig = lib.optionalString isWSL ''
+              set -g @override_copy_command '${pkgs.win32yank}/bin/win32yank.exe -i --crlf'
+            '';
+          }
+          {
+            plugin = minimal-tmux-status;
+            extraConfig = ''
+              set -g @minimal-tmux-fg "#000000"
+              set -g @minimal-tmux-justify "centre"
+              set -g @minimal-tmux-indicator-str ""
+              set -g @minimal-tmux-indicator true
+              set -g @minimal-tmux-status "bottom"
+              # tmux 3.8 changed window-status-current-style default to underscore,
+              # which minimal-tmux-status does not override.
+              set -g window-status-current-style default
 
-            source-file ~/.theme/tmux/colors.conf
+              source-file ~/.theme/tmux/colors.conf
 
-            # Enables or disables the left and right status bar
-            set -g @minimal-tmux-right true
-            set -g @minimal-tmux-left true
+              # Enables or disables the left and right status bar
+              set -g @minimal-tmux-right true
+              set -g @minimal-tmux-left true
 
-            # expanded icon (fullscreen icon)
-            set -g @minimal-tmux-expanded-icon " "
+              # expanded icon (fullscreen icon)
+              set -g @minimal-tmux-expanded-icon " "
 
-            # on all tabs (default is false)
-            # false will make it visible for the current tab only
-            set -g @minimal-tmux-show-expanded-icons-for-all-tabs false
+              # on all tabs (default is false)
+              # false will make it visible for the current tab only
+              set -g @minimal-tmux-show-expanded-icons-for-all-tabs false
 
-            # To add or remove extra text in status bar
-            set -g @minimal-tmux-status-right-extra ""
-            set -g @minimal-tmux-status-left-extra "       "
+              # To add or remove extra text in status bar
+              set -g @minimal-tmux-status-right-extra ""
+              set -g @minimal-tmux-status-left-extra "       "
 
-            # To make the selection box rounded () or edged <>
-            set -g @minimal-tmux-use-arrow false
+              # To make the selection box rounded () or edged <>
+              set -g @minimal-tmux-use-arrow false
 
-            set -g @minimal-tmux-window-status-format " ${mkTmuxWindowStatusFormat {
-              inherit (cfg) shellIconMap;
-              inherit (cfg) showPaneCount;
-            }} "
+              set -g @minimal-tmux-window-status-format " ${mkTmuxWindowStatusFormat {
+                inherit (cfg) shellIconMap;
+                inherit (cfg) showPaneCount;
+              }} "
 
-            # Not recommended to change these values
-            set -g @minimal-tmux-status-right "                                             %d.%m. 󰥔 %H:%M"
-            # #{S/n:...} loops over sessions (sorted by name, like tmux ls) natively, so the status bar no longer
-            # forks `sh | tmux ls | tr` on every refresh. Trailing spaces pad like the old printf.
-            set -g @minimal-tmux-status-left "#{S/n:#{?session_attached,#[fg=#{@secondary-color}],#[fg=#826F62]} ${mkTmuxWindowStatusFormat {
-              inherit (cfg) shellIconMap;
-              showPaneCount = false;
-            }} (#{session_windows}) #[fg=default]}${lib.fixedWidthString 60 " " ""}"
-          '';
-        }
-      ];
+              # Not recommended to change these values
+              set -g @minimal-tmux-status-right "                                             %d.%m. 󰥔 %H:%M"
+              # #{S/n:...} loops over sessions (sorted by name, like tmux ls) natively, so the status bar no longer
+              # forks `sh | tmux ls | tr` on every refresh. Trailing spaces pad like the old printf.
+              set -g @minimal-tmux-status-left "#{S/n:#{?session_attached,#[fg=#{@secondary-color}],#[fg=#826F62]} ${mkTmuxWindowStatusFormat {
+                inherit (cfg) shellIconMap;
+                showPaneCount = false;
+              }} (#{session_windows}) #[fg=default]}${lib.fixedWidthString 60 " " ""}"
+            '';
+          }
+        ];
     };
   };
 }
