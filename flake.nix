@@ -35,11 +35,6 @@
       url = "github:m4r1vs/gitlab-mcp";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    slidecontrol = {
-      # Google Slides remote
-      url = "github:m4r1vs/slidecontrol?ref=master";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     hyprland-which-key = {
       # Show Hyprland keyboard shortcuts
       url = "gitlab:m4r1vs/hyprland-which-key?ref=master";
@@ -76,17 +71,6 @@
       # General-purpose NixOS Integration browser extension (Firefox/Zen + Chromium/Helium)
       url = "github:m4r1vs/NixConfig-Browser-Extension";
       inputs.nixpkgs.follows = "nixpkgs";
-    };
-    stummumschalterung = {
-      # Cycle mute state of chrome tabs remotely
-      url = "gitlab:m4r1vs/stummumschalterung?ref=trunk";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    homepage = {
-      # My Homepage
-      # Deliberately NOT following our nixpkgs until gitlab:m4r1vs/homepage drops
-      # x86_64-darwin from its flake-parts systems (nixos-26.11 dropped x86_64-darwin).
-      url = "gitlab:m4r1vs/homepage?ref=master";
     };
     home-manager = {
       # Configure programs using nix
@@ -170,7 +154,7 @@
     ];
     extra-trusted-substituters = [
       "https://nix-community.cachix.org" # Community cache
-      "https://nix-cache.niveri.dev" # Cache hosted by me on Hetzner (.#nixner)
+      "https://nix-cache.niveri.dev" # Cache hosted by me on GCP (.#nixner)
     ];
     extra-trusted-public-keys = [
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
@@ -336,13 +320,12 @@
           systemArgs =
             globalArgs
             // {
-              system = "aarch64-linux";
+              system = "x86_64-linux";
               theme = makeTheme {
                 primary = "orange";
                 secondary = "green";
               };
-              ipv4 = "95.217.16.168";
-              ipv6 = "2a01:4f9:c013:785::1";
+              ipv4 = "35.210.234.143";
               hostname = "nixner";
               domain = "niveri.dev";
             };
@@ -357,9 +340,6 @@
               inputs.disko.nixosModules.disko
               inputs.nix-index-database.nixosModules.nix-index
               inputs.home-manager.nixosModules.home-manager
-              inputs.slidecontrol.nixosModules.slidecontrol-server
-              inputs.homepage.nixosModules.homepage-server
-              inputs.stummumschalterung.nixosModules.stummumschalterung-server
 
               {config._module.args = {inherit systemArgs self inputs;};}
             ]
