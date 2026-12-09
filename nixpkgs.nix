@@ -70,6 +70,22 @@ in {
         Temporary Fixes / Updates
         */
 
+        # Temporary override until netbird >= 0.85.0 lands in nixos-unstable (and nixpkgs).
+        netbird =
+          if lib.versionOlder prev.netbird.version "0.85.0"
+          then
+            prev.netbird.overrideAttrs (_oldAttrs: {
+              version = "0.85.0";
+              src = prev.fetchFromGitHub {
+                owner = "netbirdio";
+                repo = "netbird";
+                rev = "v0.85.0";
+                hash = "sha256-z5H0NEFbbY1/q02ugpS+MTFsVkVWL/mMr+cypQ3IlEA=";
+              };
+              vendorHash = "sha256-HooQ/3G0dgKlLw8aBdF4hznLjBC8DxdVw/4HJH8WPIE=";
+            })
+          else prev.netbird;
+
         # awww 0.12.1 never drops a torn-down wallpaper, so every output removal (monitor
         # sleep/replug) leaks one full-resolution wl_shm memfd, ~56 MiB on a 5K screen.
         # Backport of LGFae/awww a6f8bff7f7, unreleased after 0.12.1; delete this and the
