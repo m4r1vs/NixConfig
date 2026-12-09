@@ -55,6 +55,8 @@
 
   home-manager.users.${systemArgs.username} = {
     programs.configured = {
+      # Keep hey-computer interactive-only on desknix (no gemini-key-proxy / automation API key).
+      hey-computer.proactive.enable = false;
       hyprland.lgUltragear.modes = {
         sdr = "5120x2880@165.06";
         hdr = "5120x2880@165.06";
