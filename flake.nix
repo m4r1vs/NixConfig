@@ -552,7 +552,9 @@
     devShells = forAllSystems (system: {
       default = inputs.nixpkgs.legacyPackages.${system}.mkShell {
         inherit (self.checks.${system}.pre-commit-check) shellHook;
-        buildInputs = self.checks.${system}.pre-commit-check.enabledPackages;
+        buildInputs =
+          self.checks.${system}.pre-commit-check.enabledPackages
+          ++ [inputs.nixpkgs.legacyPackages.${system}.google-cloud-sdk];
       };
     });
   };
