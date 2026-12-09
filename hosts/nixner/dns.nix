@@ -1,7 +1,10 @@
 {systemArgs, ...}: let
   inherit (systemArgs) ipv4;
 
-  # Hurricane Electric free secondary DNS (slave.dns.he.net)
+  # Hurricane Electric free secondary DNS:
+  # - ns1.he.net (216.218.130.2) receives DNS NOTIFY
+  # - slave.dns.he.net (216.218.133.2) pulls AXFR
+  heNotifyIpv4 = "216.218.130.2";
   heSlaveIpv4 = "216.218.133.2";
 
   commonNs = ''
@@ -15,16 +18,16 @@ in {
   configured.server.services.bind = {
     enable = true;
     ipv4Only = true;
-    defaultSlaves = [heSlaveIpv4];
+    defaultSlaves = [heNotifyIpv4 heSlaveIpv4];
 
     zones = {
       "niveri.dev".text = ''
         $ORIGIN niveri.dev.
         $TTL    1h
         @               IN  SOA     ns1.niveri.dev. hostmaster.niveri.dev. (
-                                      2026121001 ; Serial (YYYYMMDDNN)
-                                      3h         ; Refresh
-                                      1h         ; Retry
+                                      2026121002 ; Serial (YYYYMMDDNN)
+                                      15m        ; Refresh
+                                      5m         ; Retry
                                       1w         ; Expire
                                       1h)        ; Negative Cache TTL
         ${commonNs}
@@ -61,9 +64,9 @@ in {
         $ORIGIN josis.art.
         $TTL    1h
         @               IN  SOA     ns1.niveri.dev. hostmaster.josis.art. (
-                                      2026121001 ; Serial (YYYYMMDDNN)
-                                      3h         ; Refresh
-                                      1h         ; Retry
+                                      2026121002 ; Serial (YYYYMMDDNN)
+                                      15m        ; Refresh
+                                      5m         ; Retry
                                       1w         ; Expire
                                       1h)        ; Negative Cache TTL
         ${commonNs}
