@@ -18,8 +18,6 @@
   # Allow dynamically linked servers installed from Windows (e.g. Antigravity remote server) to run
   programs.nix-ld.enable = true;
 
-  services.openssh.enable = lib.mkForce false;
-
   boot.loader.systemd-boot.enable = lib.mkForce false;
 
   environment = {
