@@ -169,10 +169,7 @@ in {
             type = "command";
             key = "󱦟 OS Age";
             keyColor = "magenta";
-            text =
-              if isDarwin
-              then ''echo $(( ($(date +%s) - $(stat -f %B /)) / 86400 )) days''
-              else ''echo $(( ($(date +%s) - $(stat -c %W /)) / 86400 )) days'';
+            text = ''echo $(( ($(${pkgs.coreutils}/bin/date +%s) - $(${pkgs.coreutils}/bin/stat -c %W /)) / 86400 )) days'';
           }
           {
             type = "uptime";
@@ -183,12 +180,7 @@ in {
             type = "command";
             key = " Update";
             keyColor = "magenta";
-            text = let
-              statCmd =
-                if isDarwin
-                then "stat -f %m"
-                else "stat -c %Y";
-            in ''updated=$(d=$(( ( $(date +%s) - $(${statCmd} ${host.flakePath}/flake.lock) ) / 86400 )); [ "$d" -gt 0 ] && echo "$d day(s) ago" || echo "$(( ( $(date +%s) - $(${statCmd} ${host.flakePath}/flake.lock) ) / 3600 )) hour(s) ago"); echo "$updated"'';
+            text = ''now=$(${pkgs.coreutils}/bin/date +%s); mtime=$(${pkgs.coreutils}/bin/stat -c %Y ${host.flakePath}/flake.lock); d=$(( (now - mtime) / 86400 )); [ "$d" -gt 0 ] && echo "$d day(s) ago" || echo "$(( (now - mtime) / 3600 )) hour(s) ago"'';
           }
           {
             type = "custom";
