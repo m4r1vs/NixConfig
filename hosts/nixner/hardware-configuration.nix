@@ -20,7 +20,11 @@
     extraModulePackages = [];
   };
 
-  networking.useDHCP = lib.mkDefault true;
+  networking = {
+    useDHCP = lib.mkDefault true;
+    # GCP default VPC uses a 1460-byte MTU.
+    interfaces.ens4.mtu = 1460;
+  };
 
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
 }
