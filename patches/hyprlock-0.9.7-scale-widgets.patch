@@ -1,0 +1,288 @@
+diff --git a/src/config/ConfigDataValues.hpp b/src/config/ConfigDataValues.hpp
+index 7d10017..2349ad5 100644
+--- a/src/config/ConfigDataValues.hpp
++++ b/src/config/ConfigDataValues.hpp
+@@ -45,10 +45,10 @@ class CLayoutValueData : public ICustomConfigValueData {
+         return P;
+     }
+ 
+-    Hyprutils::Math::Vector2D getAbsolute(const Hyprutils::Math::Vector2D& viewport) {
++    Hyprutils::Math::Vector2D getAbsolute(const Hyprutils::Math::Vector2D& viewport, double scale = 1.0) {
+         return {
+-            (m_sIsRelative.x ? (m_vValues.x / 100) * viewport.x : m_vValues.x),
+-            (m_sIsRelative.y ? (m_vValues.y / 100) * viewport.y : m_vValues.y),
++            (m_sIsRelative.x ? (m_vValues.x / 100) * viewport.x : m_vValues.x * scale),
++            (m_sIsRelative.y ? (m_vValues.y / 100) * viewport.y : m_vValues.y * scale),
+         };
+     }
+ 
+diff --git a/src/config/ConfigManager.cpp b/src/config/ConfigManager.cpp
+index a7872f5..e96a309 100644
+--- a/src/config/ConfigManager.cpp
++++ b/src/config/ConfigManager.cpp
+@@ -245,6 +245,7 @@ void CConfigManager::init() {
+     m_config.addConfigValue("general:ignore_empty_input", Hyprlang::INT{0});
+     m_config.addConfigValue("general:immediate_render", Hyprlang::INT{0});
+     m_config.addConfigValue("general:fractional_scaling", Hyprlang::INT{2});
++    m_config.addConfigValue("general:scale_widgets", Hyprlang::INT{0});
+     m_config.addConfigValue("general:screencopy_mode", Hyprlang::INT{0});
+     m_config.addConfigValue("general:fail_timeout", Hyprlang::INT{2000});
+     m_config.addConfigValue("general:disable_screencopy", Hyprlang::INT{0});
+diff --git a/src/core/Output.cpp b/src/core/Output.cpp
+index 509cae1..dd4964a 100644
+--- a/src/core/Output.cpp
++++ b/src/core/Output.cpp
+@@ -1,4 +1,5 @@
+ #include "Output.hpp"
++#include "../config/ConfigManager.hpp"
+ #include "../helpers/Log.hpp"
+ #include "hyprlock.hpp"
+ 
+@@ -62,3 +63,14 @@ void COutput::createSessionLockSurface() {
+ Vector2D COutput::getViewport() const {
+     return (m_sessionLockSurface) ? m_sessionLockSurface->size : size;
+ }
++
++double COutput::getScale() const {
++    if (m_sessionLockSurface && m_sessionLockSurface->fractional)
++        return m_sessionLockSurface->fractionalScale > 0.0 ? m_sessionLockSurface->fractionalScale : 1.0;
++    return scale > 0 ? (double)scale : 1.0;
++}
++
++double COutput::getWidgetScale() const {
++    static const auto SCALEWIDGETS = g_pConfigManager->getValue<Hyprlang::INT>("general:scale_widgets");
++    return *SCALEWIDGETS ? getScale() : 1.0;
++}
+diff --git a/src/core/Output.hpp b/src/core/Output.hpp
+index e9edd03..9ff7271 100644
+--- a/src/core/Output.hpp
++++ b/src/core/Output.hpp
+@@ -30,4 +30,6 @@ class COutput {
+     void                    createSessionLockSurface();
+ 
+     Vector2D                getViewport() const;
++    double                  getScale() const;
++    double                  getWidgetScale() const;
+ };
+diff --git a/src/renderer/widgets/Background.cpp b/src/renderer/widgets/Background.cpp
+index 3b921e7..7bff942 100644
+--- a/src/renderer/widgets/Background.cpp
++++ b/src/renderer/widgets/Background.cpp
+@@ -7,7 +7,9 @@
+ #include "../../helpers/MiscFunctions.hpp"
+ #include "../../core/AnimationManager.hpp"
+ #include "../../config/ConfigManager.hpp"
++#include <algorithm>
+ #include <chrono>
++#include <cmath>
+ #include <hyprlang.hpp>
+ #include <filesystem>
+ #include <GLES3/gl32.h>
+@@ -47,6 +49,8 @@ void CBackground::configure(const std::unordered_map<std::string, std::any>& pro
+         color             = std::any_cast<Hyprlang::INT>(props.at("color"));
+         blurPasses        = std::any_cast<Hyprlang::INT>(props.at("blur_passes"));
+         blurSize          = std::any_cast<Hyprlang::INT>(props.at("blur_size"));
++        if (blurSize > 0)
++            blurSize = std::max(1, (int)std::round(blurSize * pOutput->getWidgetScale()));
+         vibrancy          = std::any_cast<Hyprlang::FLOAT>(props.at("vibrancy"));
+         vibrancy_darkness = std::any_cast<Hyprlang::FLOAT>(props.at("vibrancy_darkness"));
+         noise             = std::any_cast<Hyprlang::FLOAT>(props.at("noise"));
+diff --git a/src/renderer/widgets/Image.cpp b/src/renderer/widgets/Image.cpp
+index ded6d4c..c28dabc 100644
+--- a/src/renderer/widgets/Image.cpp
++++ b/src/renderer/widgets/Image.cpp
+@@ -5,6 +5,7 @@
+ #include "../../helpers/Log.hpp"
+ #include "../../helpers/MiscFunctions.hpp"
+ #include "../../config/ConfigDataValues.hpp"
++#include <algorithm>
+ #include <cmath>
+ #include <hyprlang.hpp>
+ #include <hyprutils/math/Vector2D.hpp>
+@@ -78,17 +79,24 @@ void CImage::plantTimer() {
+ void CImage::configure(const std::unordered_map<std::string, std::any>& props, const SP<COutput>& pOutput) {
+     reset();
+ 
+-    viewport   = pOutput->getViewport();
+-    stringPort = pOutput->stringPort;
++    viewport           = pOutput->getViewport();
++    stringPort         = pOutput->stringPort;
++    const double SCALE = pOutput->getWidgetScale();
+ 
+-    shadow.configure(m_self, props, viewport);
++    shadow.configure(m_self, props, viewport, SCALE);
+ 
+     try {
+         size      = std::any_cast<Hyprlang::INT>(props.at("size"));
+         rounding  = std::any_cast<Hyprlang::INT>(props.at("rounding"));
+         border    = std::any_cast<Hyprlang::INT>(props.at("border_size"));
++        if (size > 0)
++            size = std::max(1, (int)std::round(size * SCALE));
++        if (rounding > 0)
++            rounding = std::max(1, (int)std::round(rounding * SCALE));
++        if (border > 0)
++            border = std::max(1, (int)std::round(border * SCALE));
+         color     = *CGradientValueData::fromAnyPv(props.at("border_color"));
+-        configPos = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport);
++        configPos = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport, SCALE);
+         halign    = std::any_cast<Hyprlang::STRING>(props.at("halign"));
+         valign    = std::any_cast<Hyprlang::STRING>(props.at("valign"));
+         angle     = std::any_cast<Hyprlang::FLOAT>(props.at("rotate"));
+diff --git a/src/renderer/widgets/Label.cpp b/src/renderer/widgets/Label.cpp
+index 1df4eb4..bbb6d75 100644
+--- a/src/renderer/widgets/Label.cpp
++++ b/src/renderer/widgets/Label.cpp
+@@ -7,6 +7,8 @@
+ #include "../../helpers/MiscFunctions.hpp"
+ #include "../../config/ConfigDataValues.hpp"
+ #include "src/defines.hpp"
++#include <algorithm>
++#include <cmath>
+ #include <hyprlang.hpp>
+ #include <stdexcept>
+ 
+@@ -64,13 +66,14 @@ void CLabel::plantTimer() {
+ void CLabel::configure(const std::unordered_map<std::string, std::any>& props, const SP<COutput>& pOutput) {
+     reset();
+ 
+-    outputStringPort = pOutput->stringPort;
+-    viewport         = pOutput->getViewport();
++    outputStringPort   = pOutput->stringPort;
++    viewport           = pOutput->getViewport();
++    const double SCALE = pOutput->getWidgetScale();
+ 
+-    shadow.configure(m_self, props, viewport);
++    shadow.configure(m_self, props, viewport, SCALE);
+ 
+     try {
+-        configPos      = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport);
++        configPos      = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport, SCALE);
+         labelPreFormat = std::any_cast<Hyprlang::STRING>(props.at("text"));
+         halign         = std::any_cast<Hyprlang::STRING>(props.at("halign"));
+         valign         = std::any_cast<Hyprlang::STRING>(props.at("valign"));
+@@ -81,7 +84,7 @@ void CLabel::configure(const std::unordered_map<std::string, std::any>& props, c
+         std::string textAlign  = std::any_cast<Hyprlang::STRING>(props.at("text_align"));
+         std::string fontFamily = std::any_cast<Hyprlang::STRING>(props.at("font_family"));
+         CHyprColor  labelColor = std::any_cast<Hyprlang::INT>(props.at("color"));
+-        int         fontSize   = std::any_cast<Hyprlang::INT>(props.at("font_size"));
++        int         fontSize   = std::max(1, (int)std::round(std::any_cast<Hyprlang::INT>(props.at("font_size")) * SCALE));
+ 
+         label = formatString(labelPreFormat);
+ 
+diff --git a/src/renderer/widgets/PasswordInputField.cpp b/src/renderer/widgets/PasswordInputField.cpp
+index bd25f9c..621ab8f 100644
+--- a/src/renderer/widgets/PasswordInputField.cpp
++++ b/src/renderer/widgets/PasswordInputField.cpp
+@@ -28,26 +28,33 @@ void CPasswordInputField::registerSelf(const ASP<CPasswordInputField>& self) {
+ void CPasswordInputField::configure(const std::unordered_map<std::string, std::any>& props, const SP<COutput>& pOutput) {
+     reset();
+ 
+-    outputStringPort = pOutput->stringPort;
+-    viewport         = pOutput->getViewport();
++    outputStringPort   = pOutput->stringPort;
++    viewport           = pOutput->getViewport();
++    const double SCALE = pOutput->getWidgetScale();
+ 
+-    shadow.configure(m_self, props, viewport);
++    shadow.configure(m_self, props, viewport, SCALE);
+ 
+     try {
+-        pos                      = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport);
+-        configSize               = CLayoutValueData::fromAnyPv(props.at("size"))->getAbsolute(viewport);
++        pos                      = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport, SCALE);
++        configSize               = CLayoutValueData::fromAnyPv(props.at("size"))->getAbsolute(viewport, SCALE);
+         halign                   = std::any_cast<Hyprlang::STRING>(props.at("halign"));
+         valign                   = std::any_cast<Hyprlang::STRING>(props.at("valign"));
+         outThick                 = std::any_cast<Hyprlang::INT>(props.at("outline_thickness"));
++        if (outThick > 0)
++            outThick = std::max(1, (int)std::round(outThick * SCALE));
+         dots.size                = std::any_cast<Hyprlang::FLOAT>(props.at("dots_size"));
+         dots.spacing             = std::any_cast<Hyprlang::FLOAT>(props.at("dots_spacing"));
+         dots.center              = std::any_cast<Hyprlang::INT>(props.at("dots_center"));
+         dots.rounding            = std::any_cast<Hyprlang::INT>(props.at("dots_rounding"));
++        if (dots.rounding > 0)
++            dots.rounding = std::max(1, (int)std::round(dots.rounding * SCALE));
+         dots.textFormat          = std::any_cast<Hyprlang::STRING>(props.at("dots_text_format"));
+         fadeOnEmpty              = std::any_cast<Hyprlang::INT>(props.at("fade_on_empty"));
+         fadeTimeoutMs            = std::any_cast<Hyprlang::INT>(props.at("fade_timeout"));
+         hiddenInputState.enabled = std::any_cast<Hyprlang::INT>(props.at("hide_input"));
+         rounding                 = std::any_cast<Hyprlang::INT>(props.at("rounding"));
++        if (rounding > 0)
++            rounding = std::max(1, (int)std::round(rounding * SCALE));
+         configPlaceholderText    = std::any_cast<Hyprlang::STRING>(props.at("placeholder_text"));
+         configFailText           = std::any_cast<Hyprlang::STRING>(props.at("fail_text"));
+         configCheckText          = std::any_cast<Hyprlang::STRING>(props.at("check_text"));
+diff --git a/src/renderer/widgets/Shadowable.cpp b/src/renderer/widgets/Shadowable.cpp
+index 3e02a1e..0461964 100644
+--- a/src/renderer/widgets/Shadowable.cpp
++++ b/src/renderer/widgets/Shadowable.cpp
+@@ -1,12 +1,16 @@
+ #include "Shadowable.hpp"
+ #include "../Renderer.hpp"
++#include <algorithm>
++#include <cmath>
+ #include <hyprlang.hpp>
+ 
+-void CShadowable::configure(AWP<IWidget> widget_, const std::unordered_map<std::string, std::any>& props, const Vector2D& viewport_) {
++void CShadowable::configure(AWP<IWidget> widget_, const std::unordered_map<std::string, std::any>& props, const Vector2D& viewport_, double scale) {
+     m_widget = widget_;
+     viewport = viewport_;
+ 
+     size   = std::any_cast<Hyprlang::INT>(props.at("shadow_size"));
++    if (size > 0)
++        size = std::max(1, (int)std::round(size * scale));
+     passes = std::any_cast<Hyprlang::INT>(props.at("shadow_passes"));
+     color  = std::any_cast<Hyprlang::INT>(props.at("shadow_color"));
+     boostA = std::any_cast<Hyprlang::FLOAT>(props.at("shadow_boost"));
+diff --git a/src/renderer/widgets/Shadowable.hpp b/src/renderer/widgets/Shadowable.hpp
+index 994980e..e6eb246 100644
+--- a/src/renderer/widgets/Shadowable.hpp
++++ b/src/renderer/widgets/Shadowable.hpp
+@@ -13,7 +13,7 @@ class CShadowable {
+   public:
+     virtual ~CShadowable() = default;
+     CShadowable()          = default;
+-    void configure(AWP<IWidget> widget_, const std::unordered_map<std::string, std::any>& props, const Vector2D& viewport_ /* TODO: make this not the entire viewport */);
++    void configure(AWP<IWidget> widget_, const std::unordered_map<std::string, std::any>& props, const Vector2D& viewport_, double scale = 1.0 /* TODO: make this not the entire viewport */);
+ 
+     // instantly re-renders the shadow using the widget's draw() method
+     void         markShadowDirty();
+diff --git a/src/renderer/widgets/Shape.cpp b/src/renderer/widgets/Shape.cpp
+index c1fa8b1..8879db4 100644
+--- a/src/renderer/widgets/Shape.cpp
++++ b/src/renderer/widgets/Shape.cpp
+@@ -3,6 +3,7 @@
+ #include "../../config/ConfigDataValues.hpp"
+ #include "../../core/hyprlock.hpp"
+ #include "../../helpers/MiscFunctions.hpp"
++#include <algorithm>
+ #include <cmath>
+ #include <hyprlang.hpp>
+ #include <sys/types.h>
+@@ -12,17 +13,22 @@ void CShape::registerSelf(const ASP<CShape>& self) {
+ }
+ 
+ void CShape::configure(const std::unordered_map<std::string, std::any>& props, const SP<COutput>& pOutput) {
+-    viewport = pOutput->getViewport();
++    viewport           = pOutput->getViewport();
++    const double SCALE = pOutput->getWidgetScale();
+ 
+-    shadow.configure(m_self, props, viewport);
++    shadow.configure(m_self, props, viewport, SCALE);
+ 
+     try {
+-        size           = CLayoutValueData::fromAnyPv(props.at("size"))->getAbsolute(viewport);
++        size           = CLayoutValueData::fromAnyPv(props.at("size"))->getAbsolute(viewport, SCALE);
+         rounding       = std::any_cast<Hyprlang::INT>(props.at("rounding"));
+         border         = std::any_cast<Hyprlang::INT>(props.at("border_size"));
++        if (rounding > 0)
++            rounding = std::max(1, (int)std::round(rounding * SCALE));
++        if (border > 0)
++            border = std::max(1, (int)std::round(border * SCALE));
+         color          = std::any_cast<Hyprlang::INT>(props.at("color"));
+         borderGrad     = *CGradientValueData::fromAnyPv(props.at("border_color"));
+-        pos            = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport);
++        pos            = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport, SCALE);
+         halign         = std::any_cast<Hyprlang::STRING>(props.at("halign"));
+         valign         = std::any_cast<Hyprlang::STRING>(props.at("valign"));
+         angle          = std::any_cast<Hyprlang::FLOAT>(props.at("rotate"));

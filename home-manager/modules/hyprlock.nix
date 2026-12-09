@@ -11,24 +11,20 @@ with lib; let
   cfg = config.programs.configured.hyprlock;
   inherit (systemArgs) theme;
 
-  scale = val: builtins.floor (val * cfg.scaling);
-
   # hyprlock runs every cmd[] child synchronously and blocks its own exit until
   # they all finish - a hanging command keeps the dismissed lock screen alive.
   capped = cmd: "${pkgs.coreutils}/bin/timeout -k 1 4 ${cmd}";
-
-  scaleStr = valStr: let
-    parts = lib.splitString "," (toString valStr);
-    scaled = map (p: toString (scale (lib.toInt (lib.trim p)))) parts;
-  in
-    lib.concatStringsSep ", " scaled;
 in {
   options.programs.configured.hyprlock = {
     enable = mkEnableOption "Enable custom hyprlock configuration";
+    # Deprecated no-op kept so downstream hosts (e.g. yannix) setting
+    # `programs.configured.hyprlock.scaling` continue to evaluate without
+    # double-scaling now that hyprlock scales widgets from each output's
+    # live Wayland scale via `general:scale_widgets`.
     scaling = mkOption {
-      type = types.float;
+      type = types.number;
       default = 1.0;
-      description = "Scaling factor for hyprlock elements";
+      description = "Deprecated no-op; hyprlock now scales widgets automatically to match each display's Hyprland scale.";
     };
   };
 
@@ -74,6 +70,7 @@ in {
         general = {
           text_trim = false;
           hide_cursor = true;
+          scale_widgets = true;
         };
         auth = {
           fingerprint = {
@@ -103,11 +100,11 @@ in {
             text = "$TIME";
             font_family = "Clock BoldSerif";
             color = "rgba(${theme.backgroundColorLightRGB},0.86)";
-            font_size = scale 74;
+            font_size = 74;
             text_align = "center";
             halign = "center";
             valign = "center";
-            position = scaleStr "0, 228";
+            position = "0, 228";
             shadow_size = 4;
             shadow_passes = 4;
             shadow_color = "rgb(0,0,0)";
@@ -116,9 +113,9 @@ in {
           {
             text = "cmd[update:30000] ${capped scripts.battery-status}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.86)";
-            font_size = scale 12;
+            font_size = 12;
             font_family = "SFProDisplay Nerd Font SemiBold";
-            position = scaleStr "-24, -24";
+            position = "-24, -24";
             text_align = "right";
             halign = "right";
             valign = "top";
@@ -130,9 +127,9 @@ in {
           {
             text = "cmd[update:2000] ${capped "${scripts.mpris-hyprlock} --read title"}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.86)";
-            font_size = scale 12;
+            font_size = 12;
             font_family = "SFProDisplay Nerd Font Bold";
-            position = scaleStr "118, -24";
+            position = "118, -24";
             text_align = "left";
             halign = "left";
             valign = "top";
@@ -144,9 +141,9 @@ in {
           {
             text = "cmd[update:2000] ${capped "${scripts.mpris-hyprlock} --read length"}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.56)";
-            font_size = scale 12;
+            font_size = 12;
             font_family = "SFProDisplay Nerd Font SemiBold";
-            position = scaleStr "118, -80";
+            position = "118, -80";
             text_align = "left";
             halign = "left";
             valign = "top";
@@ -158,9 +155,9 @@ in {
           {
             text = "cmd[update:2000] ${capped "${scripts.mpris-hyprlock} --read source"}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.32)";
-            font_size = scale 64;
+            font_size = 64;
             font_family = "SFProDisplay Nerd Font SemiBold";
-            position = scaleStr "0, -10";
+            position = "0, -10";
             text_align = "left";
             zindex = 1;
             halign = "left";
@@ -174,8 +171,8 @@ in {
             text = "cmd[update:2000] ${capped "${scripts.mpris-hyprlock} --read artist"}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.56)";
             font_family = "SFProDisplay Nerd Font SemiBold";
-            font_size = scale 12;
-            position = scaleStr "118, -46";
+            font_size = 12;
+            position = "118, -46";
             text_align = "left";
             halign = "left";
             valign = "top";
@@ -188,11 +185,11 @@ in {
             text = "cmd[update:3600000] ${capped scripts.weather-status}";
             font_family = "SFProDisplay Nerd Font SemiBold";
             color = "rgba(${theme.backgroundColorLightRGB},0.72)";
-            font_size = scale 15;
+            font_size = 15;
             text_align = "center";
             halign = "center";
             valign = "center";
-            position = scaleStr "0, 152";
+            position = "0, 152";
             shadow_size = 2;
             shadow_passes = 3;
             shadow_color = "rgb(0,0,0)";
@@ -201,9 +198,9 @@ in {
           {
             text = " ${systemArgs.username}";
             color = "rgba(${theme.backgroundColorLightRGB}, 0.86)";
-            font_size = scale 12;
+            font_size = 12;
             font_family = "SFProDisplay Nerd Font SemiBold";
-            position = scaleStr "24, 24";
+            position = "24, 24";
             text_align = "left";
             halign = "left";
             valign = "bottom";
@@ -215,8 +212,8 @@ in {
         ];
         input-field = [
           {
-            size = scaleStr "400, 72";
-            position = scaleStr "0, 172";
+            size = "400, 72";
+            position = "0, 172";
             halign = "center";
             valign = "bottom";
             monitor = "";
@@ -237,13 +234,13 @@ in {
         ];
         image = [
           {
-            size = scale 82;
+            size = 82;
             rounding = 5;
             border_size = 0;
             rotate = 0;
             reload_time = 15;
             reload_cmd = capped "${scripts.mpris-hyprlock} --read arturl";
-            position = scaleStr "24, -21";
+            position = "24, -21";
             halign = "left";
             valign = "top";
             zindex = 2;

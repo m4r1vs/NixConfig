@@ -112,6 +112,17 @@ in {
             })
           else prev.hyprsunset;
 
+        # hyprlock renders lock surfaces at physical pixel resolution but reads
+        # widget sizes, positions and font_size as raw physical pixels instead of
+        # scaling them by the Wayland output scale. Add `general:scale_widgets`
+        # so widgets automatically follow each output's live Hyprland display
+        # scale (mixed-scale multi-monitor, Dual Mode, hotplug, autologin lock).
+        # Applied unconditionally (targeting 0.9.7) so an upstream bump surfaces
+        # cleanly instead of silently dropping `general:scale_widgets`.
+        hyprlock = prev.hyprlock.overrideAttrs (oldAttrs: {
+          patches = (oldAttrs.patches or []) ++ [./patches/hyprlock-0.9.7-scale-widgets.patch];
+        });
+
         # Hyprland 0.57.2 plugin fixes:
         # - hyprtasking in nixos-26.11 (2026-09-20) still targets Hyprland 0.56; bump to
         #   upstream's 0.57 commit and apply our macOS Tahoe linear styling patch.
