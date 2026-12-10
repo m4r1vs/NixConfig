@@ -24,6 +24,7 @@ in {
         (writeShellScriptBin "transit" ''exec ${scripts.transit} "$@"'')
         astroterm # show stars in terminal
         gh # GitHub CLI
+        glab # GitLab CLI
         golazo # show soccer scores in terminal
         kubectl # kubernetes CLI
       ]
