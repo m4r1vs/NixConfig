@@ -5,7 +5,7 @@ What npu-dictate's voice commands run (see modules/npu-dictate.nix).
   voice-command workspace N                     N from 1 to 9
   voice-command left | right                    the neighbouring workspace
   voice-command site DOMAIN                     https://DOMAIN in the default browser
-  voice-command weather                         wttr.in as a notification
+  voice-command weather                         Open-Meteo forecast as a notification
 
 A failure exits non-zero with one line on stderr, which the daemon shows in its
 "Voice command “NAME” failed" notification.
@@ -29,7 +29,7 @@ launch a Lua dispatcher expression that starts the app, or null.
   }:
     helpers.mkScript {
       name = "voice-command";
-      runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.hyprland pkgs.jq];
+      runtimeInputs = [pkgs.coreutils pkgs.hyprland pkgs.jq];
       text =
         # bash
         ''
@@ -102,11 +102,11 @@ launch a Lua dispatcher expression that starts the app, or null.
 
           weather() {
             local report
-            # -f: an HTTP error is a failure; no -S: the message below is the one line
-            report=$(curl -fs --max-time 10 ${lib.escapeShellArg "https://wttr.in/${lib.escapeURL weatherLocation}?m&format=%c+%t+(feels+like+%f),+%w,+%p"}) ||
-              die "wttr.in did not answer (curl exit status $?)"
+            if ! report=$(${scripts.weather} summary --location ${lib.escapeShellArg weatherLocation} 2>&1); then
+              die "''${report%%$'\n'*}"
+            fi
             report=''${report%%$'\n'*}
-            [ -n "$report" ] || die "wttr.in sent an empty answer"
+            [ -n "$report" ] || die "Open-Meteo returned an empty answer"
             ${scripts.nixos-notify} -e -u low -t 10000 -h string:synchronous:voice-weather \
               ${lib.escapeShellArg "Weather in ${weatherLocation}"} "$report" ||
               die "could not show the weather notification"

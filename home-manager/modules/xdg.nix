@@ -97,20 +97,45 @@ in {
     enable = mkEnableOption "Cross-Desktop-Group";
   };
   config = mkIf cfg.enable {
-    xdg.configFile."xdg-desktop-portal-termfilechooser/config".text = ''
-      [filechooser]
-      cmd=${scripts.term-file-chooser}
-      create_help_file=0
-      default_dir=$HOME
-      open_mode=suggested
-      save_mode=suggested
-      env=TERMCMD=${pkgs.ghostty}/bin/ghostty
-    '';
     home.file = {
       ".icons/default".source = "${pkgs.bibata-cursors}/share/icons/Bibata-Modern-Ice";
     };
     home.packages = [mimeClassDefaults];
     xdg = {
+      configFile = {
+        "xdg-desktop-portal-termfilechooser/config".text = ''
+          [filechooser]
+          cmd=${scripts.term-file-chooser}
+          create_help_file=0
+          default_dir=$HOME
+          open_mode=suggested
+          save_mode=suggested
+          env=TERMCMD=${pkgs.ghostty}/bin/ghostty
+        '';
+        "weathercrab/wthrr.ron".text = ''
+          (
+              address: ${builtins.toJSON config.programs.configured.waybar.weatherLocation},
+              language: "en_US",
+              forecast: [day, week],
+              units: (
+                  temperature: celsius,
+                  speed: kmh,
+                  time: military,
+                  precipitation: mm,
+              ),
+              gui: (
+                  border: rounded,
+                  color: default,
+                  graph: (
+                      style: lines(solid),
+                      rowspan: double,
+                      time_indicator: true,
+                  ),
+                  greeting: false,
+              ),
+          )
+        '';
+      };
       userDirs = {
         enable = true;
         createDirectories = true;
@@ -163,10 +188,10 @@ in {
           };
           weather = {
             name = "Weather";
-            genericName = "from wttr.in";
-            comment = "Weather forecast from wttr.in";
+            genericName = "from Open-Meteo";
+            comment = "Weather forecast from Open-Meteo";
             icon = "sunflower";
-            exec = "${lib.getExe pkgs.ghostty} --class=ghostty.weather --wait-after-command=true -e ${pkgs.curl}/bin/curl https://wttr.in";
+            exec = "${lib.getExe pkgs.ghostty} --class=ghostty.weather --wait-after-command=true -e ${pkgs.wthrr}/bin/wthrr";
             type = "Application";
             categories = ["Utility"];
           };

@@ -99,7 +99,23 @@ in {
     weatherLocation = mkOption {
       type = types.str;
       default = "Hamburg";
-      description = "The place the weather module shows (a wttr.in location). The weather voice command asks for the same one.";
+      description = "The place the weather module shows (geocoded via Open-Meteo unless weatherCoordinates is set). Also used by Hyprlock, the Weather desktop entry, and the weather voice command.";
+    };
+    weatherCoordinates = mkOption {
+      type = types.nullOr (types.submodule {
+        options = {
+          latitude = mkOption {
+            type = types.number;
+            description = "Latitude for Open-Meteo weather forecasts.";
+          };
+          longitude = mkOption {
+            type = types.number;
+            description = "Longitude for Open-Meteo weather forecasts.";
+          };
+        };
+      });
+      default = null;
+      description = "Optional explicit coordinates for Open-Meteo, bypassing city-name geocoding.";
     };
     webcamMeetingMode = {
       enable = mkOption {
@@ -369,8 +385,10 @@ in {
               format = "{}";
               tooltip = true;
               interval = 1800;
-              exec = "${pkgs.wttrbar}/bin/wttrbar --nerd --location ${escapeShellArg cfg.weatherLocation} --custom-indicator \"{ICON} {temp_C}°C\"";
-              on-click = "${lib.getExe pkgs.ghostty} --class=ghostty.weather --wait-after-command=true -e ${pkgs.curl}/bin/curl https://wttr.in";
+              signal = 13;
+              exec = "${scripts.weather} waybar";
+              on-click = "${lib.getExe pkgs.ghostty} --class=ghostty.weather --wait-after-command=true -e ${pkgs.wthrr}/bin/wthrr";
+              on-click-middle = "${scripts.weather} refresh";
               on-click-right = "${pkgs.xdg-utils}/bin/xdg-open https://www.wetteronline.de/regenradar/hamburg";
               exec-on-event = false;
               return-type = "json";
