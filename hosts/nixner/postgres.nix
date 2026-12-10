@@ -3,8 +3,8 @@
 
   uploadToGcs = pkgs.writeShellScript "postgresql-backup-upload-gcs" ''
     set -euo pipefail
-    backup_file="/var/backup/postgresql/terratracker.sql.zst"
-    object_name="terratracker/terratracker-$(${pkgs.coreutils}/bin/date -u +%Y-%m-%dT%H%M%SZ).sql.zst"
+    backup_file="/var/backup/postgresql/terratracker.sql.zstd"
+    object_name="terratracker/terratracker-$(${pkgs.coreutils}/bin/date -u +%Y-%m-%dT%H%M%SZ).sql.zstd"
     token=$(${pkgs.curl}/bin/curl -fsS -H "Metadata-Flavor: Google" \
       "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" \
       | ${pkgs.jq}/bin/jq -r .access_token)
