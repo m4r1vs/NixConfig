@@ -71,6 +71,27 @@ in {
         Temporary Fixes / Updates
         */
 
+        # On Darwin, wrapQtAppsHook walks the entire PrismLauncher.app bundle, wrapping
+        # bundled dylibs/frameworks and crashing bash on framework directory symlinks.
+        # Only wrap the launcher binary and expose bin/prismlauncher (NixOS/nixpkgs#591731).
+        prismlauncher =
+          if isDarwin
+          then
+            prev.prismlauncher.overrideAttrs (oldAttrs:
+              lib.optionalAttrs (lib.hasInfix "wrapQtAppsHook" (oldAttrs.buildCommand or "")) {
+                dontWrapQtApps = true;
+                buildCommand =
+                  lib.replaceStrings ["wrapQtAppsHook"] [
+                    ''
+                      wrapQtApp "$out/Applications/PrismLauncher.app/Contents/MacOS/prismlauncher"
+                      mkdir -p "$out/bin"
+                      ln -s "$out/Applications/PrismLauncher.app/Contents/MacOS/prismlauncher" "$out/bin/prismlauncher"
+                    ''
+                  ]
+                  oldAttrs.buildCommand;
+              })
+          else prev.prismlauncher;
+
         # Temporary override until netbird >= 0.85.0 lands in nixos-unstable (and nixpkgs).
         netbird =
           if lib.versionOlder prev.netbird.version "0.85.0"
