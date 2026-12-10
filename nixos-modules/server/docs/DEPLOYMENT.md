@@ -1,6 +1,6 @@
 # Server & Deployment Architecture (`nixner`)
 
-`nixner` is a single `x86_64-linux` NixOS VM on Google Cloud Platform (`e2-medium`, 4 GB RAM, 50 GB disk, static IPv4 `35.210.234.143`) hosting the personal web applications, authoritative DNS, and local PostgreSQL database.
+`nixner` (`nixner.niveri.dev`) is a single `x86_64-linux` NixOS VM on Google Cloud Platform (`e2-medium`, 4 GB RAM, 50 GB disk; static IPv4 defined in `flake.nix` under `systemArgs.ipv4`) hosting the personal web applications, authoritative DNS, and local PostgreSQL database.
 
 The server splits state and updates into **two independent deployment planes**:
 
@@ -102,7 +102,7 @@ A compromised CI key for one app can only upload Nix store paths and switch/rest
 ### Check OS GitOps (`comin`) status
 
 ```bash
-ssh mn@35.210.234.143
+ssh mn@nixner.niveri.dev
 comin status
 journalctl -u comin -n 100 --no-pager
 ```
@@ -136,15 +136,15 @@ If GitLab CI is unavailable (requires an `x86_64-linux` build host or remote bui
 nix build .#default
 STORE_PATH=$(readlink -f result)
 export NIX_SSHOPTS="-i /path/to/id_deploy"
-nix copy --no-check-sigs --to ssh-ng://deploy@35.210.234.143 "$STORE_PATH"
-ssh $NIX_SSHOPTS deploy@35.210.234.143 "activate $STORE_PATH"
+nix copy --no-check-sigs --to ssh-ng://deploy@nixner.niveri.dev "$STORE_PATH"
+ssh $NIX_SSHOPTS deploy@nixner.niveri.dev "activate $STORE_PATH"
 ```
 
 ### Initial provisioning & host-key rotation
 
 `nixner` was provisioned onto the GCP VM using `nixos-anywhere` with `hosts/nixner/disks.nix` (`disko`). If the VM is ever rebuilt from scratch and gets a new SSH host key:
 
-1. Read the new Ed25519 host key (`ssh-keyscan -t ed25519 35.210.234.143`).
+1. Read the new Ed25519 host key (`ssh-keyscan -t ed25519 nixner.niveri.dev`).
 2. Update `DEPLOY_HOST_KEY` in every app repository's `.gitlab-ci.yml`.
 3. Re-trigger each app's `deploy-nixner` CI job (since `/nix/var/nix/profiles/sites/*` lives on the host disk, sites stay dormant via `ConditionPathExists` until their first push-deploy).
 4. Restore PostgreSQL databases from `gs://nixner-postgres-backups/` (see [POSTGRES.md](./POSTGRES.md#restoring-from-a-backup)).

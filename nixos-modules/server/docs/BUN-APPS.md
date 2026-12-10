@@ -196,8 +196,8 @@ deploy-nixner:
       experimental-features = nix-command flakes
       accept-flake-config = true
       sandbox = false
-    DEPLOY_HOST: "35.210.234.143"
-    DEPLOY_HOST_KEY: "35.210.234.143 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA0aIPE4+o4/VWVQKEpa9wLa7cSXHklXstx2E+UoUPks"
+    DEPLOY_HOST: "nixner.niveri.dev"
+    DEPLOY_HOST_KEY: "nixner.niveri.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA0aIPE4+o4/VWVQKEpa9wLa7cSXHklXstx2E+UoUPks"
   before_script:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
     - printf '%s\n' "$DEPLOY_HOST_KEY" > ~/.ssh/known_hosts
@@ -220,5 +220,5 @@ Push to the app's default branch, wait for `deploy-nixner` to succeed, then conf
 
 ```bash
 curl -I https://my-app.niveri.dev
-ssh mn@35.210.234.143 "systemctl status site-my-app --no-pager && journalctl -u site-my-app -n 30 --no-pager"
+ssh mn@nixner.niveri.dev "systemctl status site-my-app --no-pager && journalctl -u site-my-app -n 30 --no-pager"
 ```

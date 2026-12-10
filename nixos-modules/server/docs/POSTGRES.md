@@ -84,7 +84,7 @@ In `hosts/nixner/postgres.nix`:
 ### Interactive `psql` access
 
 ```bash
-ssh mn@35.210.234.143
+ssh mn@nixner.niveri.dev
 
 # Connect as the app role (peer auth)
 sudo -u terratracker psql -d terratracker
@@ -113,11 +113,11 @@ To restore `terratracker` from either the latest local dump or a GCS snapshot:
    ```bash
    # From workstation (or on nixner if it has read access)
    gcloud storage cp gs://nixner-postgres-backups/terratracker/terratracker-<TIMESTAMP>.sql.zstd /tmp/restore.sql.zstd
-   scp /tmp/restore.sql.zstd mn@35.210.234.143:/tmp/restore.sql.zstd
+   scp /tmp/restore.sql.zstd mn@nixner.niveri.dev:/tmp/restore.sql.zstd
    ```
 2. **Stop the app** so no connections hold locks on the database:
    ```bash
-   ssh mn@35.210.234.143
+   ssh mn@nixner.niveri.dev
    sudo systemctl stop site-terratracker.service
    ```
 3. **Recreate the database and restore:**
