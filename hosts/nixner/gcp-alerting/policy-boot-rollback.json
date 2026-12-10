@@ -1,0 +1,27 @@
+{
+  "displayName": "nixner: Reboot Rollback Detected",
+  "documentation": {
+    "content": "`nixner` rebooted into a previous NixOS generation or `systemd-boot` exhausted boot-counting tries (`+0`) on a new generation.\n\n**Summary:** ${log.extracted_label.summary}\n**Booted kernel:** ${log.extracted_label.booted_kernel}\n\n**Runbook:**\n```bash\nssh mn@nixner.niveri.dev 'uname -r; ls -la /boot/loader/entries/; comin status; journalctl -b -1 -p err -n 50 --no-pager'\n```",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "boot_rollback log entry",
+      "conditionMatchedLog": {
+        "filter": "logName=\"projects/nixner/logs/nixner-alerts\" AND jsonPayload.event=\"boot_rollback\"",
+        "labelExtractors": {
+          "booted_kernel": "EXTRACT(jsonPayload.details.booted_kernel)",
+          "summary": "EXTRACT(jsonPayload.summary)"
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s",
+    "notificationRateLimit": {
+      "period": "300s"
+    }
+  }
+}

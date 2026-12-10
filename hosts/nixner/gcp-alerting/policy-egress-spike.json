@@ -1,0 +1,50 @@
+{
+  "displayName": "nixner: Unusual Network Egress Spike",
+  "documentation": {
+    "content": "`nixner` outbound network traffic exceeded normal thresholds (>200 KB/s sustained for 5m or >2 GiB in 1 hour). Standard Tier egress in `europe-west1` is free up to 200 GiB/month and billed at $0.085/GiB above that.\n\n**Runbook:**\n```bash\nssh mn@nixner.niveri.dev 'sudo tail -n 100 /var/log/nginx/access.log | awk \"{print \\$1}\" | sort | uniq -c | sort -rn | head -n 15'\nssh mn@nixner.niveri.dev 'sudo fail2ban-client status && journalctl -u bind -n 50 --no-pager'\n```",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "Sustained egress > 200 KB/s for 5m",
+      "conditionThreshold": {
+        "filter": "metric.type=\"compute.googleapis.com/instance/network/sent_bytes_count\" AND resource.type=\"gce_instance\" AND metric.labels.instance_name=\"nixner\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_RATE"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 204800,
+        "duration": "300s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "displayName": "Hourly egress > 2 GiB",
+      "conditionThreshold": {
+        "filter": "metric.type=\"compute.googleapis.com/instance/network/sent_bytes_count\" AND resource.type=\"gce_instance\" AND metric.labels.instance_name=\"nixner\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "3600s",
+            "perSeriesAligner": "ALIGN_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 2147483648,
+        "duration": "0s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s"
+  }
+}

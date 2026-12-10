@@ -5,15 +5,27 @@
   systemArgs,
   ...
 }: let
-  cominPostDeployGc = pkgs.writeShellScript "comin-post-deploy-gc" ''
+  cominPostDeployHook = pkgs.writeShellScript "comin-post-deploy-hook" ''
     set -euo pipefail
-    if [ "''${COMIN_STATUS:-}" = "done" ]; then
+    status="''${COMIN_STATUS:-}"
+    if [ "$status" = "done" ]; then
       # Keep at most 2 generations in comin's profile and remove stale pre-comin system
       # generations, then reclaim unreferenced store paths immediately (sites live under
       # /nix/var/nix/profiles/sites/* and keep their own +2 GC roots).
       ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system-profiles/comin --delete-generations +2 || true
       ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system --delete-generations +1 || true
       ${config.nix.package}/bin/nix-collect-garbage
+    elif [ -n "$status" ]; then
+      details=$(${pkgs.jq}/bin/jq -n \
+        --arg status "$status" \
+        --arg phase "''${COMIN_PHASE:-deploy}" \
+        --arg sha "''${COMIN_GIT_SHA:-unknown}" \
+        --arg generation "''${COMIN_GENERATION:-unknown}" \
+        --arg error "''${COMIN_ERROR_MSG:-}" \
+        '{ status: $status, phase: $phase, commit: $sha, generation: $generation, error: $error }')
+      /run/current-system/sw/bin/gcp-log-event ERROR comin_failed \
+        "comin ''${COMIN_PHASE:-deploy} failed (status=$status, commit=''${COMIN_GIT_SHA:-unknown})" \
+        "$details" || true
     fi
   '';
 
@@ -68,6 +80,7 @@
   '';
 in {
   imports = [
+    ./alerting.nix
     ./disks.nix
     ./dns.nix
     ./hardware-configuration.nix
@@ -94,7 +107,7 @@ in {
         deployment_successful_capacity = 2;
         deployment_any_capacity = 2;
       };
-      postDeploymentCommand = cominPostDeployGc;
+      postDeploymentCommand = cominPostDeployHook;
     };
 
     fail2ban.daemonSettings.Definition.loglevel = "DEBUG";

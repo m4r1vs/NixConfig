@@ -1,0 +1,28 @@
+{
+  "displayName": "nixner: comin Deploy or Build Failed",
+  "documentation": {
+    "content": "`comin` reported a fetch, evaluation, build, or deployment failure on `nixner`.\n\n**Summary:** ${log.extracted_label.summary}\n**Phase:** ${log.extracted_label.phase}\n**Commit:** ${log.extracted_label.commit}\n\n**Runbook:**\n```bash\nssh mn@nixner.niveri.dev 'comin status && journalctl -u comin -n 100 --no-pager'\n```",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "comin_failed log entry",
+      "conditionMatchedLog": {
+        "filter": "logName=\"projects/nixner/logs/nixner-alerts\" AND jsonPayload.event=\"comin_failed\"",
+        "labelExtractors": {
+          "phase": "EXTRACT(jsonPayload.details.phase)",
+          "commit": "EXTRACT(jsonPayload.details.commit)",
+          "summary": "EXTRACT(jsonPayload.summary)"
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s",
+    "notificationRateLimit": {
+      "period": "300s"
+    }
+  }
+}

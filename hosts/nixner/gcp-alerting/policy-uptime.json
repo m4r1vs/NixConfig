@@ -1,0 +1,37 @@
+{
+  "displayName": "nixner: Site or VM Unreachable (Uptime Check)",
+  "documentation": {
+    "content": "One or more external HTTPS uptime checks for `nixner` failed from multiple GCP regions for at least 3 minutes. This indicates either a failed/hung reboot, a VM/network outage, Nginx/Bun failure, DNS breakage, or a TLS certificate error.\n\n**Runbook:**\n1. Check VM state: `gcloud compute instances describe nixner --zone=europe-west1-b --format='value(status)'`\n2. Inspect serial console if SSH is down: `gcloud compute instances get-serial-port-output nixner --zone=europe-west1-b`\n3. If SSH works: `ssh mn@nixner.niveri.dev 'systemctl --failed; systemctl status nginx site-homepage site-josis-art site-terratracker'`",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "Uptime check failed from >1 region for 3m",
+      "conditionThreshold": {
+        "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND resource.type=\"uptime_url\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_NEXT_OLDER",
+            "crossSeriesReducer": "REDUCE_COUNT_FALSE",
+            "groupByFields": [
+              "resource.label.host",
+              "metric.label.check_id"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 1,
+        "duration": "180s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s"
+  }
+}

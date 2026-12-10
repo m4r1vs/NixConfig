@@ -1,0 +1,27 @@
+{
+  "displayName": "nixner: Systemd Service Unhealthy",
+  "documentation": {
+    "content": "A systemd service on `nixner` failed, entered a crash-loop, or stopped unexpectedly.\n\n**Summary:** ${log.extracted_label.summary}\n**Unit:** ${log.extracted_label.unit}\n\n**Runbook:**\n```bash\nssh mn@nixner.niveri.dev 'systemctl --failed && journalctl -u ${log.extracted_label.unit} -n 80 --no-pager'\n```",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "service_unhealthy log entry",
+      "conditionMatchedLog": {
+        "filter": "logName=\"projects/nixner/logs/nixner-alerts\" AND jsonPayload.event=\"service_unhealthy\"",
+        "labelExtractors": {
+          "unit": "EXTRACT(jsonPayload.details.unit)",
+          "summary": "EXTRACT(jsonPayload.summary)"
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s",
+    "notificationRateLimit": {
+      "period": "300s"
+    }
+  }
+}
