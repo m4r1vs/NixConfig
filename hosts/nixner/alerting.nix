@@ -108,24 +108,29 @@
       fi
     done < <(${pkgs.systemd}/bin/systemctl list-units --state=activating --no-legend --plain | ${pkgs.gawk}/bin/awk '{print $1}')
 
-    # 3. Core services that must stay active
-    required_units=(
-      nginx.service
-      bind.service
-      postgresql.service
-      comin.service
-      fail2ban.service
-      sshd.service
-      site-homepage.service
-      site-josis-art.service
-      site-terratracker.service
-    )
-    for unit in "''${required_units[@]}"; do
-      state=$(${pkgs.systemd}/bin/systemctl is-active "$unit" 2>/dev/null || true)
-      if [ "$state" != "active" ]; then
-        current_issues["$unit"]="state=$state"
-      fi
-    done
+    # 3. Core services that must stay active (skip transient reloads or active comin switches)
+    comin_json=$(${config.services.comin.package}/bin/comin status --json 2>/dev/null || true)
+    comin_deploying=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '.deployer.is_deploying // false' 2>/dev/null || echo "false")
+
+    if [ "$comin_deploying" != "true" ]; then
+      required_units=(
+        nginx.service
+        bind.service
+        postgresql.service
+        comin.service
+        fail2ban.service
+        sshd.service
+        site-homepage.service
+        site-josis-art.service
+        site-terratracker.service
+      )
+      for unit in "''${required_units[@]}"; do
+        state=$(${pkgs.systemd}/bin/systemctl is-active "$unit" 2>/dev/null || true)
+        if [ "$state" != "active" ] && [ "$state" != "reloading" ]; then
+          current_issues["$unit"]="state=$state"
+        fi
+      done
+    fi
 
     # Emit alerts for newly unhealthy units (deduped while issue persists)
     for unit in "''${!current_issues[@]}"; do
@@ -161,7 +166,7 @@
     done
 
     # 4. Check comin eval/build/deploy/fetch errors via comin status --json
-    if comin_json=$(${config.services.comin.package}/bin/comin status --json 2>/dev/null); then
+    if [ -n "$comin_json" ]; then
       comin_sig=""
       comin_summary=""
       comin_details="{}"
@@ -214,6 +219,14 @@
   bootRollbackCheckScript = pkgs.writeShellScript "boot-rollback-check" ''
     set -euo pipefail
 
+    # Detect systemd-boot entries whose boot counter reached 0 (+0.conf or +0-*.conf)
+    shopt -s nullglob
+    failed_entries=()
+    for f in /boot/loader/entries/*+0.conf /boot/loader/entries/*+0-*.conf; do
+      failed_entries+=("$(basename "$f")")
+    done
+    shopt -u nullglob
+
     booted=$(readlink -f /run/booted-system)
     booted_kernel=$(readlink -f /run/booted-system/kernel)
     comin_profile=""
@@ -223,16 +236,11 @@
       comin_kernel=$(readlink -f "$comin_profile/kernel" 2>/dev/null || true)
     fi
 
-    # Detect systemd-boot entries whose boot counter reached 0 (+0.conf or +0-*.conf)
-    shopt -s nullglob
-    failed_entries=()
-    for f in /boot/loader/entries/*+0.conf /boot/loader/entries/*+0-*.conf; do
-      failed_entries+=("$(basename "$f")")
-    done
-    shopt -u nullglob
-
+    # Only flag booted != comin right after a real boot (uptime < 300s);
+    # mid-uptime NixOS switches intentionally advance the comin profile without rebooting.
+    uptime_secs=$(${pkgs.gawk}/bin/awk '{printf "%d", $1}' /proc/uptime)
     mismatch=false
-    if [ -n "$comin_profile" ] && [ "$booted" != "$comin_profile" ]; then
+    if [ "$uptime_secs" -lt 300 ] && [ -n "$comin_profile" ] && [ "$booted" != "$comin_profile" ]; then
       mismatch=true
     fi
 
@@ -243,6 +251,7 @@
         --arg booted_kernel "$booted_kernel" \
         --arg expected "$comin_profile" \
         --arg expected_kernel "$comin_kernel" \
+        --argjson uptime_secs "$uptime_secs" \
         --argjson mismatch "$mismatch" \
         --argjson failed_entries "$entries_json" \
         '{
@@ -250,6 +259,7 @@
           booted_kernel: $booted_kernel,
           expected_comin_system: $expected,
           expected_comin_kernel: $expected_kernel,
+          uptime_secs: $uptime_secs,
           booted_differs_from_comin: $mismatch,
           exhausted_boot_entries: $failed_entries
         }')
@@ -259,7 +269,7 @@
         "$details"
     fi
 
-    echo "Boot verification OK: booted matches latest comin generation and no exhausted (+0) boot entries."
+    echo "Boot verification OK (uptime=''${uptime_secs}s): no rollback or exhausted (+0) boot entries."
   '';
 in {
   environment.systemPackages = [gcpLogEvent];
@@ -294,8 +304,11 @@ in {
       after = ["network-online.target" "systemd-bless-boot.service"];
       wants = ["network-online.target"];
       wantedBy = ["multi-user.target"];
+      restartIfChanged = false;
+      stopIfChanged = false;
       serviceConfig = {
         Type = "oneshot";
+        RemainAfterExit = true;
         ExecStart = bootRollbackCheckScript;
       };
     };
