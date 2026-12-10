@@ -11,9 +11,26 @@ with lib; let
   zoneStoreFiles =
     mapAttrs (name: zone: pkgs.writeText "${name}.zone" zone.text) cfg.zones;
 
+  defaultNotify =
+    if cfg.defaultNotifyTargets != null
+    then cfg.defaultNotifyTargets
+    else cfg.defaultSlaves;
+
   allSlaves = unique (
     cfg.defaultSlaves
-    ++ concatLists (mapAttrsToList (_: zone: zone.slaves) cfg.zones)
+    ++ defaultNotify
+    ++ concatLists (
+      mapAttrsToList (
+        _: zone:
+          zone.slaves
+          ++ (
+            if zone.notifyTargets != null
+            then zone.notifyTargets
+            else []
+          )
+      )
+      cfg.zones
+    )
   );
 
   exemptList = unique (["127.0.0.1" "::1"] ++ cfg.exemptClients ++ allSlaves);
@@ -27,7 +44,12 @@ with lib; let
       slaves = mkOption {
         type = types.listOf types.singleLineStr;
         default = [];
-        description = "Additional secondary DNS IPs allowed to AXFR and receive NOTIFY for this zone.";
+        description = "Additional secondary DNS IPs allowed to AXFR (allow-transfer) for this zone.";
+      };
+      notifyTargets = mkOption {
+        type = types.nullOr (types.listOf types.singleLineStr);
+        default = null;
+        description = "Additional secondary DNS IPs to send NOTIFY (also-notify) for this zone. Defaults to this zone's slaves when null.";
       };
       extraConfig = mkOption {
         type = types.lines;
@@ -49,7 +71,13 @@ in {
     defaultSlaves = mkOption {
       type = types.listOf types.singleLineStr;
       default = [];
-      description = "Secondary DNS IPs allowed to AXFR and receive NOTIFY for every zone.";
+      description = "Secondary DNS IPs allowed to AXFR (allow-transfer) for every zone.";
+    };
+
+    defaultNotifyTargets = mkOption {
+      type = types.nullOr (types.listOf types.singleLineStr);
+      default = null;
+      description = "Secondary DNS IPs to send NOTIFY (also-notify) for every zone. Defaults to defaultSlaves when null.";
     };
 
     exemptClients = mkOption {
@@ -185,13 +213,21 @@ in {
       zones =
         mapAttrs (name: zone: let
           zoneSlaves = unique (cfg.defaultSlaves ++ zone.slaves);
+          zoneNotify = unique (
+            defaultNotify
+            ++ (
+              if zone.notifyTargets != null
+              then zone.notifyTargets
+              else zone.slaves
+            )
+          );
         in {
           master = true;
           file = "${zoneDir}/${name}.zone";
           slaves = zoneSlaves;
           extraConfig = ''
             // Trigger named reload when declarative zone changes: ${zoneStoreFiles.${name}}
-            ${optionalString (zoneSlaves != []) "also-notify { ${concatMapStringsSep " " (ip: "${ip};") zoneSlaves} };"}
+            ${optionalString (zoneNotify != []) "also-notify { ${concatMapStringsSep " " (ip: "${ip};") zoneNotify} };"}
             ${zone.extraConfig}
           '';
         })

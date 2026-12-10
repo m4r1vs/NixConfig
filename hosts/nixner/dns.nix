@@ -20,6 +20,7 @@ in {
     ipv4Only = true;
     queryLog.enable = true;
     defaultSlaves = [heNotifyIpv4 heSlaveIpv4];
+    defaultNotifyTargets = [heNotifyIpv4];
 
     zones = {
       "niveri.dev".text = ''
