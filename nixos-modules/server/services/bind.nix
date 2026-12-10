@@ -90,26 +90,34 @@ in {
       };
     };
 
-    systemd.tmpfiles.rules = [
-      "d /var/lib/bind 0750 named named -"
-      "d ${zoneDir} 0750 named named -"
-    ];
+    systemd = {
+      tmpfiles.rules = [
+        "d /var/lib/bind 0750 named named -"
+        "d ${zoneDir} 0750 named named -"
+      ];
 
-    # Wait for network-online.target so DHCP-assigned addresses and routes are up
-    # before named sends initial NOTIFY packets to secondaries.
-    # preStart runs as User = named; copy declarative zones into the writable
-    # zoneDir (kept writable for future RFC2136/ACME journals).
-    systemd.services.bind = {
-      after = ["network-online.target"];
-      wants = ["network-online.target"];
-      preStart = mkBefore (
-        concatStringsSep "\n" (
-          mapAttrsToList (name: storeFile: ''
-            install -m 0644 ${storeFile} ${zoneDir}/${name}.zone
-          '')
-          zoneStoreFiles
-        )
-      );
+      # Wait for network-online.target so DHCP-assigned addresses and routes are up
+      # before named sends initial NOTIFY packets to secondaries.
+      # preStart runs as User = named; copy declarative zones into the writable
+      # zoneDir (kept writable for future RFC2136/ACME journals).
+      services = {
+        bind = {
+          after = ["network-online.target"];
+          wants = ["network-online.target"];
+          preStart = mkBefore (
+            concatStringsSep "\n" (
+              mapAttrsToList (name: storeFile: ''
+                install -m 0644 ${storeFile} ${zoneDir}/${name}.zone
+              '')
+              zoneStoreFiles
+            )
+          );
+        };
+
+        fail2ban = mkIf cfg.fail2ban.enable {
+          restartTriggers = [config.environment.etc."fail2ban/filter.d/named-refused.local".source];
+        };
+      };
     };
 
     services.bind = {
@@ -188,6 +196,21 @@ in {
           '';
         })
         cfg.zones;
+    };
+
+    environment.etc."fail2ban/filter.d/named-refused.local" = mkIf cfg.fail2ban.enable {
+      text = ''
+        [Definition]
+        # BIND 9.20 logs non-authoritative refused queries as
+        # "query failed (REFUSED) for <qname>/<class>/<type> at query.c:<line>"
+        # without the trailing "denied" / "(NOTAUTH)" required by stock prefregex.
+        prefregex = ^%(__line_prefix)s(?:(?:error|info):\s*)?client(?: @\S*)? <HOST>#\S+(?: \([\S.]+\))?: <F-CONTENT>.+</F-CONTENT>\s*$
+
+        failregex = ^(?:view (?:internal|external): )?query(?: \(cache\))? .+\s(?:denied(?: \([^\)]*\))?|\(NOTAUTH\))$
+                    ^zone transfer .+\s(?:denied(?: \([^\)]*\))?|\(NOTAUTH\))$
+                    ^bad zone transfer request: '\S+/IN': non-authoritative zone\s(?:denied(?: \([^\)]*\))?|\(NOTAUTH\))$
+                    ^(?:view (?:internal|external): )?query failed \(REFUSED\) for \S+
+      '';
     };
 
     services.fail2ban = mkIf cfg.fail2ban.enable {
