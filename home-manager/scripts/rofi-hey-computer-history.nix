@@ -10,6 +10,7 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
 - `Alt+c`  : copy answer (past chat) or active thread prompt
 - `Alt+x`  : cancel selected active/queued thread (`hey-computer cancel --id <cid>`) and refresh
 - `Alt+m`  : open per-item Actions Submenu
+- `Alt+i`  : copy thread/turn ID (`#<cid>` or `#<cid> (turn #<tid>)`)
 */
 {
   pkgs,
@@ -162,6 +163,23 @@ in {
           fi
         }
 
+        copy_id_for_entry() {
+          local cid="$1"
+          local tid="$2"
+          local ref=""
+          if [ -n "$cid" ] && [ -n "$tid" ] && [ "$cid" != "$tid" ]; then
+            ref="#''${cid} (turn #''${tid})"
+          elif [ -n "$cid" ]; then
+            ref="#''${cid}"
+          elif [ -n "$tid" ]; then
+            ref="#''${tid}"
+          fi
+          if [ -n "$ref" ]; then
+            printf '%s' "$ref" | ${helpers.clipboard.copy}
+            notify_low "Ask Computer" "Copied ID ''${ref}"
+          fi
+        }
+
         render_main_menu() {
           local keep_sel="''${1:-false}"
           if [ ! -f "$state_file" ]; then
@@ -183,12 +201,12 @@ in {
 
           set_placeholder "Search history..."
           if [ -n "$search_query" ]; then
-            set_message "Search: ''${search_query} (''${item_count} hits) • Enter open • Alt+r reply • Alt+m menu"
+            set_message "Search: ''${search_query} (''${item_count} hits) • Enter open • Alt+r reply • Alt+i ID • Alt+m menu"
             printf '󰌍  Clear search (back to recent chats)\000info\037clear-search\037meta\037clear back reset recent\n'
           elif [ "$active_count" -gt 0 ]; then
-            set_message "''${active_count} active • /search • Enter open live • Alt+r reply • Alt+x cancel • Alt+m menu"
+            set_message "''${active_count} active • /search • Enter open live • Alt+r reply • Alt+i ID • Alt+x cancel • Alt+m menu"
           else
-            set_message "/search • Enter open • Alt+r reply • Alt+c copy • Alt+m menu"
+            set_message "/search • Enter open • Alt+r reply • Alt+c copy • Alt+i ID • Alt+m menu"
           fi
 
           # Pinned top section: active & queued threads in daemon order
@@ -243,7 +261,8 @@ in {
 
               (.now_ms // (now * 1000)) as $now_ms |
               (.items // [])[]
-              | ((.latest_turn_id // .id) | tostring) as $id
+              | ((.latest_turn_id // .id) | tostring) as $tid
+              | ((.conversation_id // .latest_turn_id // .id) | tostring) as $cid
               | (.origin // "typed") as $origin
               | (.lane // "thread") as $lane
               | (.status // "completed") as $status
@@ -294,8 +313,8 @@ in {
                   end
                 ) as $tail
               | (if ($rel | length) > 0 then "\($rel) · " else "" end) as $time_prefix
-              | clean("#\($id) \($origin) \($lane) \($prof) \($status) \($sched) \($proj) \($date) \(.title // .request // "") \($raw_prev)") as $meta
-              | "\($icon)  \($time_prefix)\($proj_badge)\($title)\($tail)\($turn_badge)\u0000info\u001fchat:\($id)\u001fmeta\u001f\($meta)"
+              | clean("#\($cid) #\($tid) \($origin) \($lane) \($prof) \($status) \($sched) \($proj) \($date) \(.title // .request // "") \($raw_prev)") as $meta
+              | "\($icon)  \($time_prefix)\($proj_badge)\($title)\($tail)\($turn_badge)\u0000info\u001fchat:\($cid):\($tid)\u001fmeta\u001f\($meta)"
             ' "$state_file" 2>/dev/null || true
           elif [ "$active_count" -eq 0 ] && [ -z "$search_query" ]; then
             printf '󰚩  Ask Computer…  (no conversations yet)\000info\037open-ask\n'
@@ -328,11 +347,13 @@ in {
           printf '󱓞  Steer Now (Interrupt & Redirect)\000info\037active-steer:%s\n' "$cid"
           printf '󰜺  Cancel Thread #%s\000info\037active-cancel:%s\n' "$cid" "$cid"
           printf '󰆏  Copy Prompt\000info\037active-copy-prompt:%s\n' "$tid"
+          printf '󰌷  Copy Thread ID\000info\037active-copy-id:%s:%s\n' "$cid" "$tid"
           printf '󰌍  Back\000info\037back\n'
         }
 
         render_chat_submenu() {
-          local turn_id="$1"
+          local cid="$1"
+          local turn_id="$2"
           local title=""
           if [ -f "$state_file" ]; then
             title=$(jq -r --argjson id "$turn_id" '
@@ -343,17 +364,23 @@ in {
             ' "$state_file" 2>/dev/null | head -n 1 || true)
           fi
 
-          printf '\000data\037chat-menu:%s\n' "$turn_id"
+          local id_label="#''${cid}"
+          if [ -n "$cid" ] && [ -n "$turn_id" ] && [ "$cid" != "$turn_id" ]; then
+            id_label="#''${cid} (turn #''${turn_id})"
+          fi
+
+          printf '\000data\037chat-menu:%s:%s\n' "$cid" "$turn_id"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
           set_placeholder "Chat action..."
-          set_message "Chat #''${turn_id}''${title:+ • $title}"
+          set_message "Chat ''${id_label}''${title:+ • $title}"
 
           printf '󰕮  Open in Viewer\000info\037chat-open:%s\n' "$turn_id"
           printf '󰏫  Open & Focus Follow-up Composer\000info\037chat-composer:%s\n' "$turn_id"
           printf '󰑚  Reply via Rofi Ask\000info\037chat-reply:%s\n' "$turn_id"
           printf '󰆏  Copy Answer\000info\037chat-copy-answer:%s\n' "$turn_id"
           printf '󰅍  Copy Prompt\000info\037chat-copy-prompt:%s\n' "$turn_id"
+          printf '󰌷  Copy Thread ID (%s)\000info\037chat-copy-id:%s:%s\n' "$id_label" "$cid" "$turn_id"
           printf '󰌍  Back\000info\037back\n'
         }
 
@@ -389,7 +416,9 @@ in {
             exit 0
             ;;
           chat:*)
-            launch_rofi_ask "''${info#chat:}"
+            rest="''${info#chat:}"
+            tid="''${rest#*:}"
+            launch_rofi_ask "$tid"
             exit 0
             ;;
           *)
@@ -403,7 +432,8 @@ in {
         if [ "$retv" -eq 11 ]; then
           case "$info" in
           chat:*)
-            turn_id="''${info#chat:}"
+            rest="''${info#chat:}"
+            turn_id="''${rest#*:}"
             copy_answer_for_id "$turn_id"
             exit 0
             ;;
@@ -444,7 +474,10 @@ in {
         if [ "$retv" -eq 13 ]; then
           case "$info" in
           chat:*)
-            render_chat_submenu "''${info#chat:}"
+            rest="''${info#chat:}"
+            cid="''${rest%%:*}"
+            tid="''${rest#*:}"
+            render_chat_submenu "$cid" "$tid"
             exit 0
             ;;
           active:*)
@@ -452,6 +485,30 @@ in {
             cid="''${rest%%:*}"
             tid="''${rest#*:}"
             render_active_submenu "$cid" "$tid"
+            exit 0
+            ;;
+          *)
+            render_main_menu "true"
+            exit 0
+            ;;
+          esac
+        fi
+
+        # ROFI_RETV=14 -> kb-custom-5 (Alt+i): Copy thread/turn ID
+        if [ "$retv" -eq 14 ]; then
+          case "$info" in
+          chat:*)
+            rest="''${info#chat:}"
+            cid="''${rest%%:*}"
+            tid="''${rest#*:}"
+            copy_id_for_entry "$cid" "$tid"
+            exit 0
+            ;;
+          active:*)
+            rest="''${info#active:}"
+            cid="''${rest%%:*}"
+            tid="''${rest#*:}"
+            copy_id_for_entry "$cid" "$tid"
             exit 0
             ;;
           *)
@@ -470,7 +527,9 @@ in {
           exit 0
           ;;
         chat:*)
-          open_viewer_turn "''${info#chat:}"
+          rest="''${info#chat:}"
+          tid="''${rest#*:}"
+          open_viewer_turn "$tid"
           exit 0
           ;;
         clear-search)
@@ -518,6 +577,13 @@ in {
           copy_prompt_for_id "active" "''${info#active-copy-prompt:}"
           exit 0
           ;;
+        active-copy-id:*)
+          rest="''${info#active-copy-id:}"
+          cid="''${rest%%:*}"
+          tid="''${rest#*:}"
+          copy_id_for_entry "$cid" "$tid"
+          exit 0
+          ;;
         chat-open:*)
           open_viewer_turn "''${info#chat-open:}"
           exit 0
@@ -536,6 +602,13 @@ in {
           ;;
         chat-copy-prompt:*)
           copy_prompt_for_id "chat" "''${info#chat-copy-prompt:}"
+          exit 0
+          ;;
+        chat-copy-id:*)
+          rest="''${info#chat-copy-id:}"
+          cid="''${rest%%:*}"
+          tid="''${rest#*:}"
+          copy_id_for_entry "$cid" "$tid"
           exit 0
           ;;
         *)
