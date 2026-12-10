@@ -21,6 +21,14 @@ in {
     };
     services = {
       fail2ban.enable = true;
+      journald.settings.Journal = {
+        MaxRetentionSec = lib.mkDefault "30day";
+        MaxFileSec = lib.mkDefault "1day";
+        SystemMaxUse = lib.mkDefault "4G";
+        SystemKeepFree = lib.mkDefault "5G";
+        SystemMaxFileSize = lib.mkDefault "128M";
+        Compress = lib.mkDefault "yes";
+      };
       openssh = {
         enable = true;
         ports = [22];

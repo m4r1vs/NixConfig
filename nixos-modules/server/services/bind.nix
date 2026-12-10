@@ -64,6 +64,8 @@ in {
       description = "Ban persistent scanners triggering BIND refused/security logs on port 53.";
     };
 
+    queryLog.enable = mkEnableOption "Log incoming DNS queries to syslog/journald.";
+
     zones = mkOption {
       type = types.attrsOf zoneSubmodule;
       default = {};
@@ -93,16 +95,22 @@ in {
       "d ${zoneDir} 0750 named named -"
     ];
 
+    # Wait for network-online.target so DHCP-assigned addresses and routes are up
+    # before named sends initial NOTIFY packets to secondaries.
     # preStart runs as User = named; copy declarative zones into the writable
     # zoneDir (kept writable for future RFC2136/ACME journals).
-    systemd.services.bind.preStart = mkBefore (
-      concatStringsSep "\n" (
-        mapAttrsToList (name: storeFile: ''
-          install -m 0644 ${storeFile} ${zoneDir}/${name}.zone
-        '')
-        zoneStoreFiles
-      )
-    );
+    systemd.services.bind = {
+      after = ["network-online.target"];
+      wants = ["network-online.target"];
+      preStart = mkBefore (
+        concatStringsSep "\n" (
+          mapAttrsToList (name: storeFile: ''
+            install -m 0644 ${storeFile} ${zoneDir}/${name}.zone
+          '')
+          zoneStoreFiles
+        )
+      );
+    };
 
     services.bind = {
       enable = true;
@@ -162,6 +170,7 @@ in {
           };
           category security { security_syslog; };
           category rate-limit { security_syslog; };
+          ${optionalString cfg.queryLog.enable "category queries { security_syslog; };"}
         };
       '';
 

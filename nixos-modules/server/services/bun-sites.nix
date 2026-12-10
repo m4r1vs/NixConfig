@@ -77,6 +77,11 @@ with lib; let
         default = [];
         description = "Additional systemd units this site requires.";
       };
+      timeoutStopSec = mkOption {
+        type = types.singleLineStr;
+        default = "10s";
+        description = "Maximum time systemd waits for graceful SIGTERM shutdown before SIGKILL.";
+      };
       sshDeployKeys = mkOption {
         type = types.listOf types.singleLineStr;
         default = [];
@@ -153,6 +158,7 @@ in {
             ExecStart = "${profilesDir}/${name}/bin/${site.binary}";
             Restart = "always";
             RestartSec = "2s";
+            TimeoutStopSec = site.timeoutStopSec;
             RuntimeDirectory = "site-${name}";
             RuntimeDirectoryMode = "0755";
             UMask = "0000";
@@ -182,8 +188,14 @@ in {
     services.nginx = {
       enable = true;
       enableReload = true;
+      logError = "stderr info";
       additionalModules = [pkgs.nginxModules.brotli];
       commonHttpConfig = ''
+        log_format detailed '$remote_addr - $remote_user [$time_local] "$request" '
+                            '$status $body_bytes_sent "$http_referer" "$http_user_agent" '
+                            'host="$host" rt=$request_time urt="$upstream_response_time" '
+                            'ust="$upstream_status" ssl="$ssl_protocol/$ssl_cipher"';
+        access_log /var/log/nginx/access.log detailed;
         brotli on;
         brotli_static on;
         brotli_types *;
@@ -221,6 +233,13 @@ in {
           cfg.sites
         )
       );
+    };
+
+    # Align nginx log rotation with journald's 30-day retention (NixOS defaults to 26 weeks).
+    services.logrotate.settings.nginx = {
+      frequency = "daily";
+      rotate = 30;
+      maxsize = "100M";
     };
   };
 }
