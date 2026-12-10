@@ -145,9 +145,9 @@ in {
 
           if [ -n "$prompt_text" ]; then
             printf '%s' "$prompt_text" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied prompt (#''${turn_id})"
+            notify_low "Ask Computer" "Copied prompt"
           else
-            notify_low "Ask Computer" "No prompt found for #''${turn_id}"
+            notify_low "Ask Computer" "No prompt found"
           fi
         }
 
@@ -157,9 +157,9 @@ in {
           if ans=$(${heyComputer} recall --id "$turn_id" --json 2>/dev/null | jq -r '.answer // ""' 2>/dev/null) \
             && [ -n "$ans" ]; then
             printf '%s' "$ans" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied answer (#''${turn_id})"
+            notify_low "Ask Computer" "Copied answer"
           else
-            notify_low "Ask Computer" "No answer to copy for #''${turn_id}"
+            notify_low "Ask Computer" "No answer to copy"
           fi
         }
 
@@ -176,7 +176,7 @@ in {
           fi
           if [ -n "$ref" ]; then
             printf '%s' "$ref" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied ID ''${ref}"
+            notify_low "Ask Computer" "Copied thread ID"
           fi
         }
 
@@ -458,7 +458,7 @@ in {
             cid="''${rest%%:*}"
             ${heyComputer} cancel --id "$cid" >/dev/null 2>&1 || true
             wake_watcher
-            notify_low "Ask Computer" "Cancelled thread #''${cid}"
+            notify_low "Ask Computer" "Cancelled thread"
             fetch_state ""
             render_main_menu "false"
             exit 0
@@ -568,7 +568,7 @@ in {
           cid="''${info#active-cancel:}"
           ${heyComputer} cancel --id "$cid" >/dev/null 2>&1 || true
           wake_watcher
-          notify_low "Ask Computer" "Cancelled thread #''${cid}"
+          notify_low "Ask Computer" "Cancelled thread"
           fetch_state ""
           render_main_menu "false"
           exit 0
