@@ -108,11 +108,15 @@
       fi
     done < <(${pkgs.systemd}/bin/systemctl list-units --state=activating --no-legend --plain | ${pkgs.gawk}/bin/awk '{print $1}')
 
-    # 3. Core services that must stay active (skip transient reloads or active comin switches)
+    # 3. Core services that must stay active (skip transient reloads, active comin switches, or CI deploys)
     comin_json=$(${config.services.comin.package}/bin/comin status --json 2>/dev/null || true)
     comin_deploying=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '.deployer.is_deploying // false' 2>/dev/null || echo "false")
+    ci_deploying=false
+    if ${pkgs.procps}/bin/pgrep -u deploy >/dev/null 2>&1; then
+      ci_deploying=true
+    fi
 
-    if [ "$comin_deploying" != "true" ]; then
+    if [ "$comin_deploying" != "true" ] && [ "$ci_deploying" != "true" ]; then
       required_units=(
         nginx.service
         bind.service
@@ -127,6 +131,12 @@
       for unit in "''${required_units[@]}"; do
         state=$(${pkgs.systemd}/bin/systemctl is-active "$unit" 2>/dev/null || true)
         if [ "$state" != "active" ] && [ "$state" != "reloading" ]; then
+          if [ "$state" = "activating" ]; then
+            restarts=$(${pkgs.systemd}/bin/systemctl show "$unit" -p NRestarts --value 2>/dev/null || echo "0")
+            if [ "''${restarts:-0}" -lt 2 ] 2>/dev/null; then
+              continue
+            fi
+          fi
           current_issues["$unit"]="state=$state"
         fi
       done

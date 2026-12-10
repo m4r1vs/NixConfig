@@ -32,6 +32,6 @@
     }
   ],
   "alertStrategy": {
-    "autoClose": "86400s"
+    "autoClose": "1800s"
   }
 }
