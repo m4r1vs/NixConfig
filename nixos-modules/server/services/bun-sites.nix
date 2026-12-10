@@ -199,6 +199,9 @@ in {
         brotli on;
         brotli_static on;
         brotli_types *;
+        proxy_buffer_size 16k;
+        proxy_buffers 16 64k;
+        proxy_busy_buffers_size 128k;
       '';
       recommendedOptimisation = true;
       recommendedProxySettings = true;
