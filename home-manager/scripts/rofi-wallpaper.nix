@@ -1,64 +1,112 @@
 {
+  helpers,
   pkgs,
   scripts,
   lib,
   host,
   ...
 }: {
-  rofi-wallpaper = pkgs.writeShellScript "rofi-wallpaper" ''
-    WALLPAPER_DIR="$HOME/Pictures/Wallpapers"
-    mkdir -p "$WALLPAPER_DIR"
+  rofi-wallpaper = helpers.mkScript {
+    name = "rofi-wallpaper";
+    runtimeInputs = [pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.imagemagick];
+    text = ''
+      WALLPAPER_DIR="$HOME/Pictures/Wallpapers"
+      THUMB_DIR="''${XDG_CACHE_HOME:-$HOME/.cache}/rofi-wallpaper-thumbs"
+      mkdir -p "$WALLPAPER_DIR" "$THUMB_DIR"
 
-    # Construct options with icons for rofi
-    OPTIONS=""
-    FILES=()
-    for file in "$WALLPAPER_DIR"/*; do
-        [ -e "$file" ] || continue
+      FILES=()
+      NAMES=()
+      THUMBS=()
+      MISSING=()
+      for file in "$WALLPAPER_DIR"/*; do
+        [ -f "$file" ] || continue
         filename=$(basename "$file")
-        case "$filename" in
-            *.jpg|*.jpeg|*.png|*.webp|*.gif|*.heic|*.HEIC)
-                display_name=$(echo "$filename" | sed -E 's/\.[^.]+$//; s/[_-]/ /g')
-                FILES+=("$filename")
-                if [ -z "$OPTIONS" ]; then
-                    OPTIONS="$display_name\0icon\x1f$file"
-                else
-                    OPTIONS="$OPTIONS\n$display_name\0icon\x1f$file"
-                fi
-                ;;
+        case "''${filename,,}" in
+          *.jpg|*.jpeg|*.png|*.webp|*.gif|*.heic)
+            display_name=$(printf '%s' "$filename" | sed -E 's/\.[^.]+$//; s/[_-]/ /g')
+            thumb="$THUMB_DIR/$filename.jpg"
+            FILES+=("$filename")
+            NAMES+=("$display_name")
+            THUMBS+=("$thumb")
+            if [ ! -s "$thumb" ] || [ "$file" -nt "$thumb" ]; then
+              MISSING+=("$file")
+            fi
+            ;;
         esac
-    done
+      done
 
-    CHOICE_INDEX=$(echo -e "$OPTIONS" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Wallpaper" \
-        -format i \
-        -show-icons \
-        -theme-str "mainbox { padding: 15% 25%; } listview { dynamic: true; columns: 3; lines: 4; spacing: 20px; layout: vertical; flow: horizontal; } element { orientation: vertical; padding: 10px; } element-icon { size: 200px; } element-text { enabled: true; horizontal-align: 0.5; } icon-current-entry { enabled: false; } inputbar { padding: 0 0 20px 0; }")
-
-    if [ -z "$CHOICE_INDEX" ] || [ "$CHOICE_INDEX" -lt 0 ]; then
+      if [ "''${#FILES[@]}" -eq 0 ]; then
         exit 0
-    fi
+      fi
 
-    CHOICE="''${FILES[$CHOICE_INDEX]}"
-    WALLPAPER="$WALLPAPER_DIR/$CHOICE"
-    if [ -f "$WALLPAPER" ]; then
+      # Generate missing or outdated ~200p thumbnails in parallel
+      if [ "''${#MISSING[@]}" -gt 0 ]; then
+        jobs=$(nproc 2>/dev/null || echo 4)
+        if [ "$jobs" -gt 8 ]; then
+          jobs=8
+        fi
+        printf '%s\0' "''${MISSING[@]}" | THUMB_DIR="$THUMB_DIR" xargs -0 -n 1 -P "$jobs" \
+          ${pkgs.runtimeShell} -c '
+            src="$1"
+            out="$THUMB_DIR/$(basename "$src").jpg"
+            tmp=$(mktemp "$THUMB_DIR/.thumb.XXXXXX") || exit 0
+            if magick -quiet -define jpeg:size=720x400 "''${src}[0]" -auto-orient -thumbnail "360x200>" -quality 85 "jpg:$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+              mv -f "$tmp" "$out"
+            else
+              rm -f "$tmp"
+            fi
+          ' _ || true
+      fi
+
+      # Prune cached thumbnails whose source wallpaper was removed
+      for thumb in "$THUMB_DIR"/*.jpg; do
+        [ -e "$thumb" ] || continue
+        base=$(basename "$thumb")
+        if [ ! -f "$WALLPAPER_DIR/''${base%.jpg}" ]; then
+          rm -f "$thumb" || true
+        fi
+      done
+
+      CHOICE_INDEX=$(
+        for i in "''${!FILES[@]}"; do
+          icon="''${THUMBS[$i]}"
+          if [ ! -s "$icon" ]; then
+            icon="$WALLPAPER_DIR/''${FILES[$i]}"
+          fi
+          printf '%s\0icon\x1f%s\n' "''${NAMES[$i]}" "$icon"
+        done | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Wallpaper" \
+          -format i \
+          -show-icons \
+          -theme-str "mainbox { padding: 15% 25%; } listview { dynamic: true; columns: 3; lines: 4; spacing: 20px; layout: vertical; flow: horizontal; } element { orientation: vertical; padding: 10px; } element-icon { size: 200px; } element-text { enabled: true; horizontal-align: 0.5; } icon-current-entry { enabled: false; } inputbar { padding: 0 0 20px 0; }" || true
+      )
+
+      if [[ -z "$CHOICE_INDEX" || ! "$CHOICE_INDEX" =~ ^[0-9]+$ || "$CHOICE_INDEX" -ge "''${#FILES[@]}" ]]; then
+        exit 0
+      fi
+
+      CHOICE="''${FILES[$CHOICE_INDEX]}"
+      WALLPAPER="$WALLPAPER_DIR/$CHOICE"
+      if [ -f "$WALLPAPER" ]; then
         ${scripts.custom-wallpaper-theme} "$CHOICE"
-        ${scripts.nixos-notify} -u low -e -i "$WALLPAPER" -h string:synchronous:wallpaper-change -t 1800 "New Wallpaper:" "$CHOICE"
+        ${scripts.nixos-notify} -u low -e -i "$WALLPAPER" -h string:synchronous:wallpaper-change -t 1800 "New Wallpaper:" "$CHOICE" || true
         ln -sfn "$WALLPAPER" "$HOME/.active_wallpaper.jpg"
         ${
-      if host.isDarwin
-      then ''
-        /usr/bin/osascript <<EOF
-        tell application "System Events"
-            set desktopCount to count of desktops
-            repeat with i from 1 to desktopCount
-                set picture of desktop i to POSIX file "$WALLPAPER"
-            end repeat
-        end tell
-        EOF
-      ''
-      else ''
-        ${lib.getExe pkgs.awww} img "$WALLPAPER" --transition-type none
-      ''
-    }
-    fi
-  '';
+        if host.isDarwin
+        then ''
+          /usr/bin/osascript <<EOF
+          tell application "System Events"
+              set desktopCount to count of desktops
+              repeat with i from 1 to desktopCount
+                  set picture of desktop i to POSIX file "$WALLPAPER"
+              end repeat
+          end tell
+          EOF
+        ''
+        else ''
+          ${lib.getExe pkgs.awww} img "$WALLPAPER" --transition-type none
+        ''
+      }
+      fi
+    '';
+  };
 }
