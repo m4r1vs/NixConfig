@@ -136,6 +136,7 @@ in {
       default = {
         ".claude-wrapped" = "";
         ".-wrapped" = "";
+        ".opencode-wrapp" = "";
         "\," = "󰸣";
         "python.*" = "󰌠";
         agy = "󱜙";
@@ -158,7 +159,6 @@ in {
         nix = "󱄅";
         node = "";
         nvim = "";
-        opencode = "󱚣";
         postgres = "";
         rustc = "";
         rustup = "";
