@@ -25,7 +25,7 @@ in {
   services.postgresql = {
     enable = true;
     # Pinned explicitly so nixpkgs bumps never trigger an unexpected major upgrade.
-    package = pkgs.postgresql_17;
+    package = pkgs.postgresql_18;
     enableTCPIP = false;
     ensureDatabases = ["terratracker"];
     ensureUsers = [
