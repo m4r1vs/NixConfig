@@ -58,6 +58,7 @@ in {
           done < <(${pkgs.playerctl}/bin/playerctl -a --follow metadata --format '{{playerName}} {{status}} {{title}} {{mpris:artUrl}}')
           exit 1 # playerctl died, let systemd restart us
         '';
+        ExecStopPost = "${scripts.mpris-hyprlock} --clear-cache";
         Restart = "on-failure";
         RestartSec = 5;
       };
@@ -234,12 +235,14 @@ in {
         ];
         image = [
           {
+            # Preloaded at startup from the stable path maintained by
+            # hyprlock-mpris-cache and polled by mtime (no reload_cmd).
+            path = "${config.xdg.cacheHome}/hyprlock-art/current";
             size = 82;
             rounding = 5;
             border_size = 0;
             rotate = 0;
-            reload_time = 15;
-            reload_cmd = capped "${scripts.mpris-hyprlock} --read arturl";
+            reload_time = 2;
             position = "24, -21";
             halign = "left";
             valign = "top";
