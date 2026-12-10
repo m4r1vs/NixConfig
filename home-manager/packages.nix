@@ -75,7 +75,6 @@ in {
           gnome-decoder # qr code generator
           gnome-font-viewer # View Fonts
           gnome-network-displays # airplay, chromecast, miracast
-          gnome-weather # weather forecast
           hyprcursor # hyprcursor-util: create and convert Hyprland cursor themes
           hyprpicker # color picker
           inkscape-with-extensions # maxxed out inkscape
