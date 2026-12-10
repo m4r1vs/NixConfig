@@ -206,7 +206,16 @@ in {
       recommendedGzipSettings = true;
 
       virtualHosts = mkMerge (
-        concatLists (
+        [
+          {
+            "_" = {
+              default = true;
+              rejectSSL = true;
+              locations."/".return = "444";
+            };
+          }
+        ]
+        ++ concatLists (
           mapAttrsToList (
             name: site:
               [
