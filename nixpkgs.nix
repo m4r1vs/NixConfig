@@ -46,7 +46,7 @@ in {
         From master Nixpkgs
         */
 
-        inherit (pkgsMaster) claude-code claude-agent-acp antigravity-cli opencode;
+        inherit (pkgsMaster) claude-code claude-agent-acp antigravity-cli;
 
         /*
         Platform adaptations
@@ -91,6 +91,26 @@ in {
                   oldAttrs.buildCommand;
               })
           else prev.prismlauncher;
+
+        # Temporary override until opencode >= 2.5.1 (enables Google AI Ultra plan sign-in)
+        # lands in nixpkgs_master; once it does, move opencode back into `inherit (pkgsMaster)`.
+        opencode =
+          if lib.versionOlder pkgsMaster.opencode.version "2.5.1"
+          then
+            pkgsMaster.opencode.overrideAttrs (finalAttrs: oldAttrs: {
+              version = "2.5.1";
+              src = pkgsMaster.fetchFromGitHub {
+                owner = "anomalyco";
+                repo = "opencode";
+                tag = "v${finalAttrs.version}";
+                hash = "sha256-X+eH+8sXI22E69d5zDWLtISmPag/T/32Q8qt7euEM2c=";
+              };
+              bunDeps = oldAttrs.bunDeps.overrideAttrs {
+                inherit (finalAttrs) version src;
+                outputHash = "sha256-JD3M2ZXdpoOSLM6KawcIaSvYvPe0FDRtvhLalgnf3pA=";
+              };
+            })
+          else pkgsMaster.opencode;
 
         # Temporary override until netbird >= 0.85.0 lands in nixos-unstable (and nixpkgs).
         netbird =
