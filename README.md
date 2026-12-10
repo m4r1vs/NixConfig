@@ -48,7 +48,12 @@ There is also a concept of primary and secondary color. These are defined per-wa
 
 ## Server
 
-Server modules (Minecraft Server, GitLab Runners, Bind DNS, ACME, binary cache) are defined in `./nixos-modules/server/`.
+Server modules (push-deployed Bun/SvelteKit sites, Bind DNS, ACME, binary cache, GitLab Runners, Minecraft) are defined in `./nixos-modules/server/` and deployed on `nixner` (GCP, managed via `comin` GitOps):
+
+- [Deployment & Server Architecture](./nixos-modules/server/docs/DEPLOYMENT.md)
+- [Hosting Bun/SvelteKit Apps (`bun-sites`)](./nixos-modules/server/docs/BUN-APPS.md)
+- [PostgreSQL & GCS Backups](./nixos-modules/server/docs/POSTGRES.md)
+
 There are also slim Kubernetes-focused hosts `kubenix` (`./hosts/kubenix/`) that are synced to my ArgoCD App of Apps in [argo-apps](https://github.com/m4r1vs/argo-apps).
 
 ## Secure Boot

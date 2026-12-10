@@ -32,7 +32,7 @@ in {
           "@admin"
         ];
         # trusted-substituters only allowlists caches; this list is what gets queried.
-        # TODO: add https://nix-cache.niveri.dev once nixner and its DNS are back.
+        # TODO: add https://nix-cache.niveri.dev once configured.server.services.cache is re-enabled on nixner.
         substituters = [
           "https://nix-community.cachix.org"
         ];
