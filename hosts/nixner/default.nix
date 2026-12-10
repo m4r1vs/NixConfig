@@ -21,6 +21,7 @@ in {
     ./disks.nix
     ./dns.nix
     ./hardware-configuration.nix
+    ./postgres.nix
     ./sites.nix
   ];
 

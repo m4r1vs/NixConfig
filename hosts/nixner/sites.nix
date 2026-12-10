@@ -23,6 +23,21 @@
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ8hD2rMm3A50zX9vDwOc8xkxhke5Vq8fS0+jMHKmTzH deploy-josis-art@gitlab-ci"
         ];
       };
+      terratracker = {
+        domain = "terratracker.niveri.dev";
+        binary = "terratracker-server";
+        user = "terratracker";
+        after = ["postgresql.service"];
+        requires = ["postgresql.service"];
+        environment = {
+          DATABASE_URL = "postgresql://terratracker@/terratracker?host=/run/postgresql";
+          RP_ID = "terratracker.niveri.dev";
+          RP_ORIGIN = "https://terratracker.niveri.dev";
+        };
+        sshDeployKeys = [
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFyoep0X3DroUgq99UhxUJ2fQz4XQeCH3TRUhD/47TdB deploy-terratracker@gitlab-ci"
+        ];
+      };
     };
   };
 }

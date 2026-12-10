@@ -57,6 +57,26 @@ with lib; let
         default = name;
         description = "Executable name under `<store-path>/bin/`.";
       };
+      user = mkOption {
+        type = types.nullOr types.singleLineStr;
+        default = null;
+        description = "Static system user/group to run as (uses DynamicUser when null).";
+      };
+      environment = mkOption {
+        type = types.attrsOf types.str;
+        default = {};
+        description = "Additional environment variables passed to the service.";
+      };
+      after = mkOption {
+        type = types.listOf types.singleLineStr;
+        default = [];
+        description = "Additional systemd units this site starts after.";
+      };
+      requires = mkOption {
+        type = types.listOf types.singleLineStr;
+        default = [];
+        description = "Additional systemd units this site requires.";
+      };
       sshDeployKeys = mkOption {
         type = types.listOf types.singleLineStr;
         default = [];
@@ -117,27 +137,38 @@ in {
     systemd.services = mapAttrs' (name: site:
       nameValuePair "site-${name}" {
         description = "Bun SvelteKit site (${site.domain})";
-        after = ["network.target"];
+        after = ["network.target"] ++ site.after;
+        inherit (site) requires;
         wantedBy = ["multi-user.target"];
         unitConfig.ConditionPathExists = "${profilesDir}/${name}/bin/${site.binary}";
-        serviceConfig = {
-          ExecStart = "${profilesDir}/${name}/bin/${site.binary}";
-          Restart = "always";
-          RestartSec = "2s";
-          DynamicUser = true;
-          RuntimeDirectory = "site-${name}";
-          RuntimeDirectoryMode = "0755";
-          UMask = "0000";
-          PrivateTmp = true;
-          ProtectHome = true;
-          NoNewPrivileges = true;
-          ProtectSystem = "strict";
-          Environment = [
-            "NODE_ENV=production"
-            "ORIGIN=https://${site.domain}"
-            "SOCKET_PATH=/run/site-${name}/server.sock"
-          ];
-        };
+        environment =
+          {
+            NODE_ENV = "production";
+            ORIGIN = "https://${site.domain}";
+            SOCKET_PATH = "/run/site-${name}/server.sock";
+          }
+          // site.environment;
+        serviceConfig =
+          {
+            ExecStart = "${profilesDir}/${name}/bin/${site.binary}";
+            Restart = "always";
+            RestartSec = "2s";
+            RuntimeDirectory = "site-${name}";
+            RuntimeDirectoryMode = "0755";
+            UMask = "0000";
+            PrivateTmp = true;
+            ProtectHome = true;
+            NoNewPrivileges = true;
+            ProtectSystem = "strict";
+          }
+          // (
+            if site.user == null
+            then {DynamicUser = true;}
+            else {
+              User = site.user;
+              Group = site.user;
+            }
+          );
       })
     cfg.sites;
 
