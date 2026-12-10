@@ -159,6 +159,7 @@ in {
         nix = "󱄅";
         node = "";
         nvim = "";
+        opencode = "";
         postgres = "";
         rustc = "";
         rustup = "";
