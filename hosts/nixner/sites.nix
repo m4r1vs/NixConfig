@@ -7,6 +7,7 @@
         redirectDomains = [
           "niveri.dev"
           "niveri.de"
+          "marius.niveri.de"
         ];
         binary = "homepage-server";
         sshDeployKeys = [
