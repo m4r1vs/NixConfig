@@ -66,12 +66,15 @@ in {
         $ORIGIN josis.art.
         $TTL    1h
         @               IN  SOA     ns1.niveri.dev. hostmaster.josis.art. (
-                                      2026121002 ; Serial (YYYYMMDDNN)
+                                      2026121003 ; Serial (YYYYMMDDNN)
                                       15m        ; Refresh
                                       5m         ; Retry
                                       1w         ; Expire
                                       1h)        ; Negative Cache TTL
         ${commonNs}
+
+        ; Google site verification
+        @               IN  TXT     "google-site-verification=A0QiLoC-98NAwvsVrVtETfk4HBbieZ8Ch7veO3tyLWk"
 
         ; Hosted on nixner
         @               IN  A       ${ipv4}
