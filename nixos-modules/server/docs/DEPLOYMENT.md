@@ -27,6 +27,7 @@ flowchart LR
 See also:
 - [Hosting Bun/SvelteKit Apps (`bun-sites`)](./BUN-APPS.md) — module options, Nix packaging patterns, and onboarding a new site
 - [PostgreSQL & GCS Backups](./POSTGRES.md) — database layout, peer auth, automated backups, and restore runbooks
+- [Off-Host Alerting & Billing Protection](./ALERTING.md) — GCP Cloud Monitoring uptime checks, log-based alerts, egress spike alerts, and billing budget
 
 ---
 
@@ -34,7 +35,9 @@ See also:
 
 | File | Responsibility |
 | :--- | :--- |
-| [`hosts/nixner/default.nix`](../../../hosts/nixner/default.nix) | `comin` GitOps (loopback metrics exporter) + post-deploy GC, guarded nightly auto-reboot (`04:30`) + `systemd-boot` boot counting & `softdog` watchdog, `configured.server.enable`, `zramSwap`, slim closure settings, passwordless `wheel` sudo |
+| [`hosts/nixner/default.nix`](../../../hosts/nixner/default.nix) | `comin` GitOps (loopback metrics exporter) + post-deploy GC & failure hook, guarded nightly auto-reboot (`04:30`) + `systemd-boot` boot counting & `softdog` watchdog, `configured.server.enable`, `zramSwap`, slim closure settings, passwordless `wheel` sudo |
+| [`hosts/nixner/alerting.nix`](../../../hosts/nixner/alerting.nix) | Zero-daemon `gcp-log-event` emitter (`entries:write` via GCE metadata OAuth), 2-min service/`comin` health check, `OnFailure` hooks, and boot-rollback detector |
+| [`hosts/nixner/gcp-alerting/`](../../../hosts/nixner/gcp-alerting/) | Reproducible GCP Cloud Monitoring policy JSONs + idempotent `apply.sh` (uptime checks, log-based alerts, egress spike alert, €100/mo billing budget) |
 | [`hosts/nixner/hardware-configuration.nix`](../../../hosts/nixner/hardware-configuration.nix) | `headless` + `qemu-guest` profiles, `boot.growPartition`, `softdog` watchdog module, serial console (`ttyS0`), DHCP (`noarp`) with `ens4` MTU `1460` (GCP VPC default) |
 | [`hosts/nixner/disks.nix`](../../../hosts/nixner/disks.nix) | `disko` GPT layout on `/dev/sda` (500 MiB vfat `/boot` ESP + ext4 `/`) |
 | [`hosts/nixner/dns.nix`](../../../hosts/nixner/dns.nix) | Authoritative IPv4 BIND zones (`niveri.dev`, `niveri.de`, `josis.art`) via [`bind.nix`](../services/bind.nix) with Hurricane Electric secondaries (`ns2-5.he.net`) |
