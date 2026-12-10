@@ -37,7 +37,6 @@ fi
 ensure_uptime_check() {
   local display_name="$1"
   local host="$2"
-  local mode="$3" # 2xx or 301
 
   local existing
   existing=$(gcloud monitoring uptime list-configs \
@@ -50,13 +49,8 @@ ensure_uptime_check() {
     return
   fi
 
-  local status_flag
-  if [ "$mode" = "301" ]; then
-    status_flag="--status-codes=301"
-  else
-    status_flag="--status-classes=2xx"
-  fi
-
+  # GCP Uptime Checks automatically follow HTTP redirects, so redirect domains
+  # (e.g. niveri.de -> marius.niveri.dev) also verify TLS + redirect + final 2xx.
   gcloud monitoring uptime create "$display_name" \
     --project="$PROJECT" \
     --resource-type=uptime-url \
@@ -65,7 +59,7 @@ ensure_uptime_check() {
     --port=443 \
     --path="/" \
     --validate-ssl=true \
-    "$status_flag" \
+    --status-classes=2xx \
     --period=1 \
     --timeout=10 \
     --regions=europe,usa-virginia,usa-oregon \
@@ -74,10 +68,10 @@ ensure_uptime_check() {
 }
 
 echo "==> Ensuring external HTTPS uptime checks"
-ensure_uptime_check "nixner: marius.niveri.dev" "marius.niveri.dev" "2xx"
-ensure_uptime_check "nixner: josis.art" "josis.art" "2xx"
-ensure_uptime_check "nixner: terratracker.niveri.dev" "terratracker.niveri.dev" "2xx"
-ensure_uptime_check "nixner: niveri.de" "niveri.de" "301"
+ensure_uptime_check "nixner: marius.niveri.dev" "marius.niveri.dev"
+ensure_uptime_check "nixner: josis.art" "josis.art"
+ensure_uptime_check "nixner: terratracker.niveri.dev" "terratracker.niveri.dev"
+ensure_uptime_check "nixner: niveri.de" "niveri.de"
 
 echo "==> Ensuring alert policies"
 for policy_file in "$SCRIPT_DIR"/policy-*.json; do
