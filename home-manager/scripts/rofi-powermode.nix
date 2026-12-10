@@ -66,7 +66,7 @@
 
       options="$performance\n$auto\n$light\n$very_light"
 
-      chosen="$(echo -e "$options" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Power Mode" -mesg "$mesg" -theme-str "entry {placeholder:\"Select Power Profile...\";}mainbox{padding: 40% 40%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}" || true)"
+      chosen="$(echo -e "$options" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Power Mode" -mesg "$mesg" -theme-str "entry {placeholder:\"Select Power Profile...\";}mainbox{padding: 34% 40%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}" || true)"
 
       case "$chosen" in
         "$performance")
