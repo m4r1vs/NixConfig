@@ -65,6 +65,20 @@ with lib; let
     if config.programs.mcp.enable
     then mapAttrs toOpencodeV2McpServer config.programs.mcp.servers
     else {};
+
+  # Skills auto-discovered from ~/.claude/skills/ that rely on Claude Desktop /
+  # claude.ai connectors, artifacts, or memory tools unavailable in OpenCode,
+  # plus the uppercase APFS duplicate of `hunk` (already registered below).
+  deniedClaudeSkills = [
+    "built-in-browser"
+    "chrome-browser"
+    "computer-use"
+    "docs"
+    "google-workspace"
+    "import-memory"
+    "morning"
+    "HUNK"
+  ];
 in {
   options.programs.configured.opencode = {
     enable = mkEnableOption "Multi-provider AI coding CLI";
@@ -145,6 +159,13 @@ in {
               effect = "ask";
             }
           ];
+          policies =
+            map (skill: {
+              action = "skill.use";
+              resource = skill;
+              effect = "deny";
+            })
+            deniedClaudeSkills;
         }
         // optionalAttrs (mcpServers != {}) {
           mcp.servers = mcpServers;
