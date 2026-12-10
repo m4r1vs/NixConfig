@@ -7,29 +7,16 @@
 }:
 with lib; let
   cfg = config.services.configured.memory-watch;
-  hcBin =
-    if cfg.heyComputer.enable && (config.programs ? hey-computer) && (config.programs.hey-computer.enable or false)
-    then getExe config.programs.hey-computer.package
-    else "";
-  hcEnableStr =
-    if cfg.heyComputer.enable
-    then "1"
-    else "0";
   # Settings for the daemon (service Environment) and the memory-watch
   # command, which keeps any value already set in the caller's environment
-  env =
-    [
-      (nameValuePair "MEMORY_WATCH_WARN_AVAIL_PCT" (toString cfg.warnMemAvailablePct))
-      (nameValuePair "MEMORY_WATCH_CRIT_AVAIL_PCT" (toString cfg.criticalMemAvailablePct))
-      (nameValuePair "MEMORY_WATCH_WARN_SWAP_PCT" (toString cfg.warnSwapUsedPct))
-      (nameValuePair "MEMORY_WATCH_PSI_WARN" (toString cfg.psiWarnThreshold))
-      (nameValuePair "MEMORY_WATCH_POLL_SECS" (toString cfg.pollIntervalSecs))
-      (nameValuePair "MEMORY_WATCH_COOLDOWN_SECS" (toString cfg.cooldownSecs))
-      (nameValuePair "MEMORY_WATCH_HC_ENABLE" hcEnableStr)
-      (nameValuePair "MEMORY_WATCH_HC_COOLDOWN_SECS" (toString cfg.heyComputer.cooldownSecs))
-      (nameValuePair "MEMORY_WATCH_HC_MIN_AVAIL_PCT" (toString cfg.heyComputer.minAvailPctForAgent))
-    ]
-    ++ optional (hcBin != "") (nameValuePair "MEMORY_WATCH_HC_BIN" hcBin);
+  env = [
+    (nameValuePair "MEMORY_WATCH_WARN_AVAIL_PCT" (toString cfg.warnMemAvailablePct))
+    (nameValuePair "MEMORY_WATCH_CRIT_AVAIL_PCT" (toString cfg.criticalMemAvailablePct))
+    (nameValuePair "MEMORY_WATCH_WARN_SWAP_PCT" (toString cfg.warnSwapUsedPct))
+    (nameValuePair "MEMORY_WATCH_PSI_WARN" (toString cfg.psiWarnThreshold))
+    (nameValuePair "MEMORY_WATCH_POLL_SECS" (toString cfg.pollIntervalSecs))
+    (nameValuePair "MEMORY_WATCH_COOLDOWN_SECS" (toString cfg.cooldownSecs))
+  ];
   memoryWatchBin = pkgs.writeShellScriptBin "memory-watch" ''
     ${concatMapStrings (e: ''
         export ${e.name}="''${${e.name}:-${e.value}}"
@@ -75,26 +62,6 @@ in {
       type = types.ints.positive;
       default = 300;
       description = "Minimum interval in seconds between repeated pressure notifications while still elevated.";
-    };
-
-    heyComputer = {
-      enable = mkOption {
-        type = types.bool;
-        default = config.programs.configured.hey-computer.enable;
-        description = "Whether to escalate sustained early warnings and post-OOM recoveries to hey-computer in the background.";
-      };
-
-      cooldownSecs = mkOption {
-        type = types.ints.positive;
-        default = 1800;
-        description = "Minimum interval in seconds between hey-computer background escalations.";
-      };
-
-      minAvailPctForAgent = mkOption {
-        type = types.ints.between 1 99;
-        default = 12;
-        description = "Minimum MemAvailable percentage required before launching a hey-computer background turn.";
-      };
     };
   };
 
