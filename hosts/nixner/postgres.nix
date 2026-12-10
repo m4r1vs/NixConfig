@@ -1,4 +1,8 @@
-{pkgs, ...}: let
+{
+  lib,
+  pkgs,
+  ...
+}: let
   gcsBucket = "nixner-postgres-backups";
 
   uploadToGcs = pkgs.writeShellScript "postgresql-backup-upload-gcs" ''
@@ -35,10 +39,18 @@ in {
       }
     ];
     settings = {
+      # NixOS's enableTCPIP = false defaults listen_addresses to "localhost"; force "" for Unix-socket-only.
+      listen_addresses = lib.mkForce "";
       shared_buffers = "256MB";
       work_mem = "8MB";
       maintenance_work_mem = "64MB";
       effective_cache_size = "1GB";
+      log_connections = true;
+      log_disconnections = true;
+      log_min_duration_statement = 200;
+      log_statement = "ddl";
+      log_lock_waits = true;
+      log_checkpoints = true;
     };
   };
 
