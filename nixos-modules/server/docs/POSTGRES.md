@@ -13,9 +13,10 @@ See also:
 | Setting | Value | Rationale |
 | :--- | :--- | :--- |
 | Package | `pkgs.postgresql_18` | Pinned explicitly so nixpkgs channel bumps never trigger an unexpected major-version upgrade (which breaks existing data directories). |
-| Networking | `enableTCPIP = false` | Listens only on `/run/postgresql`; zero network exposure and no firewall rules needed. |
+| Networking | `enableTCPIP = false` + `settings.listen_addresses = lib.mkForce ""` | Listens strictly on `/run/postgresql` (no loopback TCP socket); zero network exposure and no firewall rules needed. |
 | Authentication | Local Unix-socket **peer auth** | Each app runs as a dedicated static Linux system user matching its PostgreSQL role name (`ensureDBOwnership = true`). No DB passwords or secret files to manage or rotate. |
 | Memory tuning | `shared_buffers = 256MB`, `work_mem = 8MB`, `maintenance_work_mem = 64MB`, `effective_cache_size = 1GB` | Sized conservatively for a 4 GB RAM `e2-medium` VM shared with Nginx, BIND, Bun apps, and `comin`. |
+| Diagnostic logging | `log_connections`, `log_disconnections`, `log_min_duration_statement = 200`, `log_statement = "ddl"`, `log_lock_waits`, `log_checkpoints` | Captures connection lifecycle, slow queries (>200ms), schema DDL, lock contention, and checkpoints in journald (30-day retention). |
 | Schema migrations | In-app on startup | Apps run their own idempotent migrations at boot (e.g. TerraTracker runs Kysely `migrateToLatest()` in SvelteKit's `ServerInit` hook in `frontend/src/hooks.server.ts`) instead of maintaining a separate migration job. |
 
 ### Connecting a `bun-sites` app to PostgreSQL

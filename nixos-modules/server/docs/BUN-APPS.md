@@ -29,6 +29,7 @@ Per-site options (`sites.<name>.*`):
 | `environment` | `attrsOf str` | `{}` | Extra environment variables merged with the defaults below. |
 | `after` | `listOf singleLineStr` | `[]` | Additional systemd units to start after (e.g. `["postgresql.service"]`). |
 | `requires` | `listOf singleLineStr` | `[]` | Additional systemd units required by the site (e.g. `["postgresql.service"]`). |
+| `timeoutStopSec` | `singleLineStr` | `"10s"` | Maximum time systemd waits for graceful `SIGTERM` shutdown before `SIGKILL`. |
 | `sshDeployKeys` | `listOf singleLineStr` | `[]` | Public SSH keys allowed to `nix copy` and `activate` this site via the `deploy` user. |
 
 ---
@@ -39,7 +40,7 @@ For each site `<name>`, `bun-sites.nix` generates:
 
 1. **Systemd unit (`site-<name>.service`):**
    - `ConditionPathExists = "/nix/var/nix/profiles/sites/<name>/bin/<binary>"` — unit stays inactive cleanly before the first push-deploy.
-   - `ExecStart = "/nix/var/nix/profiles/sites/<name>/bin/<binary>"` with `Restart = "always"`, `RestartSec = "2s"`.
+   - `ExecStart = "/nix/var/nix/profiles/sites/<name>/bin/<binary>"` with `Restart = "always"`, `RestartSec = "2s"`, `TimeoutStopSec = "10s"` (overridable via `timeoutStopSec`).
    - `RuntimeDirectory = "site-<name>"` (`0755`) and `UMask = "0000"` so Nginx can connect to the Unix socket.
    - Hardening: `PrivateTmp`, `ProtectHome`, `NoNewPrivileges`, `ProtectSystem = "strict"`, and `DynamicUser = true` (when `user == null`).
    - **Injected environment variables:**
@@ -51,6 +52,7 @@ For each site `<name>`, `bun-sites.nix` generates:
    - Opens firewall TCP ports `80` and `443`.
    - Enables Let's Encrypt HTTP-01 (`enableACME = true`, `forceSSL = true`).
    - Enables `brotli on`, `brotli_static on`, `brotli_types *`, plus `recommendedOptimisation`, `recommendedProxySettings`, `recommendedTlsSettings`, and `recommendedGzipSettings`.
+   - Logs errors at `info` to journald (`logError = "stderr info"`) and writes enriched `detailed` access logs (`$host`, `$request_time`, `$upstream_response_time`, `$upstream_status`, TLS cipher/protocol) rotated daily for 30 days (`maxsize = "100M"`).
    - Proxies `/` to `http://unix:/run/site-<name>/server.sock` with `proxyWebsockets = true`.
 
 ### App Requirements (SvelteKit + Bun)
@@ -68,6 +70,7 @@ adapter({
 - `svelte-adapter-bun` natively reads `SOCKET_PATH` and binds the Unix domain socket instead of a TCP port.
 - `ORIGIN` is used by SvelteKit's CSRF check and server load functions.
 - `precompress: true` emits `.br`/`.gz` assets alongside static files.
+- **Graceful shutdown:** `svelte-adapter-bun` closes the HTTP server on `SIGTERM` and emits `sveltekit:shutdown` without calling `process.exit(0)`. Any app that creates background `setInterval`/`setTimeout` timers, SSE streams, or DB pools (`pg.Pool`) **must** `.unref()` timers and close pools/streams in a `process.once("sveltekit:shutdown", ...)` handler so Bun exits promptly instead of hitting `TimeoutStopSec`.
 
 ---
 

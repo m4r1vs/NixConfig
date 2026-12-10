@@ -34,8 +34,8 @@ See also:
 
 | File | Responsibility |
 | :--- | :--- |
-| [`hosts/nixner/default.nix`](../../../hosts/nixner/default.nix) | `comin` GitOps + post-deploy GC, `configured.server.enable`, `zramSwap`, slim closure settings (`setFlakeRegistry = false`, docs off), passwordless `wheel` sudo |
-| [`hosts/nixner/hardware-configuration.nix`](../../../hosts/nixner/hardware-configuration.nix) | `headless` + `qemu-guest` profiles, `boot.growPartition`, serial console (`ttyS0`), DHCP networking with `ens4` MTU `1460` (GCP VPC default) |
+| [`hosts/nixner/default.nix`](../../../hosts/nixner/default.nix) | `comin` GitOps (loopback metrics exporter) + post-deploy GC, guarded nightly auto-reboot (`04:30`) + `systemd-boot` boot counting & `softdog` watchdog, `configured.server.enable`, `zramSwap`, slim closure settings, passwordless `wheel` sudo |
+| [`hosts/nixner/hardware-configuration.nix`](../../../hosts/nixner/hardware-configuration.nix) | `headless` + `qemu-guest` profiles, `boot.growPartition`, `softdog` watchdog module, serial console (`ttyS0`), DHCP (`noarp`) with `ens4` MTU `1460` (GCP VPC default) |
 | [`hosts/nixner/disks.nix`](../../../hosts/nixner/disks.nix) | `disko` GPT layout on `/dev/sda` (500 MiB vfat `/boot` ESP + ext4 `/`) |
 | [`hosts/nixner/dns.nix`](../../../hosts/nixner/dns.nix) | Authoritative IPv4 BIND zones (`niveri.dev`, `niveri.de`, `josis.art`) via [`bind.nix`](../services/bind.nix) with Hurricane Electric secondaries (`ns2-5.he.net`) |
 | [`hosts/nixner/sites.nix`](../../../hosts/nixner/sites.nix) | Push-deployed Bun/SvelteKit sites via [`bun-sites.nix`](../services/bun-sites.nix) |
@@ -84,6 +84,15 @@ A compromised CI key for one app can only upload Nix store paths and switch/rest
 - **Site GC roots:** Each site under `/nix/var/nix/profiles/sites/<name>` keeps `+2` generations (current + 1 rollback), so `comin`'s GC never collects active or previous app releases.
 - **Closure slimming:** Non-dev server hosts omit heavy developer toolchains (gated behind `host.isDev`), disable flake registry pinning and HTML/info manuals, and run bare `neovim-unwrapped`.
 - **Memory safety:** `zramSwap.enable = true` prevents OOM kills during `comin` evaluations/rebuilds.
+- **Bounded 30-day debug logging:** `configured.server` caps `journald` at 30 days (`MaxRetentionSec=30day`, `MaxFileSec=1day`, `SystemMaxUse=4G`, `SystemKeepFree=5G`, ZSTD compression), and `bun-sites.nix` rotates Nginx's `detailed` access log daily for 30 days (`maxsize=100M`, gzipped). Practical debug logging is enabled across `comin` (`debug`), `nginx` (`info` + `detailed` access log), `bind` (`queryLog`), `postgresql` (connections, slow queries >200ms, DDL, lock waits, checkpoints), `fail2ban` (`DEBUG`), and `sshd` (`VERBOSE`).
+
+## Automated Reboots & Boot Assessment
+
+When `comin` activates a generation with a new kernel, initrd, or kernel modules, `nixner` applies it automatically without mid-day interruptions:
+
+- **Nightly timer (`auto-reboot-if-needed.timer`, `04:30` Europe/Berlin):** Safely after the `03:30` PostgreSQL backup and `04:00` `nix-optimise` run. Reboots only if `/run/booted-system/{kernel,initrd,kernel-modules}` differs from `/run/current-system/...` **and** `comin`, backups, `nix-optimise`, `nh-clean`, ACME renewals, and `deploy` CI pushes are all idle.
+- **Automatic rollback (`systemd-boot` boot counting):** `boot.loader.systemd-boot.bootCounting.enable = true` writes `+3` counters on new entries. `boot-health-check.service` gates `boot-complete.target` on `network-online.target`, `sshd.service`, and `nginx.service` before `systemd-bless-boot.service` marks the entry good; if a boot fails 3 times, `systemd-boot` rolls back to the previous `comin` generation.
+- **Watchdog:** `softdog` + `RuntimeWatchdogSec = "60s"` recovers from userspace/systemd lockups (GCP `e2-medium` exposes no hardware WDAT watchdog).
 
 ---
 
