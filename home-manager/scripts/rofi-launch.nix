@@ -42,7 +42,7 @@ in {
         export PATH="${pkgs.rofi}/bin:/usr/bin:$PATH"
         case "''${1:-}" in
           ssh)
-            ${pkgs.rofi}/bin/rofi -show ssh -theme-str "entry{placeholder:\"SSH into a Remote...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 42%;}"
+            exec ${scripts.rofi-ssh}
             ;;
           search)
             ${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"
