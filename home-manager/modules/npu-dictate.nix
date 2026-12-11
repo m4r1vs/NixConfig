@@ -91,6 +91,11 @@ in {
         default = null;
         description = "PipeWire capture target.object pinned to the primary microphone for WebRTC echo cancellation.";
       };
+      aecSinkNode = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Optional PipeWire sink target.object for WebRTC AEC reference monitoring (defaults to @DEFAULT_SINK@).";
+      };
     };
     voiceCommand = mkOption {
       type = types.raw;
@@ -131,6 +136,8 @@ in {
           if cfg.wake.micNode != null
           then cfg.wake.micNode
           else "";
+        enabledHeads = ["hey_computer" "hey_puter"];
+        speakerThreshold = 0.55;
         overlay = true;
         overlayDarkBg = theme.backgroundColor;
         overlayLightBg = theme.backgroundColorLight;
@@ -204,28 +211,17 @@ in {
                   "Pay Computer"
                   "Hi Computer"
                   "Hai Computer"
-                  "Hello Computer"
-                  "Hallo Computer"
-                  "Moin Computer"
                   "Hey Komputer"
                   "Ey Komputer"
                   "Hi Komputer"
-                  "Hello Komputer"
-                  "Hallo Komputer"
-                  "Moin Komputer"
                   "Hey Computa"
                   "Hey Puter"
-                  "Hallo Puter"
-                  "Moin Puter"
                   "Ey Puter"
                   "Ai Puter"
                   "Hei Puter"
                   "Hay Puter"
                   "Hey Puder"
-                  "Hallo Puder"
-                  "Moin Puder"
                   "Hey Putta"
-                  "Hallo Putta"
                 ];
                 run = [(getExe config.programs.hey-computer.package) "ask" "--voice"];
               };
@@ -351,11 +347,17 @@ in {
               library.name = aec/libspa-aec-webrtc
               monitor.mode = true
               audio.rate = 16000
-              audio.channels = 1
               aec.args = "analog_gain_control=0 digital_gain_control=0 noise_suppression=1 extended_filter=1 delay_agnostic=1"
+              sink.props = {
+                node.name = "hey_computer_aec.sink"
+                audio.channels = 2
+                audio.position = [ FL FR ]
+                ${optionalString (cfg.wake.aecSinkNode != null) ''target.object = "${cfg.wake.aecSinkNode}"''}
+              }
               capture.props = {
                 node.name = "hey_computer_aec.capture"
                 application.name = "hey-computer-wake"
+                audio.channels = 1
                 ${optionalString (cfg.wake.micNode != null) ''target.object = "${cfg.wake.micNode}"''}
                 node.passive = true
                 node.dont-reconnect = false
@@ -364,6 +366,7 @@ in {
                 node.name = "hey_computer_aec.source"
                 node.description = "Microphone (Echo-Cancelled)"
                 media.class = "Audio/Source"
+                audio.channels = 1
                 priority.session = 500
               }
             }
