@@ -23,6 +23,11 @@ in {
         "Host ${concatStringsSep " " lanHosts}" = mkIf isDev (hm.dag.entryBefore ["Host *"] {
           HostName = "%h.local";
         });
+        # `ssh nixner` -> GCP server at nixner.niveri.dev.
+        "Host nixner" = mkIf isDev (hm.dag.entryBefore ["Host *"] {
+          HostName = "nixner.niveri.dev";
+          User = "mn";
+        });
         # `ssh windows` / `ssh windows.local` -> native Windows OpenSSH (PowerShell 7)
         # on winix port 2222 (WSL sshd owns port 22).
         "Host windows windows.local" = mkIf isDev (hm.dag.entryBefore ["Host *"] {
