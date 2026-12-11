@@ -794,11 +794,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796990083,
-        "narHash": "sha256-mWN0QLcw9smH07nsTXFNQ1YUWL3lGO6EEuCdWYOaSbk=",
+        "lastModified": 1796993826,
+        "narHash": "sha256-zogFwV0nn4M351oVrI/HicQteA3/s4o5yo10jQSl5Cs=",
         "owner": "m4r1vs",
         "repo": "npu-dictate",
-        "rev": "d48b565dda1eccb260f4e945178f9e00b2c33257",
+        "rev": "701e3b65756b8335e671e66c0de51eda31ede8e4",
         "type": "gitlab"
       },
       "original": {

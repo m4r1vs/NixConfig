@@ -15,6 +15,7 @@
     # Local Vulkan-accelerated whisper-large-v3-turbo-q5_0 behind an idle-reaping
     # proxy (0 MiB VRAM while idle/gaming), backing npu-dictate & hey-computer.
     whisperStt.enable = true;
+    wakewordSecrets.enable = true;
     desktop = {
       enable = true;
       windowManagers = {

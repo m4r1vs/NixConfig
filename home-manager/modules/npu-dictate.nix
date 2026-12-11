@@ -2,6 +2,7 @@
   host,
   lib,
   config,
+  osConfig,
   inputs,
   scripts,
   pkgs,
@@ -12,6 +13,11 @@ with lib; let
   cfg = config.programs.configured.npu-dictate;
   inherit (host) isDarwin;
   inherit (systemArgs) theme;
+  ageSecrets = osConfig.age.secrets or {};
+  hasWakeModelSecrets = (ageSecrets ? npu-dictate-hey-computer) || (ageSecrets ? npu-dictate-hey-puter);
+  publishWakewordSecretsBin = pkgs.writeShellScriptBin "publish-wakeword-secrets" ''
+    exec ${scripts.publish-wakeword-secrets} "$@"
+  '';
   toLua = generators.toLua {};
   exec = cmd: "hl.dsp.exec_cmd(${toLua cmd})";
 
@@ -116,6 +122,8 @@ in {
     (see hyprland.nix). The backend it posts to is configured.npu.server on the
     NixOS side.
     */
+    home.packages = optional cfg.wake.enable publishWakewordSecretsBin;
+
     programs.npu-dictate = {
       enable = true;
       /*
@@ -137,7 +145,15 @@ in {
           then cfg.wake.micNode
           else "";
         enabledHeads = ["hey_computer" "hey_puter"];
+        headThreshold =
+          if hasWakeModelSecrets
+          then 0.78
+          else 0.72;
         speakerThreshold = 0.55;
+        fallbackVoiceprintPath =
+          if ageSecrets ? npu-dictate-voiceprint
+          then ageSecrets.npu-dictate-voiceprint.path
+          else null;
         overlay = true;
         overlayDarkBg = theme.backgroundColor;
         overlayLightBg = theme.backgroundColorLight;
@@ -145,6 +161,14 @@ in {
         followUpSecs = 5.0;
       };
       settings = {
+        wake.heads = mkIf cfg.wake.enable (
+          optionalAttrs (ageSecrets ? npu-dictate-hey-computer) {
+            hey_computer.model = ageSecrets.npu-dictate-hey-computer.path;
+          }
+          // optionalAttrs (ageSecrets ? npu-dictate-hey-puter) {
+            hey_puter.model = ageSecrets.npu-dictate-hey-puter.path;
+          }
+        );
         server = {
           # Named in the notification when the backend is down
           unit =
@@ -386,7 +410,10 @@ in {
     systemd.user.services.npu-dictate = {
       Unit.X-Restart-Triggers =
         ["${config.xdg.configFile."npu-dictate/config.toml".source}"]
-        ++ optional cfg.wake.enable "${config.xdg.configFile."pipewire/pipewire.conf.d/60-echo-cancel.conf".source}";
+        ++ optional cfg.wake.enable "${config.xdg.configFile."pipewire/pipewire.conf.d/60-echo-cancel.conf".source}"
+        ++ optional (cfg.wake.enable && ageSecrets ? npu-dictate-hey-computer) "${ageSecrets.npu-dictate-hey-computer.file}"
+        ++ optional (cfg.wake.enable && ageSecrets ? npu-dictate-hey-puter) "${ageSecrets.npu-dictate-hey-puter.file}"
+        ++ optional (cfg.wake.enable && ageSecrets ? npu-dictate-voiceprint) "${ageSecrets.npu-dictate-voiceprint.file}";
       Service.Environment = [
         "RUST_LOG=npu_dictate=debug,info"
       ];

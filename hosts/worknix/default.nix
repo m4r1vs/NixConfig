@@ -51,6 +51,7 @@ in {
       enable = true;
       server.enable = true;
     };
+    wakewordSecrets.enable = true;
     owly = {
       enable = true;
       settings = {
