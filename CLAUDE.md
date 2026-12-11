@@ -81,6 +81,10 @@ When adding something that is about development, work or personal habits (a keyb
 
 What every graphical machine gets lives in `nixos-modules/desktop.nix` (firmware updates, SSD health, earlyoom, NVMe scheduler, btrfs scrub defaults, BBR). What only a battery-powered machine wants lives in `nixos-modules/laptop.nix` behind `configured.laptop.enable` (power-profiles-daemon with UPower, zswap, optional `chargeLimit`). A host file keeps only what is specific to that model (drivers, kernel quirks, face unlock), so a new improvement that is not tied to one model goes into one of the two modules.
 
+### Wakeword detection (`npu-dictate`)
+
+`home-manager/modules/npu-dictate.nix` and `nixos-modules/wakeword-secrets.nix` wire always-on `Hey Computer` / `Hey 'Puter` wakeword detection with agenix-encrypted multi-mic ONNX heads and per-host speaker voiceprints. See [WAKEWORD.md](./WAKEWORD.md) for false-positive recovery (`wakeword-finetune-fp`), further fine-tuning, multi-host dataset merging, and onboarding new hosts.
+
 ### Disk unlock
 
 `nixos-modules/tpm-unlock/default.nix` turns on TPM unlock of `cryptroot` wherever `configured.limine.secureboot` is set, and pins what the initrd trusts before the disk opens: the volume key (`configured.tpmUnlock.volumeKeyId`) and the hibernation resume location (`.resumeOffset`). Both are per-host values read on the machine itself (`read-tpm-unlock-values.sh`); background and procedure in `TPM_HARDENINGS.md`. Its initrd runs a patched systemd (`fixate-header-check.patch`) so the pin also covers the LUKS2 header; the patch has to keep applying to the systemd nixpkgs ships.
