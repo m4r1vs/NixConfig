@@ -117,7 +117,7 @@ in {
       def notify(summary, body="", urgency=None, actions=None, timeout_ms=None):
           if os.environ.get("AOTD_NO_NOTIFY") == "1" or not NOTIFY_BIN or not os.path.exists(NOTIFY_BIN):
               return ""
-          cmd = [NOTIFY_BIN, "-i", NOTIFY_ICON, "-h", "string:synchronous:random-album", "-e"]
+          cmd = [NOTIFY_BIN, "-n", NOTIFY_ICON, "-h", "string:synchronous:random-album", "-e"]
           if urgency:
               cmd.extend(["-u", urgency])
           if timeout_ms:
