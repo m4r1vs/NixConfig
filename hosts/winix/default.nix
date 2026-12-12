@@ -18,7 +18,14 @@
 
   # Advertise winix.local on the LAN over WSL2 mirrored networking (Windows
   # Dnscache does not respond to LAN mDNS queries for <hostname>.local).
+  # Ignore WSL2's loopback interfaces (lo carries 10.255.255.254, which causes
+  # Avahi to join mDNS on it) and keep Avahi IPv4-only so mirrored Wi-Fi flaps
+  # and rotating IPv6 addresses don't trigger a winix-2.local hostname conflict.
   configured.mdns.enable = true;
+  services.avahi.settings.server = {
+    deny-interfaces = ["lo" "loopback0"];
+    use-ipv6 = false;
+  };
 
   # Keep user@1000.service (and /run/user/1000 + tmux child pane scopes) alive
   # after WSL's initial /bin/login PAM session closes.
