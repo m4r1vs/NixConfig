@@ -18,7 +18,6 @@ in {
   configured.server.services.bind = {
     enable = true;
     ipv4Only = true;
-    queryLog.enable = true;
     defaultSlaves = [heNotifyIpv4 heSlaveIpv4];
     defaultNotifyTargets = [heNotifyIpv4];
 

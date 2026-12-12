@@ -88,29 +88,24 @@ in {
     ./sites.nix
   ];
 
-  services = {
-    comin = {
-      enable = true;
-      debug = true;
-      allowForcePushMain = true;
-      exporter.listen_address = "127.0.0.1";
-      remotes = [
-        {
-          name = "origin";
-          url = "https://github.com/m4r1vs/NixConfig.git";
-          branches.main.name = "main";
-        }
-      ];
-      # Retain current + 1 rollback generation so old builds don't fill the 50 GB disk.
-      retention = {
-        deployment_boot_entry_capacity = 2;
-        deployment_successful_capacity = 2;
-        deployment_any_capacity = 2;
-      };
-      postDeploymentCommand = cominPostDeployHook;
+  services.comin = {
+    enable = true;
+    allowForcePushMain = true;
+    exporter.listen_address = "127.0.0.1";
+    remotes = [
+      {
+        name = "origin";
+        url = "https://github.com/m4r1vs/NixConfig.git";
+        branches.main.name = "main";
+      }
+    ];
+    # Retain current + 1 rollback generation so old builds don't fill the 50 GB disk.
+    retention = {
+      deployment_boot_entry_capacity = 2;
+      deployment_successful_capacity = 2;
+      deployment_any_capacity = 2;
     };
-
-    fail2ban.daemonSettings.Definition.loglevel = "DEBUG";
+    postDeploymentCommand = cominPostDeployHook;
   };
 
   configured.server = {

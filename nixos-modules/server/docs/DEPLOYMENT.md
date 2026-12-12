@@ -87,7 +87,7 @@ A compromised CI key for one app can only upload Nix store paths and switch/rest
 - **Site GC roots:** Each site under `/nix/var/nix/profiles/sites/<name>` keeps `+2` generations (current + 1 rollback), so `comin`'s GC never collects active or previous app releases.
 - **Closure slimming:** Non-dev server hosts omit heavy developer toolchains (gated behind `host.isDev`), disable flake registry pinning and HTML/info manuals, and run bare `neovim-unwrapped`.
 - **Memory safety:** `zramSwap.enable = true` prevents OOM kills during `comin` evaluations/rebuilds.
-- **Bounded 30-day debug logging:** `configured.server` caps `journald` at 30 days (`MaxRetentionSec=30day`, `MaxFileSec=1day`, `SystemMaxUse=4G`, `SystemKeepFree=5G`, ZSTD compression), and `bun-sites.nix` rotates Nginx's `detailed` access log daily for 30 days (`maxsize=100M`, gzipped). Practical debug logging is enabled across `comin` (`debug`), `nginx` (`info` + `detailed` access log), `bind` (`queryLog`), `postgresql` (connections, slow queries >200ms, DDL, lock waits, checkpoints), `fail2ban` (`DEBUG`), and `sshd` (`VERBOSE`).
+- **Bounded 30-day logging:** `configured.server` caps `journald` at 30 days (`MaxRetentionSec=30day`, `MaxFileSec=1day`, `SystemMaxUse=4G`, `SystemKeepFree=5G`, ZSTD compression), and `bun-sites.nix` rotates Nginx's `detailed` access log daily for 30 days (`maxsize=100M`, gzipped). Structured/audit logging is enabled across `nginx` (`info` + `detailed` access log), `bind` (`security` and `rate-limit` categories), `postgresql` (connections, slow queries >200ms, DDL, lock waits, checkpoints), `fail2ban`, and `sshd` (`VERBOSE`).
 
 ## Automated Reboots & Boot Assessment
 
