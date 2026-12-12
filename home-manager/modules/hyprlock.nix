@@ -40,6 +40,8 @@ in {
         Description = "Cache MPRIS metadata for the hyprlock media labels";
         PartOf = ["graphical-session.target"];
         After = ["graphical-session.target"];
+        StartLimitIntervalSec = 60;
+        StartLimitBurst = 5;
       };
       Service = {
         ExecStart = pkgs.writeShellScript "hyprlock-mpris-cache" ''
@@ -47,20 +49,34 @@ in {
           mkdir -p -m 700 "$DIR"
 
           update() {
-            ${scripts.mpris-hyprlock} --write-cache "$DIR"
+            ${scripts.mpris-hyprlock} --write-cache "$DIR" || true
           }
 
           update
-          while read -r _; do
-            # Players emit bursts of changes; update once per burst
-            while read -r -t 0.15 _; do :; done
-            update
-          done < <(${pkgs.playerctl}/bin/playerctl -a --follow metadata --format '{{playerName}} {{status}} {{title}} {{mpris:artUrl}}')
-          exit 1 # playerctl died, let systemd restart us
+          # Watch MPRIS D-Bus signals directly instead of `playerctl -a --follow`,
+          # which calls g_error() (SIGABRT) when any session-bus player lacks a
+          # Metadata property (e.g. Stremio or Bluetooth mpris-proxy).
+          while read -r line; do
+            case "$line" in
+              sig*)
+                # Players emit bursts of changes; update once per burst
+                while read -r -t 0.15 _; do :; done
+                update
+                ;;
+            esac
+          done < <(
+            ${pkgs.dbus}/bin/dbus-monitor --session --profile \
+              "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2'" \
+              "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'"
+          )
+          exit 1 # dbus-monitor died, let systemd restart us
         '';
         ExecStopPost = "${scripts.mpris-hyprlock} --clear-cache";
+        LimitCORE = 0;
         Restart = "on-failure";
         RestartSec = 5;
+        RestartSteps = 5;
+        RestartMaxDelaySec = 60;
       };
       Install.WantedBy = ["graphical-session.target"];
     };

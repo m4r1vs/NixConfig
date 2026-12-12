@@ -21,7 +21,7 @@ in {
   # `$XDG_CACHE_HOME/hyprlock-art/current` image file for hyprlock to preload.
   mpris-hyprlock = helpers.mkScript {
     name = "mpris-hyprlock";
-    runtimeInputs = [pkgs.coreutils pkgs.gawk pkgs.gnugrep];
+    runtimeInputs = [pkgs.coreutils];
     text = ''
       # Cheap path for hyprlock labels: just print what the cache service wrote
       if [ "''${1-}" = "--read" ]; then
@@ -110,17 +110,16 @@ in {
       fi
 
       if [[ -z "$PLAYER" ]]; then
-      	PLAYER="$(${pkgs.playerctl}/bin/playerctl metadata | head -n 1 | awk -F' ' '{print $1}' || true)"
+        read -r PLAYER <<< "$players"
       fi
 
       # Empty output, not a failure, when the player lacks the field
       get_metadata() {
-      	${pkgs.playerctl}/bin/playerctl --player=$PLAYER metadata --format "{{ $1 }}" 2>/dev/null || true
+        ${pkgs.playerctl}/bin/playerctl --player="$PLAYER" metadata --format "{{ $1 }}" 2>/dev/null || true
       }
 
-      # grep reads all of playerctl's output, so pipefail can't trip on SIGPIPE
       is_playing() {
-        ${pkgs.playerctl}/bin/playerctl --player=$PLAYER status | grep "Playing" >/dev/null
+        [ "$(${pkgs.playerctl}/bin/playerctl --player="$PLAYER" status 2>/dev/null || true)" = "Playing" ]
       }
 
       get_status_icon() {
