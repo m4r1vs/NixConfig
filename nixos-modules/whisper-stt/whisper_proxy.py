@@ -174,10 +174,10 @@ class BackendManager:
                 self._last_used = time.monotonic()
                 return resp.status, resp_type, resp_body
             except Exception:
-                # If the backend died mid-request, clean it up so the next
-                # request starts a fresh process.
-                if self._proc is not None and self._proc.poll() is not None:
-                    self._proc = None
+                # Terminate a hung/timed-out backend (or clear an already-dead
+                # child) so VRAM and the port are freed and the next request
+                # starts a fresh process.
+                self._stop_locked()
                 raise
             finally:
                 conn.close()

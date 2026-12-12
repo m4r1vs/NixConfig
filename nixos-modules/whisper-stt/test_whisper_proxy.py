@@ -26,6 +26,7 @@ FAKE_BACKEND_SCRIPT = textwrap.dedent(
     """
     import json
     import sys
+    import time
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
     port = int(sys.argv[1])
@@ -50,6 +51,8 @@ FAKE_BACKEND_SCRIPT = textwrap.dedent(
         def do_POST(self):
             length = int(self.headers.get("Content-Length", "0"))
             body = self.rfile.read(length)
+            if body == b"hang":
+                time.sleep(2.0)
             raw = json.dumps({"text": f"len={len(body)} ct={self.headers.get('Content-Type')}"}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -76,6 +79,7 @@ class WhisperProxyTest(unittest.TestCase):
             backend_port=self.backend_port,
             idle_timeout_secs=0.8,
             startup_timeout_secs=5.0,
+            request_timeout_secs=0.25,
         )
         self.server = WhisperProxyServer(
             ("127.0.0.1", self.proxy_port), self.manager, "whisper-v3:turbo"
@@ -142,6 +146,17 @@ class WhisperProxyTest(unittest.TestCase):
         self.assertEqual(u_status, 200)
         self.assertTrue(u_data["unloaded"])
         self.assertFalse(self.manager.backend_running)
+
+    def test_forwarding_timeout_terminates_wedged_backend_and_recovers(self) -> None:
+        status, data = self._request("POST", "/v1/audio/transcriptions", body=b"hang")
+        self.assertEqual(status, 502)
+        self.assertIn("error", data)
+        self.assertFalse(self.manager.backend_running)
+
+        ok_status, ok_data = self._request("POST", "/v1/audio/transcriptions", body=b"ok")
+        self.assertEqual(ok_status, 200)
+        self.assertEqual(ok_data["text"], "len=2 ct=text/plain")
+        self.assertTrue(self.manager.backend_running)
 
 
 if __name__ == "__main__":
