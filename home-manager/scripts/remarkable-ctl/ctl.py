@@ -787,13 +787,27 @@ def _resolve_image_asset(
     if not cleaned or cleaned.startswith("data:"):
         return None
 
+    # Local Markdown mode (`send-md` passes `base_dir`): prefer existing local
+    # files before falling back to a frontmatter `source_url`. Web articles
+    # (`base_dir is None`) must never read from the local filesystem.
+    if base_dir is not None and not is_http_url(cleaned) and not cleaned.startswith("//"):
+        local_src = Path(os.path.expanduser(cleaned))
+        if not local_src.is_absolute():
+            local_src = (base_dir / local_src).resolve()
+        if local_src.is_file() and local_src.suffix.lower() in SUPPORTED_IMAGE_EXTS:
+            digest = hashlib.sha256(str(local_src).encode("utf-8")).hexdigest()[:16]
+            copied = assets_dir / f"local_{digest}{local_src.suffix.lower()}"
+            if not copied.exists():
+                shutil.copy2(local_src, copied)
+            return copied
+
     resolved_url = ""
     if is_http_url(cleaned):
         resolved_url = cleaned
     elif cleaned.startswith("//") and is_http_url(base_url):
         scheme = urllib.parse.urlparse(base_url).scheme or "https"
         resolved_url = f"{scheme}:{cleaned}"
-    elif base_url and is_http_url(base_url) and not os.path.isabs(cleaned):
+    elif base_url and is_http_url(base_url):
         resolved_url = urllib.parse.urljoin(base_url, cleaned)
 
     if resolved_url:
@@ -806,15 +820,6 @@ def _resolve_image_asset(
             cache[resolved_url] = local_img
         return local_img
 
-    local_src = Path(os.path.expanduser(cleaned))
-    if not local_src.is_absolute() and base_dir is not None:
-        local_src = (base_dir / local_src).resolve()
-    if local_src.is_file() and local_src.suffix.lower() in SUPPORTED_IMAGE_EXTS:
-        digest = hashlib.sha256(str(local_src).encode("utf-8")).hexdigest()[:16]
-        copied = assets_dir / f"local_{digest}{local_src.suffix.lower()}"
-        if not copied.exists():
-            shutil.copy2(local_src, copied)
-        return copied
     return None
 
 

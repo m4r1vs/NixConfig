@@ -179,6 +179,54 @@ class TestMarkdownAndRmapiHelpers(unittest.TestCase):
             self.assertIn("*[Image: Architecture Diagram]*", out)
             self.assertNotIn("https://example.invalid/diagram_(v2).png", out)
 
+    def test_prepare_markdown_images_resolves_root_relative_web_urls_without_local_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            assets_dir = td_path / "assets"
+            local_secret = td_path / "secret.png"
+            local_secret.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+
+            downloaded = assets_dir / "img_fetched.png"
+
+            def fake_download(url: str, dest_dir: Path, referer: str = "") -> Path:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                downloaded.write_bytes(b"\x89PNG\r\n\x1a\nremote")
+                return downloaded
+
+            with mock.patch.object(ctl, "_download_image", side_effect=fake_download) as dl_mock:
+                out = ctl.prepare_markdown_images(
+                    "![Hero](/images/hero.png)",
+                    assets_dir,
+                    base_url="https://example.com/articles/2026/post.html",
+                    base_dir=None,
+                )
+            dl_mock.assert_called_once_with(
+                "https://example.com/images/hero.png",
+                assets_dir,
+                referer="https://example.com/articles/2026/post.html",
+            )
+            self.assertIn("![Hero](img_fetched.png)", out)
+
+            # Without base_dir (`send-url` / `send-article`), absolute local paths must never be copied.
+            out_no_leak = ctl.prepare_markdown_images(
+                f"![Leak]({local_secret})",
+                assets_dir,
+                base_url="",
+                base_dir=None,
+            )
+            self.assertIn("*[Image: Leak]*", out_no_leak)
+            self.assertEqual(list(assets_dir.glob("local_*")), [])
+
+            # With base_dir (`send-md`), local images continue to embed cleanly.
+            out_local = ctl.prepare_markdown_images(
+                "![Local](secret.png)",
+                assets_dir,
+                base_url="https://example.com/post",
+                base_dir=td_path,
+            )
+            self.assertEqual(len(list(assets_dir.glob("local_*.png"))), 1)
+            self.assertIn("![Local](local_", out_local)
+
     def test_typst_document_embeds_reforma_fonts_ligatures_and_cover_page(self) -> None:
         doc = ctl.ArticleDocument(
             title="Test Article",
