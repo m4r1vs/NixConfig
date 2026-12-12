@@ -22,6 +22,8 @@ in {
       nssmdns4 = true;
       settings.publish = {
         "disable-publishing" = false;
+        # Allow user-session daemons (e.g. kdeconnectd) to publish mDNS services
+        "disable-user-service-publishing" = false;
         publish-addresses = true;
       };
       # Opens UDP 5353 (on by default, stated for clarity).
