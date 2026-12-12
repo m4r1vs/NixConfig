@@ -257,10 +257,7 @@ in {
           spotify_player = {
             name = "Spotify TUI";
             genericName = "Play Music in the Terminal!";
-            exec = "${scripts.launch-once {
-              command = "${pkgs.ghostty}/bin/ghostty --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
-              grep = "ghostty.spotify_player";
-            }}";
+            exec = "${scripts.spotify-player-launch}";
             icon = "spotify-client";
             type = "Application";
             categories = ["Music" "X-Spotify"];

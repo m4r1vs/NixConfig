@@ -2,12 +2,20 @@
   pkgs,
   lib,
   host,
+  scripts,
   ...
 }: let
   inherit (host) isDarwin;
   playerctlPath = lib.optionalString (!isDarwin) "${pkgs.playerctl}/bin/playerctl";
   hyprctlPath = lib.optionalString (!isDarwin) "${pkgs.hyprland}/bin/hyprctl";
+  spotifyPlayerLaunch = scripts.launch-once {
+    command = "${lib.getExe pkgs.ghostty} --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
+    grep = "ghostty.spotify_player";
+    processGrep = "(--class=ghostty\\.spotify_player|(^|/)spotify_player$)";
+  };
+  spotifyPlayerLaunchPath = lib.optionalString (!isDarwin) (toString spotifyPlayerLaunch);
 in {
+  spotify-player-launch = spotifyPlayerLaunch;
   spotify-ctl =
     pkgs.writers.writePython3 "spotify-ctl" {
       flakeIgnore = ["E501" "W503"];
@@ -15,7 +23,6 @@ in {
       import argparse
       import json
       import os
-      import shutil
       import signal
       import socket
       import subprocess
@@ -27,6 +34,7 @@ in {
       SPOTIFY_PLAYER_BIN = os.environ.get("SPOTIFY_PLAYER_BIN", "${pkgs.spotify-player}/bin/spotify_player")
       PLAYERCTL_BIN = os.environ.get("PLAYERCTL_BIN", "${playerctlPath}")
       HYPRCTL_BIN = os.environ.get("HYPRCTL_BIN", "${hyprctlPath}")
+      SPOTIFY_PLAYER_LAUNCH = os.environ.get("SPOTIFY_PLAYER_LAUNCH", "${spotifyPlayerLaunchPath}")
       IS_DARWIN = ${
         if isDarwin
         then "True"
@@ -95,16 +103,43 @@ in {
           time.sleep(0.4)
 
 
-      def launch_spotify_gui():
+      def hypr_env():
+          env = os.environ.copy()
+          if not HYPRCTL_BIN or not os.path.exists(HYPRCTL_BIN):
+              return env
+          res = run_cmd([HYPRCTL_BIN, "instances", "-j"], timeout=3)
+          if res.returncode != 0 or not res.stdout.strip():
+              return env
+          try:
+              instances = json.loads(res.stdout)
+          except Exception:
+              return env
+          if not isinstance(instances, list) or not instances:
+              return env
+          cur_sig = env.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+          cur_wl = env.get("WAYLAND_DISPLAY", "")
+          sig = next((i.get("instance") for i in instances if i.get("instance") == cur_sig), None)
+          if not sig and cur_wl:
+              sig = next((i.get("instance") for i in instances if i.get("wl_socket") == cur_wl), None)
+          if not sig:
+              sig = instances[0].get("instance")
+          if sig:
+              env["HYPRLAND_INSTANCE_SIGNATURE"] = sig
+          return env
+
+
+      def launch_local_player():
           if IS_DARWIN:
               subprocess.Popen(["/usr/bin/open", "-a", "Spotify"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
               return True
-          vc = shutil.which("voice-command")
-          if vc:
-              subprocess.Popen([vc, "spotify"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-              return True
-          if HYPRCTL_BIN and os.path.exists(HYPRCTL_BIN):
-              subprocess.Popen([HYPRCTL_BIN, "dispatch", "exec", "[workspace 6 silent] spotify"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          if HYPRCTL_BIN and os.path.exists(HYPRCTL_BIN) and SPOTIFY_PLAYER_LAUNCH:
+              lua_cmd = f"hl.dsp.exec_cmd({json.dumps(SPOTIFY_PLAYER_LAUNCH)})"
+              subprocess.Popen(
+                  [HYPRCTL_BIN, "dispatch", lua_cmd],
+                  env=hypr_env(),
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
               return True
           return False
 
@@ -136,7 +171,7 @@ in {
               return 0
 
           local_dev = pick_local_device(devices, LOCAL_HOSTNAME)
-          if local_dev is None and launch_spotify_gui():
+          if local_dev is None and launch_local_player():
               deadline = time.time() + 6.0
               while time.time() < deadline:
                   time.sleep(0.75)

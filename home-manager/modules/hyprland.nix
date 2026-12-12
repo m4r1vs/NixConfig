@@ -194,12 +194,17 @@ in {
           match.initial_class = "^(md.obsidian.Obsidian)$";
         }
         {
-          command =
-            if meta.availableOn pkgs.stdenv.hostPlatform pkgs.spotify
-            then "${getExe pkgs.spotify} --ozone-platform-hint=auto"
-            else null;
+          # Not started at login; kept on workspace 6 when opened manually
+          command = null;
           workspace = 6;
           match.initial_class = "^(spotify)$";
+        }
+        {
+          # Started hidden in special:spotify_player via its window rule below
+          command =
+            if config.programs.configured.spotify-player.enable
+            then "${scripts.spotify-player-launch}"
+            else null;
         }
         {
           command = getExe pkgs.ghostty;
@@ -823,11 +828,7 @@ in {
             (bindd "SUPER + c" "Query Wolfram|Alpha with ChatGPT fallback" (exec "${scripts.rofi-launch} calc"))
 
             (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')
-            (bindd "F8" "Launch Spotify if not running" (exec "${scripts.launch-once {
-              command = "${lib.getExe pkgs.ghostty} --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
-              grep = "ghostty.spotify_player";
-              processGrep = "(--class=ghostty\\.spotify_player|(^|/)spotify_player$)";
-            }}"))
+            (bindd "F8" "Launch Spotify if not running" (exec "${scripts.spotify-player-launch}"))
 
             (bindd "SUPER + F8" "Like current track on Spotify" (exec "${scripts.spotify-like}"))
             (bindd "SHIFT + F8" "Play a random album of the day" (exec "${scripts.random-album-of-the-day}"))

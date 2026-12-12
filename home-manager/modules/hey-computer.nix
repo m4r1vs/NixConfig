@@ -684,7 +684,7 @@ with lib; let
 
     - **Always keep an already-active Spotify Connect device by default:** before running `spotify_player playback start ...` or `spotify_player queue ...`, run `spotify-ctl ensure-device`.
       - If another device (e.g. `Marius' Phone` or `Marius' Shield`) is already active, `spotify-ctl ensure-device` leaves it active unless the user asks for `worknix` (`--here`) or a specific device (`--device "<name>"`).
-      - If **no** device is active, `spotify-ctl ensure-device` connects `worknix` (preferring the official Spotify GUI `type == "Computer"` cleanly) and wakes Spotify GUI if needed.
+      - If **no** device is active, `spotify-ctl ensure-device` connects `worknix` and wakes the local `spotify_player` scratchpad if needed.
     - **NEVER start `spotify_player -d` in the background** — it interferes with `F8` and collides by name with the official client.
     - **Tool boundary with `playerctl`:** Use `playerctl` (`hyprland-desktop`) for quick local MPRIS pause/play/next or non-Spotify media (`mpv`, browser); use `spotify_player` / `spotify-ctl` for searching, playing/queueing albums/playlists/radios, transferring Spotify Connect devices, liking, lyrics, and taste lookups.
 
