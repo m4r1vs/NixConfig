@@ -29,6 +29,7 @@ in {
 
         slack-mcp-server = prev.callPackage ./pkgs/slack-mcp-server.nix {};
         google-workspace-mcp = prev.callPackage ./pkgs/google-workspace-mcp {};
+        nix-mascot-icons = prev.callPackage ./pkgs/nix-mascot-icons.nix {};
         owly = prev.callPackage ./pkgs/owly.nix {};
         skhd-zig = prev.callPackage ./pkgs/skhd-zig.nix {};
         win32yank = prev.callPackage ./pkgs/win32yank.nix {};

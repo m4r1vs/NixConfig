@@ -13,11 +13,11 @@
       # A failed notification or nmcli call never ends the menu early, and
       # cancelling rofi (exit 1) reads as an empty choice
       notify() {
-          ${scripts.nixos-notify} -e -u low -i ${../../assets/nix-flake/with-antenna.png} -t 3500 -h string:synchronous:rofi-wifi "$@" || true
+          ${scripts.nixos-notify} -e -u low -i nix-mascot-with-antenna -t 3500 -h string:synchronous:rofi-wifi "$@" || true
       }
 
       notify_err() {
-          ${scripts.nixos-notify} -e -u normal -i ${../../assets/nix-flake/panicked.png} -t 4000 -h string:synchronous:rofi-wifi "$@" || true
+          ${scripts.nixos-notify} -e -u normal -i nix-mascot-panicked -t 4000 -h string:synchronous:rofi-wifi "$@" || true
       }
 
       check_wifi_status() {

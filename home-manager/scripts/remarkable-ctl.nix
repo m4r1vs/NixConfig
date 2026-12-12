@@ -21,8 +21,8 @@ in {
       export REMARKABLE_BROWSER_CTL="${pkgs.nixos-browser-extension.browser-ctl}/bin/nixos-browser-ctl"
       export REMARKABLE_CLIPBOARD_PASTE=${lib.escapeShellArg helpers.clipboard.paste}
       export REMARKABLE_NOTIFY="${scripts.nixos-notify}"
-      export REMARKABLE_ICON_NOTEBOOK="${../../assets/nix-flake/with-notebook.png}"
-      export REMARKABLE_ICON_PANICKED="${../../assets/nix-flake/panicked.png}"
+      export REMARKABLE_ICON_NOTEBOOK="nix-mascot-with-notebook"
+      export REMARKABLE_ICON_PANICKED="nix-mascot-panicked"
       ${lib.optionalString (!host.isDarwin) ''
         export REMARKABLE_ROFI="${pkgs.rofi}/bin/rofi"
       ''}

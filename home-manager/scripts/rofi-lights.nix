@@ -20,7 +20,7 @@
     text =
       # bash
       ''
-        ${lib.optionalString (!host.isDarwin) ''icon="${../../assets/nix-flake/with-lantern.png}"''}
+        ${lib.optionalString (!host.isDarwin) ''icon="nix-mascot-with-lantern"''}
         state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-lights-state.json"
 
         notify() {

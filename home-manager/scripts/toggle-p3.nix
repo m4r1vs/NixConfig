@@ -48,7 +48,7 @@ in {
         )
 
         if [ -z "$monitor_info" ]; then
-          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-p3 "P3 Display not connected"
+          ${scripts.nixos-notify} -u low -i nix-mascot-with-monitor -e -h string:synchronous:toggle-p3 "P3 Display not connected"
           exit 0
         fi
 
@@ -82,7 +82,7 @@ in {
               "$active_base" "$active_mode" "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             set_osd_mode "${osdModeSrgb}"
-            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-p3 "SDR sRGB Enabled" "Switched LG 27GM950B-B to SDR sRGB"
+            ${scripts.nixos-notify} -u low -i nix-mascot-with-monitor -e -h string:synchronous:toggle-p3 "SDR sRGB Enabled" "Switched LG 27GM950B-B to SDR sRGB"
             (
               sleep 0.5
               ${scripts.sync-external-brightness} --force
@@ -93,7 +93,7 @@ in {
               "$active_base" "$active_mode" "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             ${lib.optionalString hasHyprsunset "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
-            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-p3 "SDR P3 Enabled" "Switched LG 27GM950B-B to SDR Display P3"
+            ${scripts.nixos-notify} -u low -i nix-mascot-with-monitor -e -h string:synchronous:toggle-p3 "SDR P3 Enabled" "Switched LG 27GM950B-B to SDR Display P3"
             # Wait briefly for the monitor to exit HDR mode before switching OSD mode & syncing brightness
             (
               sleep 1.5
@@ -107,7 +107,7 @@ in {
               "$active_base" "$active_mode" "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             set_osd_mode "${osdModeP3}"
-            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-p3 "SDR P3 Enabled" "Switched LG 27GM950B-B to SDR Display P3"
+            ${scripts.nixos-notify} -u low -i nix-mascot-with-monitor -e -h string:synchronous:toggle-p3 "SDR P3 Enabled" "Switched LG 27GM950B-B to SDR Display P3"
             (
               sleep 0.5
               ${scripts.sync-external-brightness} --force

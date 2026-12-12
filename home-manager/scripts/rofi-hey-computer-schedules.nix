@@ -101,7 +101,7 @@ in {
             wake_watcher
             notify_low "Ask Computer Schedules" "Triggered: ''${title}"
           else
-            notify_low "Ask Computer Schedules" "Could not trigger ''${title} (is daemon running?)" "${../../assets/nix-flake/panicked.png}"
+            notify_low "Ask Computer Schedules" "Could not trigger ''${title} (is daemon running?)" "nix-mascot-panicked"
           fi
         }
 
@@ -115,14 +115,14 @@ in {
               wake_watcher
               notify_low "Ask Computer Schedules" "Paused: ''${title}"
             else
-              notify_low "Ask Computer Schedules" "Failed to pause ''${title}" "${../../assets/nix-flake/panicked.png}"
+              notify_low "Ask Computer Schedules" "Failed to pause ''${title}" "nix-mascot-panicked"
             fi
           else
             if ${heyComputer} schedule resume "$name" >/dev/null 2>&1; then
               wake_watcher
               notify_low "Ask Computer Schedules" "Resumed: ''${title}"
             else
-              notify_low "Ask Computer Schedules" "Failed to resume ''${title}" "${../../assets/nix-flake/panicked.png}"
+              notify_low "Ask Computer Schedules" "Failed to resume ''${title}" "nix-mascot-panicked"
             fi
           fi
         }
@@ -141,7 +141,7 @@ in {
             notify_low "Ask Computer Schedules" "Removed: ''${title}"
             return 0
           fi
-          notify_low "Ask Computer Schedules" "Failed to remove ''${title}" "${../../assets/nix-flake/panicked.png}"
+          notify_low "Ask Computer Schedules" "Failed to remove ''${title}" "nix-mascot-panicked"
           return 1
         }
 

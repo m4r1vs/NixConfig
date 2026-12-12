@@ -46,7 +46,7 @@ in {
           if [ "''${#preview}" -gt 240 ]; then
             preview="''${preview:0:240}…"
           fi
-          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-clipboard.png} -e -t 2000 -h string:synchronous:translation "$title" "$preview" || true
+          ${scripts.nixos-notify} -u low -i nix-mascot-with-clipboard -e -t 2000 -h string:synchronous:translation "$title" "$preview" || true
         }
 
         ${lib.optionalString hasHeyComputer ''
@@ -167,7 +167,7 @@ in {
                 if [ -n "$clipboard_raw" ]; then
                   body="$clipboard_raw"
                 else
-                  ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-clipboard.png} -e -t 3000 -h string:synchronous:translation "Clipboard Empty" "Provide text or copy text to clipboard first." || true
+                  ${scripts.nixos-notify} -u low -i nix-mascot-with-clipboard -e -t 3000 -h string:synchronous:translation "Clipboard Empty" "Provide text or copy text to clipboard first." || true
                   exit 1
                 fi
               fi
@@ -212,15 +212,15 @@ in {
                     instruction="Convert the following text into clean, concise bullet points (using '- '). Preserve the original language and key details."
                     ;;
                 esac
-                ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 100000 -h string:synchronous:translation "$progress_msg" "Please wait..." || true
+                ${scripts.nixos-notify} -u low -i nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "$progress_msg" "Please wait..." || true
                 result=$(run_llm_prompt "$instruction" "$body" || true)
                 if [ -z "$result" ]; then
-                  ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/panicked.png} -e -t 3000 -h string:synchronous:translation "Rewrite Failed :/" "Could not rewrite text." || true
+                  ${scripts.nixos-notify} -u low -i nix-mascot-panicked -e -t 3000 -h string:synchronous:translation "Rewrite Failed :/" "Could not rewrite text." || true
                   exit 1
                 fi
                 ;;
               llm-translate)
-                ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 100000 -h string:synchronous:translation "Translating (Computer)..." "Please wait..." || true
+                ${scripts.nixos-notify} -u low -i nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating (Computer)..." "Please wait..." || true
                 instruction="Translate the following text naturally and idiomatically into language code '$target_lang' (for example: en=English, de=German, fr=French, es=Spanish, pt-br=Brazilian Portuguese). Preserve technical terms, tone, and formatting."
                 result=$(run_llm_prompt "$instruction" "$body" || true)
                 if [ -z "$result" ]; then
@@ -230,13 +230,13 @@ in {
                   fi
                 fi
                 if [ -z "$result" ]; then
-                  ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/panicked.png} -e -t 3000 -h string:synchronous:translation "Translation Failed :/" "Could not translate text." || true
+                  ${scripts.nixos-notify} -u low -i nix-mascot-panicked -e -t 3000 -h string:synchronous:translation "Translation Failed :/" "Could not translate text." || true
                   exit 1
                 fi
                 ;;
               translate)
                 if is_multi_sentence "$body"; then
-                  ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 100000 -h string:synchronous:translation "Translating (Computer)..." "Please wait..." || true
+                  ${scripts.nixos-notify} -u low -i nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating (Computer)..." "Please wait..." || true
                   llm_lang="''${target_lang:-en}"
                   instruction="Translate the following text naturally and idiomatically into language code '$llm_lang' (for example: en=English, de=German, fr=French, es=Spanish, pt-br=Brazilian Portuguese). Preserve technical terms, tone, and formatting."
                   result=$(run_llm_prompt "$instruction" "$body" || true)
@@ -247,11 +247,11 @@ in {
                     fi
                   fi
                 else
-                  ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 100000 -h string:synchronous:translation "Translating..." "Please wait..." || true
+                  ${scripts.nixos-notify} -u low -i nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating..." "Please wait..." || true
                   result=$(run_trans_shell "$target_lang" "$body")
                 fi
                 if [ -z "$result" ]; then
-                  ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/panicked.png} -e -t 3000 -h string:synchronous:translation "Translation Failed :/" "Could not translate text." || true
+                  ${scripts.nixos-notify} -u low -i nix-mascot-panicked -e -t 3000 -h string:synchronous:translation "Translation Failed :/" "Could not translate text." || true
                   exit 1
                 fi
                 ;;
@@ -269,7 +269,7 @@ in {
             fi
 
             if [ -n "$text_to_translate" ]; then
-              ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 100000 -h string:synchronous:translation "Translating..." "Please wait..." || true
+              ${scripts.nixos-notify} -u low -i nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating..." "Please wait..." || true
 
               # Check if user provided target language like "de:hello world"
               if [[ "$text_to_translate" =~ ^([a-zA-Z]{2,3}):(.*)$ ]]; then
@@ -281,7 +281,7 @@ in {
               fi
 
               if [ -z "$translation" ]; then
-                ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/panicked.png} -e -t 3000 -h string:synchronous:translation "Translation Failed :/" "Could not translate text." || true
+                ${scripts.nixos-notify} -u low -i nix-mascot-panicked -e -t 3000 -h string:synchronous:translation "Translation Failed :/" "Could not translate text." || true
                 exit 1
               fi
 

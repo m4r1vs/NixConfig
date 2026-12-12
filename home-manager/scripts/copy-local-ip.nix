@@ -26,13 +26,13 @@
       }
 
       if [ -z "$IP" ]; then
-        ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-antenna.png} -e -t 3000 -h string:synchronous:copy-local-ip "No local IP" "Not connected to a network"
+        ${scripts.nixos-notify} -u low -i nix-mascot-with-antenna -e -t 3000 -h string:synchronous:copy-local-ip "No local IP" "Not connected to a network"
         exit 1
       fi
 
       printf '%s' "$IP" | ${helpers.clipboard.copy}
       ${helpers.playSound "clipboard"}
-      ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-clipboard.png} -e -t 10000 -h string:synchronous:copy-local-ip "Copied IP:" "$IP"
+      ${scripts.nixos-notify} -u low -i nix-mascot-with-clipboard -e -t 10000 -h string:synchronous:copy-local-ip "Copied IP:" "$IP"
     '';
   };
 }

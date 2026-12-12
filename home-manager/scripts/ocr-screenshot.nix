@@ -60,7 +60,7 @@ in {
       TEXT=$(${pkgs.tesseract}/bin/tesseract "$TMP_IMG" stdout -l eng+deu 2>/dev/null)
 
       if [ -z "$TEXT" ]; then
-        ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/panicked.png} -t 3000 "OCR Failed" "No text detected in selection."
+        ${scripts.nixos-notify} -u low -i nix-mascot-panicked -t 3000 "OCR Failed" "No text detected in selection."
         exit 1
       fi
 
@@ -75,7 +75,7 @@ in {
         OCR_TXT="$WORK/ocr.txt"
         printf '%s\n' "$TEXT" > "$OCR_TXT"
         chmod 600 "$OCR_TXT"
-        RESPONSE="$(${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-clipboard.png} -e -t 8000 --action="ask=Ask Computer" " Copied:" "$PREVIEW" || true)"
+        RESPONSE="$(${scripts.nixos-notify} -u low -i nix-mascot-with-clipboard -e -t 8000 --action="ask=Ask Computer" " Copied:" "$PREVIEW" || true)"
         if [[ "$RESPONSE" == "ask" ]]; then
           # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
           HEY_COMPUTER_ATTACH_FILE="''${OCR_TXT}"$'\n' \
@@ -87,7 +87,7 @@ in {
         fi
       ''
       else ''
-        ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-clipboard.png} -e -t 3000 " Copied:" "$PREVIEW"
+        ${scripts.nixos-notify} -u low -i nix-mascot-with-clipboard -e -t 3000 " Copied:" "$PREVIEW"
       ''
     }
     fi

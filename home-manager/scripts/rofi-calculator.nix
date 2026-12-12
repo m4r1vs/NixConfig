@@ -124,7 +124,7 @@ in {
               else
                 printf '%s' "''${input#󰆏 }" | ${helpers.clipboard.copy} >/dev/null
               fi
-              ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-clipboard.png} -e -t 2000 "Copied Result" || true
+              ${scripts.nixos-notify} -u low -i nix-mascot-with-clipboard -e -t 2000 "Copied Result" || true
               ${helpers.playSound "clipboard"}
               exit 0
               ;;
@@ -209,7 +209,7 @@ in {
 
         # The API answers in plain text, so match with and without quotes
         if [[ "$RESPONSE" == *"No short answer available"* ]]; then
-          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 2000 "There is no short answer. I'm opening the website for you..." || true
+          ${scripts.nixos-notify} -u low -i nix-mascot-thinking -e -t 2000 "There is no short answer. I'm opening the website for you..." || true
           (${helpers.openUrl} "https://wolframalpha.com/input?i=$QUERY") </dev/null >/dev/null 2>&1 &
           ${killallCmd} rofi 2>/dev/null || true
           exit 0
@@ -224,7 +224,7 @@ in {
             fi
             [ -n "$llm_query" ] || exit 0
 
-            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 2500 -h string:synchronous:rofi-calc "Asking Computer..." "$llm_query" || true
+            ${scripts.nixos-notify} -u low -i nix-mascot-thinking -e -t 2500 -h string:synchronous:rofi-calc "Asking Computer..." "$llm_query" || true
 
             prompt=$(printf '%s\n\nQuestion: %s' \
               "Answer concisely in plain text with no markdown formatting, no code fences, and no preamble, so the result can be copied or typed directly. If the answer is a value, command, formula, or short phrase, output only that. Do not run commands with side effects." \
@@ -245,7 +245,7 @@ in {
             fi
           ''
           else ''
-            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 2000 "Wait, let me query OpenAI..." || true
+            ${scripts.nixos-notify} -u low -i nix-mascot-thinking -e -t 2000 "Wait, let me query OpenAI..." || true
             (${helpers.openUrl} "https://chatgpt.com/?q=$QUERY") </dev/null >/dev/null 2>&1 &
             ${killallCmd} rofi 2>/dev/null || true
             exit 0

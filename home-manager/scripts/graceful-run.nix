@@ -43,7 +43,7 @@ in {
         }}
         GOODBYE_STRING=$(time_greeting)
 
-        ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/sleepy.png} -e -t 10000 -h string:synchronous:startup-script "$GOODBYE_STRING" "I'm gracefully closing everything..." || true
+        ${scripts.nixos-notify} -u low -i nix-mascot-sleepy -e -t 10000 -h string:synchronous:startup-script "$GOODBYE_STRING" "I'm gracefully closing everything..." || true
 
         ${helpers.playSound "shutdown"}
 

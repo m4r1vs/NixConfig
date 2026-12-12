@@ -145,7 +145,7 @@ in {
 
           if [ -n "$prompt_text" ]; then
             printf '%s' "$prompt_text" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied prompt" "${../../assets/nix-flake/with-clipboard.png}"
+            notify_low "Ask Computer" "Copied prompt" "nix-mascot-with-clipboard"
           else
             notify_low "Ask Computer" "No prompt found"
           fi
@@ -157,7 +157,7 @@ in {
           if ans=$(${heyComputer} recall --id "$turn_id" --json 2>/dev/null | jq -r '.answer // ""' 2>/dev/null) \
             && [ -n "$ans" ]; then
             printf '%s' "$ans" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied answer" "${../../assets/nix-flake/with-clipboard.png}"
+            notify_low "Ask Computer" "Copied answer" "nix-mascot-with-clipboard"
           else
             notify_low "Ask Computer" "No answer to copy"
           fi
@@ -176,7 +176,7 @@ in {
           fi
           if [ -n "$ref" ]; then
             printf '%s' "$ref" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied thread ID" "${../../assets/nix-flake/with-clipboard.png}"
+            notify_low "Ask Computer" "Copied thread ID" "nix-mascot-with-clipboard"
           fi
         }
 

@@ -13,7 +13,7 @@
       notify() {
         local urgency="$1" title="$2" body="$3"
         ${scripts.nixos-notify} \
-          -i ${../../assets/nix-flake/with-headphones.png} \
+          -i nix-mascot-with-headphones \
           -u "$urgency" \
           -h string:synchronous:spotify-album-playlist \
           -t 4000 \

@@ -21,9 +21,9 @@
       # bash
       ''
         default_mac="8C:A3:EC:E5:8C:99"
-        icon_headphones="${../../assets/nix-flake/with-headphones.png}"
-        icon_muted="${../../assets/nix-flake/muted.png}"
-        icon_panicked="${../../assets/nix-flake/panicked.png}"
+        icon_headphones="nix-mascot-with-headphones"
+        icon_muted="nix-mascot-muted"
+        icon_panicked="nix-mascot-panicked"
         action="''${1:-connect}"
 
         notify() {

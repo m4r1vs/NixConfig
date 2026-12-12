@@ -41,7 +41,7 @@ in {
         )
 
         if [ -z "$monitor_info" ]; then
-          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-orientation "External Display not connected"
+          ${scripts.nixos-notify} -u low -i nix-mascot-with-monitor -e -h string:synchronous:toggle-orientation "External Display not connected"
           exit 0
         fi
 
@@ -99,7 +99,7 @@ in {
             ;;
         esac
         hyprctl eval "$lua_cmd" >/dev/null
-        ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-orientation "$title" "$body"
+        ${scripts.nixos-notify} -u low -i nix-mascot-with-monitor -e -h string:synchronous:toggle-orientation "$title" "$body"
       '';
   };
 }

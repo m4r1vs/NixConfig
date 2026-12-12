@@ -84,6 +84,7 @@ in {
 
     systemd.user.services.swaync.Unit.X-Restart-Triggers = [
       "${pkgs.swaynotificationcenter}"
+      "${pkgs.nix-mascot-icons}"
     ];
 
     services.swaync = {

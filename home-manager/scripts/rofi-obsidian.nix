@@ -16,7 +16,7 @@
 
         if [ $# -eq 0 ]; then
           if [ ! -d "$VAULT_PATH" ]; then
-            ${scripts.nixos-notify} -i ${../../assets/nix-flake/panicked.png} -e "Vault not found:" "$VAULT_PATH" || true
+            ${scripts.nixos-notify} -i nix-mascot-panicked -e "Vault not found:" "$VAULT_PATH" || true
             exit 0
           fi
           cd "$VAULT_PATH" || exit 0
@@ -27,7 +27,7 @@
           ENCODED_VAULT=$(${pkgs.jq}/bin/jq -rn --arg q "$VAULT_NAME" '$q|@uri')
 
           ${helpers.openUrl} "obsidian://open?vault=$ENCODED_VAULT&file=$ENCODED_NOTE" &>/dev/null &
-          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-notebook.png} -t 1200 -h string:synchronous:rofi-obsidian -e "Opened in Obsidian:" "$NOTE" || true
+          ${scripts.nixos-notify} -u low -i nix-mascot-with-notebook -t 1200 -h string:synchronous:rofi-obsidian -e "Opened in Obsidian:" "$NOTE" || true
         fi
         exit 0
       '';

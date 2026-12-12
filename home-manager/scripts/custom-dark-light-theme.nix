@@ -58,7 +58,7 @@ in {
             fi
         ''}
         else
-          ${scripts.nixos-notify} -i ${../../assets/nix-flake/panicked.png} -e "scripts/custom-dark-light-theme" "Please provide 'light' or 'dark' as an argument." || true
+          ${scripts.nixos-notify} -i nix-mascot-panicked -e "scripts/custom-dark-light-theme" "Please provide 'light' or 'dark' as an argument." || true
         fi
         ${lib.optionalString host.isDesktop ''
           if [[ -n "''${HYPRTASKING_BG-}" ]]; then
@@ -69,7 +69,7 @@ in {
           ${pkgs.swaynotificationcenter}/bin/swaync-client -rs >/dev/null 2>&1 || true
         ''}
         if [[ -n "$NOTIFY_STRING" ]]; then
-          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-lantern.png} -e -t 4000 -h string:synchronous:startup-script "$NOTIFY_STRING"
+          ${scripts.nixos-notify} -u low -i nix-mascot-with-lantern -e -t 4000 -h string:synchronous:startup-script "$NOTIFY_STRING"
         fi
       '';
   };

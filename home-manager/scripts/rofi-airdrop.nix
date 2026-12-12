@@ -14,8 +14,8 @@ in {
     text = ''
       export ROFI_AIRDROP_OWLY="${pkgs.owly}/bin/owly"
       export ROFI_AIRDROP_NOTIFY="${scripts.nixos-notify}"
-      export ROFI_AIRDROP_ICON_ANTENNA="${../../assets/nix-flake/with-antenna.png}"
-      export ROFI_AIRDROP_ICON_PANICKED="${../../assets/nix-flake/panicked.png}"
+      export ROFI_AIRDROP_ICON_ANTENNA="nix-mascot-with-antenna"
+      export ROFI_AIRDROP_ICON_PANICKED="nix-mascot-panicked"
       export ROFI_AIRDROP_ROFI="${pkgs.rofi}/bin/rofi"
       export ROFI_AIRDROP_GHOSTTY="${pkgs.ghostty}/bin/ghostty"
       export ROFI_AIRDROP_YAZI="${pkgs.yazi}/bin/yazi"

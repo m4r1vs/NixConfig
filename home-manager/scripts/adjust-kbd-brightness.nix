@@ -60,7 +60,7 @@
         percent=$(( (cur * 100 + max / 2) / max ))
         notify-send -e \
           -u low \
-          -i "${../../assets/nix-flake/with-lantern.png}" \
+          -i "nix-mascot-with-lantern" \
           -h "int:value:$percent" \
           -h string:synchronous:kbd-brightness-change-notify \
           -t 1600 \

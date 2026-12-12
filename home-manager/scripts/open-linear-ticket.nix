@@ -48,7 +48,7 @@ in {
         if hasHeyComputer
         then ''
           (
-            response="$(${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-notebook.png} -e -t 8000 -h string:synchronous:open-linear-ticket --action="brief=Brief in Computer" "Opening $ticket in Linear" || true)"
+            response="$(${scripts.nixos-notify} -u low -i nix-mascot-with-notebook -e -t 8000 -h string:synchronous:open-linear-ticket --action="brief=Brief in Computer" "Opening $ticket in Linear" || true)"
             if [[ "$response" == "brief" ]]; then
               ${heyComputer} ask --new -- "Brief me on Linear issue $ticket: fetch the issue details, assignee, and status, any linked GitLab MRs (status, pipeline, review comments), and any recent Slack mentions of $ticket into a concise, actionable brief." >/dev/null 2>&1 || true
               ${helpers.wakeHeyComputerWatcher}
@@ -56,7 +56,7 @@ in {
           ) </dev/null >/dev/null 2>&1 &
         ''
         else ''
-          ${scripts.nixos-notify} -i ${../../assets/nix-flake/with-notebook.png} "Opening $ticket in Linear"
+          ${scripts.nixos-notify} -i nix-mascot-with-notebook "Opening $ticket in Linear"
         ''
       }
       else
@@ -65,7 +65,7 @@ in {
         if [ "''${#preview}" -gt 80 ]; then
           preview="''${preview:0:77}..."
         fi
-        ${scripts.nixos-notify} -i ${../../assets/nix-flake/panicked.png} "Not a Ticket: $preview"
+        ${scripts.nixos-notify} -i nix-mascot-panicked "Not a Ticket: $preview"
       fi
     '';
   };

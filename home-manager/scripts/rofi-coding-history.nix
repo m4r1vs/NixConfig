@@ -101,7 +101,7 @@ in {
           bg_id=$(session_field "$idx" '.bg_job_id // ""')
 
           if [ -z "$cli" ] || [ -z "$session_id" ]; then
-            notify_low "Ask Computer Coding" "Session metadata unavailable" "${../../assets/nix-flake/panicked.png}"
+            notify_low "Ask Computer Coding" "Session metadata unavailable" "nix-mascot-panicked"
             return 0
           fi
 
@@ -146,7 +146,7 @@ in {
           fi
           cmd="''${cli} --resume ''${session_id}"
           printf '%s' "$cmd" | ${helpers.clipboard.copy}
-          notify_low "Ask Computer Coding" "Copied: ''${cmd}" "${../../assets/nix-flake/with-clipboard.png}"
+          notify_low "Ask Computer Coding" "Copied: ''${cmd}" "nix-mascot-with-clipboard"
         }
 
         render_main_menu() {
@@ -377,7 +377,7 @@ in {
               wake_watcher
               notify_low "Ask Computer Coding" "Handed back session ''${hc_id}"
             else
-              notify_low "Ask Computer Coding" "Failed to hand back session ''${hc_id}" "${../../assets/nix-flake/panicked.png}"
+              notify_low "Ask Computer Coding" "Failed to hand back session ''${hc_id}" "nix-mascot-panicked"
             fi
           fi
           fetch_state ""
@@ -396,7 +396,7 @@ in {
               wake_watcher
               notify_low "Ask Computer Coding" "Stopped session ''${hc_id}"
             else
-              notify_low "Ask Computer Coding" "Failed to stop session ''${hc_id}" "${../../assets/nix-flake/panicked.png}"
+              notify_low "Ask Computer Coding" "Failed to stop session ''${hc_id}" "nix-mascot-panicked"
             fi
           fi
           fetch_state ""

@@ -349,7 +349,7 @@ in {
           prev_dnd=$(swaync-client --get-dnd 2>/dev/null || printf 'false')
           printf '%s\n' "$prev_dnd" > "$STATE_DIR/prev-dnd"
 
-          "${scripts.nixos-notify}" -u low -i ${../../assets/nix-flake/gaming.png} -e -t 3000 -h string:synchronous:game-mode \
+          "${scripts.nixos-notify}" -u low -i nix-mascot-gaming -e -t 3000 -h string:synchronous:game-mode \
             "Game Mode Enabled" "$notify_body" || true
           swaync-client --dnd-on >/dev/null 2>&1 || true
 
@@ -440,7 +440,7 @@ in {
 
           rm -rf "$STATE_DIR"
           refresh_waybar
-          "${scripts.nixos-notify}" -u low -i ${../../assets/nix-flake/gaming.png} -e -t 3000 -h string:synchronous:game-mode \
+          "${scripts.nixos-notify}" -u low -i nix-mascot-gaming -e -t 3000 -h string:synchronous:game-mode \
             "Game Mode Disabled" "Desktop settings restored" || true
         }
 

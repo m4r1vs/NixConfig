@@ -72,9 +72,9 @@ in {
           if speak_json=$(${heyComputer} speak toggle --json 2>/dev/null); then
             enabled=$(jq -r '.enabled // false' <<<"$speak_json" 2>/dev/null || printf 'false')
             if [ "$enabled" = "true" ]; then
-              ${scripts.nixos-notify} -e --app-name=hey-computer -i ${../../assets/nix-flake/thinking.png} --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: ON" || true
+              ${scripts.nixos-notify} -e --app-name=hey-computer -i nix-mascot-thinking --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: ON" || true
             else
-              ${scripts.nixos-notify} -e --app-name=hey-computer -i ${../../assets/nix-flake/muted.png} --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: OFF" || true
+              ${scripts.nixos-notify} -e --app-name=hey-computer -i nix-mascot-muted --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: OFF" || true
             fi
           fi
           wake_watcher

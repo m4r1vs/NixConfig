@@ -29,9 +29,9 @@
 
         restore_firewall() {
           systemctl is-active --quiet firewall.service && return 0
-          "${scripts.nixos-notify}" -u low -i "${../../assets/nix-flake/with-shield.png}" -e -t 2500 "Re-enabling firewall..." || true
+          "${scripts.nixos-notify}" -u low -i "nix-mascot-with-shield" -e -t 2500 "Re-enabling firewall..." || true
           if ! systemctl start firewall.service; then
-            "${scripts.nixos-notify}" -u critical -i "${../../assets/nix-flake/panicked.png}" -e -t 4000 "Firewall still disabled" "Failed to start firewall.service" || true
+            "${scripts.nixos-notify}" -u critical -i "nix-mascot-panicked" -e -t 4000 "Firewall still disabled" "Failed to start firewall.service" || true
             return 1
           fi
         }
@@ -48,7 +48,7 @@
             KILLED=1
           fi
           hyprctl output remove "$MON_NAME" >/dev/null || true
-          "${scripts.nixos-notify}" -u low -i "${../../assets/nix-flake/with-monitor.png}" -e -t 2500 "Removed $MON_NAME screen" || true
+          "${scripts.nixos-notify}" -u low -i "nix-mascot-with-monitor" -e -t 2500 "Removed $MON_NAME screen" || true
           # Once gnome-network-displays was killed, its live watcher re-enables the
           # firewall itself; otherwise step in here, so there is one prompt.
           if [ "$KILLED" != 1 ] || ! watcher_alive; then
@@ -58,7 +58,7 @@
         fi
 
         if ! OUTPUT="$(hyprctl output create headless "$MON_NAME" 2>&1)"; then
-          "${scripts.nixos-notify}" -u critical -i "${../../assets/nix-flake/panicked.png}" -e -t 3000 "Failed to create $MON_NAME screen" "$OUTPUT" || true
+          "${scripts.nixos-notify}" -u critical -i "nix-mascot-panicked" -e -t 3000 "Failed to create $MON_NAME screen" "$OUTPUT" || true
           exit 1
         fi
 
@@ -66,9 +66,9 @@
         trap 'restore_firewall || true' EXIT
 
         if systemctl is-active --quiet firewall.service; then
-          "${scripts.nixos-notify}" -u low -i "${../../assets/nix-flake/with-shield.png}" -e -t 2500 "Disabling firewall for casting..." "Authenticate if prompted" || true
+          "${scripts.nixos-notify}" -u low -i "nix-mascot-with-shield" -e -t 2500 "Disabling firewall for casting..." "Authenticate if prompted" || true
           if ! systemctl stop firewall.service; then
-            "${scripts.nixos-notify}" -u normal -i "${../../assets/nix-flake/with-shield.png}" -e -t 3000 "Firewall kept enabled" "Wireless display discovery may be blocked" || true
+            "${scripts.nixos-notify}" -u normal -i "nix-mascot-with-shield" -e -t 3000 "Firewall kept enabled" "Wireless display discovery may be blocked" || true
           fi
         fi
 
@@ -84,7 +84,7 @@
         echo "$!" >"$WATCHER_PID_FILE"
         trap - EXIT
 
-        RESPONSE="$("${scripts.nixos-notify}" -u low -i "${../../assets/nix-flake/with-monitor.png}" -e -t 6000 \
+        RESPONSE="$("${scripts.nixos-notify}" -u low -i "nix-mascot-with-monitor" -e -t 6000 \
           --action="FHD=1080p" \
           --action="WQHD=1440p" \
           --action="UHD=2160p" \

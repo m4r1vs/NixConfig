@@ -25,8 +25,8 @@
 
         default_mac="8C:A3:EC:E5:8C:99"
         gbc="${pkgs.galaxy-buds-client}/bin/GalaxyBudsClient"
-        icon_headphones="${../../assets/nix-flake/with-headphones.png}"
-        icon_panicked="${../../assets/nix-flake/panicked.png}"
+        icon_headphones="nix-mascot-with-headphones"
+        icon_panicked="nix-mascot-panicked"
 
         notify() {
           local urgency="$1"

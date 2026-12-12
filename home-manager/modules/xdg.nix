@@ -100,7 +100,7 @@ in {
     home.file = {
       ".icons/default".source = "${pkgs.bibata-cursors}/share/icons/Bibata-Modern-Ice";
     };
-    home.packages = [mimeClassDefaults];
+    home.packages = [mimeClassDefaults pkgs.nix-mascot-icons];
     xdg = {
       configFile = {
         "xdg-desktop-portal-termfilechooser/config".text = ''
@@ -345,7 +345,7 @@ in {
           "${systemArgs.hostname}" = {
             name = "Marius' ${systemArgs.hostname}";
             genericName = "${osConfig.system.nixos.distroName} on ${systemArgs.hostname}";
-            icon = ../../assets/nix-flake/default.png;
+            icon = "nix-mascot-default";
             type = "Application";
             categories = ["Settings"];
             noDisplay = true;
