@@ -29,6 +29,8 @@ def get_bins() -> Dict[str, str]:
     return {
         "ctl": _bin("ROFI_REMARKABLE_CTL", "remarkable-ctl"),
         "notify": _bin("ROFI_REMARKABLE_NOTIFY", "nixos-notify"),
+        "icon_notebook": os.environ.get("ROFI_REMARKABLE_ICON_NOTEBOOK", ""),
+        "icon_panicked": os.environ.get("ROFI_REMARKABLE_ICON_PANICKED", ""),
         "rofi": _bin("ROFI_REMARKABLE_ROFI", "rofi"),
         "ghostty": _bin("ROFI_REMARKABLE_GHOSTTY", "ghostty"),
         "yazi": _bin("ROFI_REMARKABLE_YAZI", "yazi"),
@@ -131,6 +133,9 @@ def notify(
 ) -> None:
     bins = get_bins()
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
+    icon_path = bins["icon_panicked"] if urgency == "critical" else bins["icon_notebook"]
+    if icon_path:
+        cmd.extend(["-i", icon_path])
     if transient:
         cmd.append("-e")
     if sync_tag:
@@ -155,6 +160,9 @@ def notify_with_actions(
 ) -> str:
     bins = get_bins()
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
+    icon_path = bins["icon_panicked"] if urgency == "critical" else bins["icon_notebook"]
+    if icon_path:
+        cmd.extend(["-i", icon_path])
     if sync_tag:
         cmd.extend(["-h", f"string:synchronous:{sync_tag}"])
     for action_id, label in actions:

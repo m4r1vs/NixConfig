@@ -29,6 +29,8 @@ def get_bins() -> Dict[str, str]:
     return {
         "owly": _bin("ROFI_AIRDROP_OWLY", "owly"),
         "notify": _bin("ROFI_AIRDROP_NOTIFY", "nixos-notify"),
+        "icon_antenna": os.environ.get("ROFI_AIRDROP_ICON_ANTENNA", ""),
+        "icon_panicked": os.environ.get("ROFI_AIRDROP_ICON_PANICKED", ""),
         "rofi": _bin("ROFI_AIRDROP_ROFI", "rofi"),
         "ghostty": _bin("ROFI_AIRDROP_GHOSTTY", "ghostty"),
         "yazi": _bin("ROFI_AIRDROP_YAZI", "yazi"),
@@ -472,9 +474,13 @@ def notify(
     timeout_ms: int = 5000,
     sync_tag: Optional[str] = None,
     transient: bool = False,
+    icon: Optional[str] = None,
 ) -> None:
     bins = get_bins()
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
+    icon_key = "icon_panicked" if (icon == "panicked" or (icon is None and urgency == "critical")) else "icon_antenna"
+    if bins[icon_key]:
+        cmd.extend(["-i", bins[icon_key]])
     if transient:
         cmd.append("-e")
     if sync_tag:
@@ -861,6 +867,7 @@ def cmd_notify_received(kind: str, values: List[str]) -> int:
     if not values:
         return 0
     bins = get_bins()
+    icon_args = ["-i", bins["icon_antenna"]] if bins["icon_antenna"] else []
     if kind == "url":
         url = values[0]
         body = url if len(values) == 1 else "\n".join(values)
@@ -871,6 +878,7 @@ def cmd_notify_received(kind: str, values: List[str]) -> int:
                 "normal",
                 "-t",
                 "15000",
+                *icon_args,
                 "--action=open=Open URL",
                 "--action=copy=Copy URL",
                 "--wait",
@@ -910,6 +918,7 @@ def cmd_notify_received(kind: str, values: List[str]) -> int:
             "normal",
             "-t",
             "15000",
+            *icon_args,
             "--action=yazi=Open in Yazi",
             f"--action=copy={copy_label}",
             "--wait",
@@ -962,6 +971,7 @@ def cmd_receive_daemon() -> int:
         title = f"AirDrop from {event.sender}"
         if event.model:
             body = f"{event.model}\n{body}"
+        icon_args = ["-i", bins["icon_antenna"]] if bins["icon_antenna"] else []
         prompt_proc = subprocess.Popen(
             [
                 bins["notify"],
@@ -969,6 +979,7 @@ def cmd_receive_daemon() -> int:
                 "normal",
                 "-t",
                 "14000",
+                *icon_args,
                 "-h",
                 "string:synchronous:airdrop-request",
                 "--action=accept=Accept",
@@ -1146,6 +1157,7 @@ def cmd_receive_daemon() -> int:
                             urgency="normal",
                             timeout_ms=6000,
                             sync_tag="airdrop-request",
+                            icon="panicked",
                         )
 
             if (pending_files or pending_urls) and (now - last_output_ts >= 0.2):
@@ -1161,6 +1173,7 @@ def cmd_receive_daemon() -> int:
                         urgency="normal",
                         timeout_ms=6000,
                         sync_tag="airdrop-status",
+                        icon="panicked",
                     )
                 break
 

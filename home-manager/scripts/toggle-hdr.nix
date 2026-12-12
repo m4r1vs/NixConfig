@@ -44,7 +44,7 @@ in {
         )
 
         if [ -z "$monitor_info" ]; then
-          ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-hdr "HDR Display not connected"
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-hdr "HDR Display not connected"
           exit 0
         fi
 
@@ -69,7 +69,7 @@ in {
               "$active_base" "$active_sdr_mode" "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             ${lib.optionalString hasHyprsunset "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
-            ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-hdr "HDR Disabled" "Switched LG 27GM950B-B to SDR"
+            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-hdr "HDR Disabled" "Switched LG 27GM950B-B to SDR"
             # Wait briefly for the monitor to exit HDR mode before syncing SDR brightness via DDC/CI
             (
               sleep 1.5
@@ -81,7 +81,7 @@ in {
               "$active_base" "$active_hdr_mode" "$transform")
             hyprctl eval "$lua_cmd" >/dev/null
             ${lib.optionalString hasHyprsunset "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
-            ${scripts.nixos-notify} -u low -e -h string:synchronous:toggle-hdr "HDR Enabled" "Switched LG 27GM950B-B to HDR ($hdr_refresh_label)"
+            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -h string:synchronous:toggle-hdr "HDR Enabled" "Switched LG 27GM950B-B to HDR ($hdr_refresh_label)"
             # Wait briefly for the monitor to enter HDR mode before syncing hybrid HDR brightness
             (
               sleep 1.5

@@ -109,7 +109,7 @@ in {
         done
 
         if [ "''${#hosts[@]}" -eq 0 ]; then
-          ${scripts.nixos-notify} -u low -t 2000 -e "SSH" "No configured hosts found in ~/.ssh/config" || true
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-antenna.png} -t 2000 -e "SSH" "No configured hosts found in ~/.ssh/config" || true
           exit 0
         fi
 
@@ -125,7 +125,7 @@ in {
 
         # Ensure selection is one of the known configured hosts
         if [ -z "''${seen_hosts[$chosen]+x}" ]; then
-          ${scripts.nixos-notify} -u low -t 2000 -e "SSH" "Unknown host: $chosen" || true
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-antenna.png} -t 2000 -e "SSH" "Unknown host: $chosen" || true
           exit 0
         fi
 

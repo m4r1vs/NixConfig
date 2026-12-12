@@ -25,13 +25,15 @@
 
         default_mac="8C:A3:EC:E5:8C:99"
         gbc="${pkgs.galaxy-buds-client}/bin/GalaxyBudsClient"
-        icon="${pkgs.papirus-icon-theme}/share/icons/Papirus/48x48/devices/audio-headset.svg"
+        icon_headphones="${../../assets/nix-flake/with-headphones.png}"
+        icon_panicked="${../../assets/nix-flake/panicked.png}"
 
         notify() {
           local urgency="$1"
           local timeout_ms="$2"
           local summary="$3"
           local body="$4"
+          local icon="''${5:-$icon_headphones}"
           ${scripts.nixos-notify} -u "$urgency" -e -t "$timeout_ms" -i "$icon" -h string:synchronous:connect-galaxy-buds "$summary" "$body"
         }
 
@@ -295,7 +297,7 @@
             if [ -n "''${action_map[$chosen]+x}" ]; then
               act_id="''${action_map[$chosen]}"
               if ! output=$("$gbc" action --execute "$act_id" 2>&1); then
-                notify normal 5000 "GalaxyBudsClient action failed" "''${output:-$act_id}"
+                notify normal 5000 "GalaxyBudsClient action failed" "''${output:-$act_id}" "$icon_panicked"
                 exit 1
               fi
             fi

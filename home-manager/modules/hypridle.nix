@@ -46,8 +46,8 @@ in {
             }
             {
               timeout = LOCK_SCREEN_SECS - 60;
-              on-timeout = "${scripts.nixos-notify} -e -t 50000 -h string:synchronous:hypridle \"Locking the Screen in a Minute\"";
-              on-resume = "${scripts.nixos-notify} -u low -e -t 10 -h string:synchronous:hypridle \"Locking the Screen in a Minute\"";
+              on-timeout = "${scripts.nixos-notify} -i ${../../assets/nix-flake/sleepy.png} -e -t 50000 -h string:synchronous:hypridle \"Locking the Screen in a Minute\"";
+              on-resume = "${scripts.nixos-notify} -i ${../../assets/nix-flake/sleepy.png} -u low -e -t 10 -h string:synchronous:hypridle \"Locking the Screen in a Minute\"";
             }
             {
               timeout = SCREEN_OFF_SECS;
@@ -63,7 +63,7 @@ in {
                 in [
                   {
                     timeout = LOCK_SCREEN_SECS - 12 + seconds;
-                    on-timeout = "${scripts.nixos-notify} -e -u low -h string:synchronous:hypridle \"Locking the Screen..\" \"in ${toString (11 - seconds)} Second${
+                    on-timeout = "${scripts.nixos-notify} -i ${../../assets/nix-flake/sleepy.png} -e -u low -h string:synchronous:hypridle \"Locking the Screen..\" \"in ${toString (11 - seconds)} Second${
                       if (seconds < 10)
                       then "s"
                       else ""

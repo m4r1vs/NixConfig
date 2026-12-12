@@ -44,7 +44,7 @@
           # 1. Read GitLab Personal Access Token (shared with gitlab-mcp)
           PAT_FILE=${lib.escapeShellArg patFile}
           if [ ! -r "$PAT_FILE" ]; then
-            ${scripts.nixos-notify} -u normal -e -t 5000 -h string:synchronous:rofi-gitlab-search \
+            ${scripts.nixos-notify} -u normal -i ${../../assets/nix-flake/panicked.png} -e -t 5000 -h string:synchronous:rofi-gitlab-search \
               "GitLab MR search" "Missing PAT file: $PAT_FILE" || true
             exit 0
           fi
@@ -125,13 +125,13 @@
               action:copy-url)
                 if [ -n "$MR_URL" ]; then
                   printf '%s' "$MR_URL" | ${helpers.clipboard.copy}
-                  ${scripts.nixos-notify} "Copied URL" "$MR_URL" || true
+                  ${scripts.nixos-notify} -i ${../../assets/nix-flake/with-clipboard.png} "Copied URL" "$MR_URL" || true
                 fi
                 ;;
               action:copy-branch)
                 if [ -n "$MR_REF" ]; then
                   printf '%s' "$MR_REF" | ${helpers.clipboard.copy}
-                  ${scripts.nixos-notify} "Copied Branch" "$MR_REF" || true
+                  ${scripts.nixos-notify} -i ${../../assets/nix-flake/with-clipboard.png} "Copied Branch" "$MR_REF" || true
                 fi
                 ;;
               ${lib.optionalString hasHeyComputer ''
@@ -195,7 +195,7 @@
 
             ${heyComputer} ask --new --source typed -- "$prompt" </dev/null >/dev/null 2>&1 || true
             ${helpers.wakeHeyComputerWatcher}
-            ${scripts.nixos-notify} -u low -e -t 3000 -h string:synchronous:rofi-gitlab-search "Ask Computer" "$toast_body" || true
+            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/thinking.png} -e -t 3000 -h string:synchronous:rofi-gitlab-search "Ask Computer" "$toast_body" || true
             ;;
         ''}
             esac

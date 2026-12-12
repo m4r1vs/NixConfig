@@ -44,6 +44,8 @@ def get_bins() -> Dict[str, str]:
         "clipboard_paste": os.environ.get("REMARKABLE_CLIPBOARD_PASTE", ""),
         "rofi": os.environ.get("REMARKABLE_ROFI", ""),
         "notify": os.environ.get("REMARKABLE_NOTIFY", ""),
+        "icon_notebook": os.environ.get("REMARKABLE_ICON_NOTEBOOK", ""),
+        "icon_panicked": os.environ.get("REMARKABLE_ICON_PANICKED", ""),
     }
 
 
@@ -296,6 +298,9 @@ def _notify_desktop(
     if not notify_bin:
         return
     cmd = [notify_bin, "-u", urgency, "-t", str(timeout_ms)]
+    icon_path = bins["icon_panicked"] if urgency == "critical" else bins["icon_notebook"]
+    if icon_path:
+        cmd.extend(["-i", icon_path])
     if transient:
         cmd.append("-e")
     if sync_tag:

@@ -14,6 +14,8 @@ in {
     text = ''
       export ROFI_REMARKABLE_CTL="${scripts.remarkable-ctl}"
       export ROFI_REMARKABLE_NOTIFY="${scripts.nixos-notify}"
+      export ROFI_REMARKABLE_ICON_NOTEBOOK="${../../assets/nix-flake/with-notebook.png}"
+      export ROFI_REMARKABLE_ICON_PANICKED="${../../assets/nix-flake/panicked.png}"
       export ROFI_REMARKABLE_ROFI="${pkgs.rofi}/bin/rofi"
       export ROFI_REMARKABLE_GHOSTTY="${lib.getExe pkgs.ghostty}"
       export ROFI_REMARKABLE_YAZI="${pkgs.yazi}/bin/yazi"

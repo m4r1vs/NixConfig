@@ -60,16 +60,16 @@
         }
         JXA
         ); then
-          ${scripts.nixos-notify} -u normal -e -t 5000 -h string:synchronous:toggle-hdr-reference-mode \
+          ${scripts.nixos-notify} -u normal -i ${../../assets/nix-flake/panicked.png} -e -t 5000 -h string:synchronous:toggle-hdr-reference-mode \
             "Failed to Toggle Reference Mode" "$result"
           exit 1
         fi
 
         if [ "$result" = "$hdr_preset" ]; then
-          ${scripts.nixos-notify} -u low -e -t 4000 -h string:synchronous:toggle-hdr-reference-mode \
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -t 4000 -h string:synchronous:toggle-hdr-reference-mode \
             "HDR Reference Mode" "$result"
         else
-          ${scripts.nixos-notify} -u low -e -t 4000 -h string:synchronous:toggle-hdr-reference-mode \
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-monitor.png} -e -t 4000 -h string:synchronous:toggle-hdr-reference-mode \
             "Default XDR Mode" "$result"
         fi
       '';

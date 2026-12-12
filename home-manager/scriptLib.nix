@@ -234,7 +234,8 @@ Lives outside scripts/ so it isn't picked up as a script itself.
       notify_low() {
         local summary="$1"
         local body="$2"
-        ${notify} -u low -e -t ${toString timeout} -h string:synchronous:${tag} "$summary" "$body" || true
+        local icon="''${3:-${../assets/nix-flake/thinking.png}}"
+        ${notify} -u low -e -t ${toString timeout} -i "$icon" -h string:synchronous:${tag} "$summary" "$body" || true
       }
 
       write_state() {
@@ -509,6 +510,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         fi
         ${pkgs.libnotify}/bin/notify-send -e \
           -u low \
+          -i "${../assets/nix-flake/with-lantern.png}" \
           -h "int:value:$percent" \
           -h string:synchronous:brightness-change-notify \
           -t 1600 \

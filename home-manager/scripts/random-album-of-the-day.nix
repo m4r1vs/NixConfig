@@ -39,7 +39,7 @@ in {
       SPOTIFY_PLAYER_BIN = os.environ.get("SPOTIFY_PLAYER_BIN", "${pkgs.spotify-player}/bin/spotify_player")
       SPOTIFY_CTL_BIN = os.environ.get("SPOTIFY_CTL_BIN", "${spotifyCtlPath}")
       NOTIFY_BIN = os.environ.get("NOTIFY_BIN", "${scripts.nixos-notify}")
-      NOTIFY_ICON = "${../../assets/nix-flake/with-headphones.svg}"
+      NOTIFY_ICON = "${../../assets/nix-flake/with-headphones.png}"
       OPEN_BIN = "${openBin}"
       IS_DARWIN = ${
         if isDarwin

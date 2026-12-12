@@ -16,7 +16,7 @@
       track=$(jq -r '.track // ""' <<<"$now_json")
       if [ "$status" = "stopped" ] || [ -z "$track" ]; then
         ${scripts.nixos-notify} \
-          -i ${../../assets/nix-flake/with-headphones.svg} \
+          -i ${../../assets/nix-flake/with-headphones.png} \
           -u low \
           -h string:synchronous:spotify-info \
           -t 3000 \

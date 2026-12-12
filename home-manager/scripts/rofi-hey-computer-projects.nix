@@ -89,14 +89,14 @@ in {
           rel_path=$(project_field "$slug" '.hub_rel_path // ""')
           title=$(project_field "$slug" '.title // .slug // ""')
           if [ -z "$rel_path" ]; then
-            notify_low "Ask Computer Projects" "No Obsidian note found for ''${slug}"
+            notify_low "Ask Computer Projects" "No Obsidian note found for ''${slug}" "${../../assets/nix-flake/panicked.png}"
             return 0
           fi
           encoded_vault=$(jq -rn --arg v "$vault_name" '$v | @uri')
           encoded_note=$(jq -rn --arg f "$rel_path" '$f | sub("\\.md$"; "") | @uri | gsub("%2F"; "/")')
           nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
             ${helpers.openUrl} "obsidian://open?vault=''${encoded_vault}&file=''${encoded_note}" </dev/null >/dev/null 2>&1 &
-          notify_low "Ask Computer Projects" "Opened in Obsidian: ''${title:-$slug}"
+          notify_low "Ask Computer Projects" "Opened in Obsidian: ''${title:-$slug}" "${../../assets/nix-flake/with-notebook.png}"
         }
 
         render_main_menu() {
@@ -285,7 +285,7 @@ in {
               pinned_now=$(project_field "$slug" 'if (.pinned // false) then "Pinned" else "Unpinned" end')
               notify_low "Ask Computer Projects" "''${pinned_now}: ''${slug}"
             else
-              notify_low "Ask Computer Projects" "Failed to toggle pin for ''${slug}"
+              notify_low "Ask Computer Projects" "Failed to toggle pin for ''${slug}" "${../../assets/nix-flake/panicked.png}"
             fi
             render_main_menu "$current_view" "true"
             exit 0
@@ -359,7 +359,7 @@ in {
             pinned_now=$(project_field "$slug" 'if (.pinned // false) then "Pinned" else "Unpinned" end')
             notify_low "Ask Computer Projects" "''${pinned_now}: ''${slug}"
           else
-            notify_low "Ask Computer Projects" "Failed to toggle pin for ''${slug}"
+            notify_low "Ask Computer Projects" "Failed to toggle pin for ''${slug}" "${../../assets/nix-flake/panicked.png}"
           fi
           render_main_menu "$current_view" "false"
           exit 0
@@ -373,7 +373,7 @@ in {
             fetch_state
             notify_low "Ask Computer Projects" "Set ''${slug} → ''${new_status}"
           else
-            notify_low "Ask Computer Projects" "Failed to set status for ''${slug}"
+            notify_low "Ask Computer Projects" "Failed to set status for ''${slug}" "${../../assets/nix-flake/panicked.png}"
           fi
           render_main_menu "$current_view" "false"
           exit 0

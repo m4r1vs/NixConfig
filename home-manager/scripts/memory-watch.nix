@@ -595,7 +595,7 @@
               last_kill_usec="$k_usec"
 
               # Clear/replace any active pressure toast with brief recovery note
-              ${scripts.nixos-notify} -u low -e -t 4000 -h string:synchronous:memory-watch \
+              ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/panicked.png} -e -t 4000 -h string:synchronous:memory-watch \
                 "earlyoom killed $k_name (PID $k_pid)" \
                 "RAM now ''${mem_avail_gib} GiB free (''${mem_avail_pct}%)" >/dev/null 2>&1 || true
             done < <(jq -c '.[]' <<<"$parsed_kills")
@@ -654,7 +654,7 @@
               urgency="normal"
               timeout="8000"
             fi
-            ${scripts.nixos-notify} -u "$urgency" -t "$timeout" -h string:synchronous:memory-watch \
+            ${scripts.nixos-notify} -u "$urgency" -i ${../../assets/nix-flake/panicked.png} -t "$timeout" -h string:synchronous:memory-watch \
               "Memory Pressure (''${mem_avail_gib} GiB free · ''${swap_used_pct}% swap)" \
               "Top: ''${top_summary:-unknown}" >/dev/null 2>&1 || true
             last_notify_at="$now"

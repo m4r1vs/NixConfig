@@ -21,7 +21,9 @@
       # bash
       ''
         default_mac="8C:A3:EC:E5:8C:99"
-        icon="${pkgs.papirus-icon-theme}/share/icons/Papirus/48x48/devices/audio-headset.svg"
+        icon_headphones="${../../assets/nix-flake/with-headphones.png}"
+        icon_muted="${../../assets/nix-flake/muted.png}"
+        icon_panicked="${../../assets/nix-flake/panicked.png}"
         action="''${1:-connect}"
 
         notify() {
@@ -29,6 +31,7 @@
           local timeout_ms="$2"
           local summary="$3"
           local body="$4"
+          local icon="''${5:-$icon_headphones}"
           ${scripts.nixos-notify} -u "$urgency" -e -t "$timeout_ms" -i "$icon" -h string:synchronous:connect-galaxy-buds "$summary" "$body"
         }
 
@@ -135,7 +138,7 @@
           disconnect)
             mac=$(find_mac)
             if [ -z "$mac" ]; then
-              notify normal 4000 "Galaxy Buds not found" "No paired Galaxy Buds device found"
+              notify normal 4000 "Galaxy Buds not found" "No paired Galaxy Buds device found" "$icon_panicked"
               exit 1
             fi
             dev_info=$(bluetoothctl info "$mac" 2>/dev/null || true)
@@ -143,9 +146,9 @@
             dev_name="''${dev_name:-Galaxy Buds}"
             if printf '%s\n' "$dev_info" | grep -q 'Connected: yes'; then
               bluetoothctl disconnect "$mac" >/dev/null 2>&1 || true
-              notify low 3500 "$dev_name disconnected" "Bluetooth connection closed"
+              notify low 3500 "$dev_name disconnected" "Bluetooth connection closed" "$icon_muted"
             else
-              notify low 3000 "$dev_name already disconnected" ""
+              notify low 3000 "$dev_name already disconnected" "" "$icon_muted"
             fi
             ;;
 
@@ -157,7 +160,7 @@
             fi
             mac=$(find_mac)
             if [ -z "$mac" ]; then
-              notify normal 4000 "Galaxy Buds not found" "Pair your Galaxy Buds via Bluetooth first"
+              notify normal 4000 "Galaxy Buds not found" "Pair your Galaxy Buds via Bluetooth first" "$icon_panicked"
               exit 1
             fi
             dev_info=$(bluetoothctl info "$mac" 2>/dev/null || true)
@@ -166,7 +169,7 @@
 
             pw_json="[]"
             if ! device_id=$(wait_device "$mac"); then
-              notify normal 5000 "$dev_name not connected" "Connect the earbuds before switching codecs"
+              notify normal 5000 "$dev_name not connected" "Connect the earbuds before switching codecs" "$icon_panicked"
               exit 1
             fi
             pw_json=$(pw-dump 2>/dev/null || echo '[]')
@@ -175,7 +178,7 @@
               | map(select(.name == $want and .available != "no"))[0].index // empty
             ')
             if [ -z "$target_idx" ]; then
-              notify normal 5000 "$dev_name" "Profile $wanted_profile is not currently available"
+              notify normal 5000 "$dev_name" "Profile $wanted_profile is not currently available" "$icon_panicked"
               exit 1
             fi
             wpctl set-profile "$device_id" "$target_idx" || true
@@ -195,7 +198,7 @@
 
             mac=$(find_mac)
             if [ -z "$mac" ]; then
-              notify normal 6000 "Galaxy Buds not found" "Pair your Galaxy Buds via Bluetooth first"
+              notify normal 6000 "Galaxy Buds not found" "Pair your Galaxy Buds via Bluetooth first" "$icon_panicked"
               exit 1
             fi
 
@@ -223,14 +226,14 @@
                 fi
               done
               if [ "$connected" != "true" ]; then
-                notify normal 6000 "Failed to connect $dev_name" "Make sure the earbuds are out of the case and in range"
+                notify normal 6000 "Failed to connect $dev_name" "Make sure the earbuds are out of the case and in range" "$icon_panicked"
                 exit 1
               fi
             fi
 
             pw_json="[]"
             if ! device_id=$(wait_device "$mac"); then
-              notify normal 6000 "$dev_name connected" "Bluetooth connected, but no PipeWire audio device appeared"
+              notify normal 6000 "$dev_name connected" "Bluetooth connected, but no PipeWire audio device appeared" "$icon_panicked"
               exit 1
             fi
             pw_json=$(pw-dump 2>/dev/null || echo '[]')

@@ -23,12 +23,12 @@
               # logind releases the lock asynchronously once the fd is closed
               sleep 0.1
               refresh_waybar
-              ${scripts.nixos-notify} -u low -e -t 3500 -h string:synchronous:caffeinate-script "Uncaffeinated" "Now I can fall asleep 󰒲 "
+              ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/sleepy.png} -e -t 3500 -h string:synchronous:caffeinate-script "Uncaffeinated" "Now I can fall asleep 󰒲 "
           else
               # Signal waybar from inside the inhibited command, so the lock already exists
               ${pkgs.systemd}/bin/systemd-inhibit --who=Nixos-Caffeinate --why="Caffeinate active" --what=idle:sleep:handle-lid-switch \
                   ${pkgs.bash}/bin/sh -c "${helpers.waybarSignal "RTMIN+8"}; exec ${pkgs.coreutils}/bin/sleep infinity" &
-              ${scripts.nixos-notify} -u low -e -t 3500 -h string:synchronous:caffeinate-script "Caffeinated" "No more falling asleep!!"
+              ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/caffeinated.png} -e -t 3500 -h string:synchronous:caffeinate-script "Caffeinated" "No more falling asleep!!"
           fi
       else
           # The exit status stays jq's, as it was before pipefail

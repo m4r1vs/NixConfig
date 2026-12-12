@@ -13,7 +13,11 @@
       # A failed notification or nmcli call never ends the menu early, and
       # cancelling rofi (exit 1) reads as an empty choice
       notify() {
-          ${scripts.nixos-notify} -e -u low -t 3500 -h string:synchronous:rofi-wifi "$@" || true
+          ${scripts.nixos-notify} -e -u low -i ${../../assets/nix-flake/with-antenna.png} -t 3500 -h string:synchronous:rofi-wifi "$@" || true
+      }
+
+      notify_err() {
+          ${scripts.nixos-notify} -e -u normal -i ${../../assets/nix-flake/panicked.png} -t 4000 -h string:synchronous:rofi-wifi "$@" || true
       }
 
       check_wifi_status() {
@@ -137,7 +141,7 @@
               if nmcli connection up id "$SSID"; then
                   notify "Wi-Fi" "Connected to $SSID"
               else
-                  notify "Wi-Fi" "Failed to connect to $SSID"
+                  notify_err "Wi-Fi" "Failed to connect to $SSID"
               fi
           else
               # New network, check if secure
@@ -150,14 +154,14 @@
                   if nmcli device wifi connect "$SSID" password "$PASSWORD"; then
                       notify "Wi-Fi" "Connected to $SSID"
                   else
-                      notify "Wi-Fi" "Failed to connect to $SSID"
+                      notify_err "Wi-Fi" "Failed to connect to $SSID"
                   fi
               else
                   notify "Wi-Fi" "Connecting to open network: $SSID..."
                   if nmcli device wifi connect "$SSID"; then
                       notify "Wi-Fi" "Connected to $SSID"
                   else
-                      notify "Wi-Fi" "Failed to connect to $SSID"
+                      notify_err "Wi-Fi" "Failed to connect to $SSID"
                   fi
               fi
           fi

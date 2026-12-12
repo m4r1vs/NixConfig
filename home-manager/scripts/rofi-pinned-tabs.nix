@@ -252,10 +252,10 @@ in {
           rc=0
           refresh_cache 1 || rc=$?
           if [ "$rc" -eq 2 ]; then
-            ${scripts.nixos-notify} -u low -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No pinned tabs found." || true
+            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-notebook.png} -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No pinned tabs found." || true
             exit 0
           elif [ "$rc" -ne 0 ] || [ ! -s "$cache_rows" ] || [ ! -s "$cache_refs" ]; then
-            ${scripts.nixos-notify} -u low -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "''${refresh_err:-No browser connected to nixos-browser-ctl}" || true
+            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/panicked.png} -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "''${refresh_err:-No browser connected to nixos-browser-ctl}" || true
             exit 0
           fi
           need_bg_refresh=0
@@ -280,7 +280,7 @@ in {
             if "${ctl}" focus-tab "$ref" >/dev/null 2>&1; then
               ${focusBrowserSnippet}
             else
-              ${scripts.nixos-notify} -u low -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "Failed to switch to tab $ref" || true
+              ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/panicked.png} -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "Failed to switch to tab $ref" || true
               focus_rc=1
             fi
           fi

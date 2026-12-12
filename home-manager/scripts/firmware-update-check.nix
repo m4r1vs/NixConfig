@@ -45,7 +45,7 @@ in {
         if ! echo "$FWUPD_JSON" | jq -e 'has("Devices")' > /dev/null 2>&1; then
           FWUPD_ERR=$(echo "$FWUPD_JSON" | jq -r '.Error.Message // empty' 2>/dev/null || true)
           [ -z "$FWUPD_ERR" ] && FWUPD_ERR="Could not reach the fwupd daemon."
-          ${scripts.nixos-notify} -u normal -t 10000 \
+          ${scripts.nixos-notify} -u normal -t 10000 -i ${../../assets/nix-flake/panicked.png} \
             "Firmware check failed 󰀪 " "$FWUPD_ERR"
           exit 0
         fi
@@ -76,14 +76,14 @@ in {
             # --action blocks until the notification is closed, so it stays
             # until answered rather than vanishing with the button
             RESPONSE="$(
-              ${scripts.nixos-notify} -u normal -t 0 \
+              ${scripts.nixos-notify} -u normal -t 0 -i ${../../assets/nix-flake/with-packages.png} \
                 --action="update=Update and Restart" \
                 "Firmware updates available 󰚰 " "$BODY" || true
             )"
 
             [[ "$RESPONSE" == *"update"* ]] || exit 0
 
-            ${scripts.nixos-notify} -u normal -t 0 \
+            ${scripts.nixos-notify} -u normal -t 0 -i ${../../assets/nix-flake/with-packages.png} \
               -h string:synchronous:firmware-update \
               "Installing firmware updates 󰚰 " "Don't power off. The system restarts once they are installed."
 
@@ -92,7 +92,7 @@ in {
 
             case "$STATUS" in
               0)
-                ${scripts.nixos-notify} -u normal -t 0 \
+                ${scripts.nixos-notify} -u normal -t 0 -i ${../../assets/nix-flake/sleepy.png} \
                   -h string:synchronous:firmware-update \
                   "Restarting 󰜉 " "Firmware updates are installed or staged for the restart."
                 exec ${scripts.graceful-run "systemctl reboot"}
@@ -105,7 +105,7 @@ in {
               *)
                 # fwupdmgr redraws its progress bar with \r, keep the last real lines
                 TAIL="$(printf '%s\n' "$OUTPUT" | tr '\r' '\n' | grep -v '^[[:space:]]*$' | tail -n 4 || true)"
-                ${scripts.nixos-notify} -u critical -t 0 \
+                ${scripts.nixos-notify} -u critical -t 0 -i ${../../assets/nix-flake/panicked.png} \
                   -h string:synchronous:firmware-update \
                   "Firmware update failed 󰀪 " "''${TAIL:-fwupdmgr exited with $STATUS.}"
                 exit 1
@@ -115,7 +115,7 @@ in {
         else
           # bash
           ''
-            ${scripts.nixos-notify} -u normal -t 15000 \
+            ${scripts.nixos-notify} -u normal -t 15000 -i ${../../assets/nix-flake/with-packages.png} \
               "Firmware updates available 󰚰 " "$FWUPD_LIST"
           ''
       );

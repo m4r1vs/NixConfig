@@ -202,7 +202,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
-          ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/caffeinated.png} -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
           ;;
         auto)
           rm -f "$STATE_FILE"
@@ -220,7 +220,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
-          ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/sleepy.png} -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
           ;;
         very-light)
           touch "$STATE_FILE"
@@ -228,7 +228,7 @@ in {
           apply_cpufreq cap
           apply_hyprland very-light
           refresh_waybar
-          ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/sleepy.png} -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
           pause_assistant_services
           ;;
         apply)

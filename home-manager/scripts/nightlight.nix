@@ -206,7 +206,7 @@ in {
         }
 
         notify() {
-          ${scripts.nixos-notify} -u low -e -t 2400 -h string:synchronous:nightlight "$1" "$2"
+          ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-lantern.png} -e -t 2400 -h string:synchronous:nightlight "$1" "$2"
         }
 
         ensure_hypr_env

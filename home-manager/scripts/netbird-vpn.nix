@@ -37,16 +37,16 @@
         disconnect() {
             "$netbird" down > /dev/null 2>&1 || true
             refresh_waybar
-            ${scripts.nixos-notify} -u low -e -t 3500 -h string:synchronous:netbird-vpn "NetBird disconnected" "Internal services are no longer reachable"
+            ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-shield.png} -e -t 3500 -h string:synchronous:netbird-vpn "NetBird disconnected" "Internal services are no longer reachable"
         }
 
         connect() {
             # Blocks until connected; opens the SSO login in the browser if needed
             if "$netbird" up > /dev/null 2>&1; then
                 refresh_waybar
-                ${scripts.nixos-notify} -u low -e -t 3500 -h string:synchronous:netbird-vpn "NetBird connected" "Internal services are reachable"
+                ${scripts.nixos-notify} -u low -i ${../../assets/nix-flake/with-shield.png} -e -t 3500 -h string:synchronous:netbird-vpn "NetBird connected" "Internal services are reachable"
             else
-                ${scripts.nixos-notify} -u normal -t 10000 -h string:synchronous:netbird-vpn "NetBird failed to connect" "Status: $(daemon_status)"
+                ${scripts.nixos-notify} -u normal -i ${../../assets/nix-flake/panicked.png} -t 10000 -h string:synchronous:netbird-vpn "NetBird failed to connect" "Status: $(daemon_status)"
             fi
         }
 

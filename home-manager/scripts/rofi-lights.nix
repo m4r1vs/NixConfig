@@ -20,7 +20,7 @@
     text =
       # bash
       ''
-        ${lib.optionalString (!host.isDarwin) ''icon="${pkgs.papirus-icon-theme}/share/icons/Papirus/48x48/apps/gammastep.svg"''}
+        ${lib.optionalString (!host.isDarwin) ''icon="${../../assets/nix-flake/with-lantern.png}"''}
         state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-lights-state.json"
 
         notify() {

@@ -33,7 +33,7 @@ in {
           }
 
           if switch_system; then
-            ${scripts.nixos-notify} -i ${../../assets/nix-flake/with-packages.svg} -e -h string:synchronous:rebuild "System has been rebuilt" "and I've applied the latest configuration"
+            ${scripts.nixos-notify} -i ${../../assets/nix-flake/with-packages.png} -e -h string:synchronous:rebuild "System has been rebuilt" "and I've applied the latest configuration"
           else
             echo -e "\a"
           fi
