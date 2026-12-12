@@ -53,6 +53,9 @@ in {
     # Plain priority on purpose: the installer profile sets mkDefault "yes",
     # and two mkDefaults with different values would conflict in the ISO.
     PermitRootLogin = "no";
+    # Avoid OpenSSH 10.1+ default `IPQoS ef cs0` (DSCP EF -> WMM AC_VO / TID 6),
+    # which stalls incoming SSH at banner exchange when MT7922 TID 6 desyncs.
+    IPQoS = "none";
   };
 
   # Let the kernel relocate btrfs block groups whose usage drops below 30%

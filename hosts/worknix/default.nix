@@ -100,18 +100,7 @@ in {
       */
       "amdgpu.dcdebugmask=0x400"
     ];
-    extraModprobeConfig = ''
-      # Prevent MT7922 PCIe L1 ASPM lockups (MCU timeouts and stalled WMM AC_VO
-      # queues that drop OpenSSH 10.1+ IPQoS=ef and systemd-timesyncd traffic)
-      options mt7921e disable_aspm=1
-    '';
   };
-
-  /*
-  Disable Wi-Fi power save (wifi.powersave = 2) so MT7922 does not desync
-  WMM-PS / U-APSD state on AC_VO and stall DSCP EF traffic until module reload
-  */
-  networking.networkmanager.wifi.powersave = false;
 
   systemd = {
     sleep.settings.Sleep.HibernateMode = "shutdown";

@@ -46,6 +46,9 @@ in {
           controlMaster = "no";
           controlPath = "~/.ssh/master-%r@%n:%p";
           controlPersist = "no";
+          # OpenSSH 10.1+ defaults to `IPQoS ef cs0` (DSCP EF -> WMM AC_VO / TID 6),
+          # which stalls on MT7922 when TID 6 desyncs on 5 GHz Wi-Fi.
+          IPQoS = "none";
           IdentityAgent =
             if isDarwin
             then "\"~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock\""
