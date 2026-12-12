@@ -241,6 +241,78 @@ class WeatherCachingTests(unittest.TestCase):
             self.assertEqual(rc_sum, 1)
             self.assertIn("offline", err_summary.getvalue())
 
+    def test_delta_mode_changed_unchanged_unavailable_and_pruning(self) -> None:
+        history_file = self.cdir / "weather-history.json"
+        # Seed 15 old entries + a non-date key to verify 14-day pruning
+        seeded = {f"2026-11-{day:02d}": {"date": f"2026-11-{day:02d}", "city": "Hamburg", "lat": 53.54, "lon": 9.98, "weather_code": 0, "temp_max": 10.0, "temp_min": 4.0} for day in range(1, 16)}
+        seeded["invalid_key"] = {"ignored": True}
+        seeded["2026-12-09"] = {
+            "date": "2026-12-09",
+            "city": "Hamburg",
+            "lat": 53.54,
+            "lon": 9.98,
+            "weather_code": 1,
+            "condition": "clear",
+            "condition_label": "mainly clear",
+            "temp_max": 4.0,
+            "temp_min": 1.0,
+            "feels_max": 2.0,
+            "feels_min": -1.0,
+            "precip_mm": 0.0,
+            "precip_prob_pct": 10.0,
+            "wind_gust_kmh": 20.0,
+            "sunrise": "08:25",
+            "sunset": "16:00",
+        }
+        weather.write_json_atomic(history_file, seeded)
+
+        with (
+            mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.cdir)}, clear=False),
+            mock.patch.object(weather, "fetch_forecast", return_value=SAMPLE_FORECAST),
+        ):
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out):
+                rc = weather.main(
+                    [
+                        "delta",
+                        "--date",
+                        "2026-12-10",
+                        "--history-file",
+                        str(history_file),
+                        "--location",
+                        "Hamburg",
+                        "--lat",
+                        "53.54",
+                        "--lon",
+                        "9.98",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            text = out.getvalue()
+            self.assertIn("weather_status: changed", text)
+            self.assertIn("weather_city: Hamburg", text)
+            self.assertIn("conditions shifted (clear -> rain)", text)
+            self.assertIn("high +4.9°C", text)
+
+        saved = weather.read_json(history_file)
+        assert isinstance(saved, dict)
+        self.assertEqual(len(saved), 14)
+        self.assertNotIn("invalid_key", saved)
+        self.assertIn("2026-12-10", saved)
+
+        # Identical snapshot next day -> unchanged
+        same_snap = dict(saved["2026-12-10"])
+        same_snap["date"] = "2026-12-11"
+        saved["2026-12-11"] = same_snap
+        unchanged = weather.evaluate_weather_delta(saved, "2026-12-11", "2026-12-10")
+        self.assertIn("weather_status: unchanged", unchanged)
+        self.assertIn("OMIT weather completely", unchanged)
+
+        # Missing today snapshot (e.g. offline) -> unavailable
+        unavailable = weather.evaluate_weather_delta(saved, "2026-12-12", "2026-12-11")
+        self.assertIn("weather_status: unavailable", unavailable)
+        self.assertIn("OMIT weather completely", unavailable)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@ import datetime
 import html
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -232,10 +233,13 @@ def fetch_forecast(lat: float, lon: float, timeout: float) -> Dict[str, Any]:
                     "weather_code",
                     "temperature_2m_max",
                     "temperature_2m_min",
+                    "apparent_temperature_max",
+                    "apparent_temperature_min",
                     "sunrise",
                     "sunset",
                     "precipitation_probability_max",
                     "precipitation_sum",
+                    "wind_gusts_10m_max",
                 ]
             ),
         },
@@ -458,14 +462,260 @@ def format_summary(envelope: Dict[str, Any]) -> str:
     return f"{icon} {temp}°C (feels like {feels}°C), {label}, {wind_str}, {precip:.1f} mm"
 
 
+def wmo_delta_bucket(code: Any) -> str:
+    try:
+        key = int(code)
+    except (TypeError, ValueError):
+        return "unknown"
+    if key == 3:
+        return "overcast"
+    return wmo_info(key)[2]
+
+
+def _is_num(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool)
+
+
+def _fmt_num1(val: Any, signed: bool = False) -> str:
+    rounded = round(float(val), 1)
+    if rounded == 0.0:
+        rounded = 0.0
+    text = f"{int(rounded)}" if rounded == int(rounded) else f"{rounded:.1f}"
+    if signed and rounded > 0:
+        return f"+{text}"
+    return text
+
+
+def extract_daily_snapshot(
+    envelope: Dict[str, Any], today: str, city_hint: str = ""
+) -> Optional[Dict[str, Any]]:
+    data = envelope.get("data")
+    if not isinstance(data, dict):
+        return None
+    daily = data.get("daily")
+    if not isinstance(daily, dict):
+        return None
+
+    dates = daily.get("time") if isinstance(daily.get("time"), list) else []
+    idx = dates.index(today) if today in dates else 0
+
+    raw_code = _safe_list_get(daily, "weather_code", idx)
+    raw_tmax = _safe_list_get(daily, "temperature_2m_max", idx)
+    raw_tmin = _safe_list_get(daily, "temperature_2m_min", idx)
+    if not (_is_num(raw_code) and _is_num(raw_tmax) and _is_num(raw_tmin)):
+        return None
+
+    code = int(float(raw_code))
+    temp_max = float(raw_tmax)
+    temp_min = float(raw_tmin)
+    feels_max = float(_safe_list_get(daily, "apparent_temperature_max", idx, temp_max))
+    feels_min = float(_safe_list_get(daily, "apparent_temperature_min", idx, temp_min))
+    precip_mm = float(_safe_list_get(daily, "precipitation_sum", idx, 0.0))
+    precip_prob_pct = float(_safe_list_get(daily, "precipitation_probability_max", idx, 0.0))
+    wind_gust_kmh = float(_safe_list_get(daily, "wind_gusts_10m_max", idx, 0.0))
+    sunrise = _time_part(_safe_list_get(daily, "sunrise", idx, ""))
+    sunset = _time_part(_safe_list_get(daily, "sunset", idx, ""))
+
+    label, _, _ = wmo_info(code, 1)
+    cond_label = "mixed conditions" if label == "Unknown" else label.lower()
+    display_name = str(envelope.get("display_name") or "")
+    city = city_hint.strip() or display_name.split(",", 1)[0].strip() or "Unknown"
+
+    return {
+        "date": today,
+        "city": city,
+        "lat": float(envelope.get("lat") or 0.0),
+        "lon": float(envelope.get("lon") or 0.0),
+        "weather_code": code,
+        "condition": wmo_delta_bucket(code),
+        "condition_label": cond_label,
+        "temp_max": temp_max,
+        "temp_min": temp_min,
+        "feels_max": feels_max,
+        "feels_min": feels_min,
+        "precip_mm": precip_mm,
+        "precip_prob_pct": precip_prob_pct,
+        "wind_gust_kmh": wind_gust_kmh,
+        "sunrise": sunrise,
+        "sunset": sunset,
+    }
+
+
+def _format_delta_day(snap: Dict[str, Any]) -> str:
+    cond = snap.get("condition_label") or wmo_delta_bucket(snap.get("weather_code", -1)).replace("_", " ")
+    base = (
+        f"{cond}, {_fmt_num1(snap['temp_min'])}..{_fmt_num1(snap['temp_max'])}°C "
+        f"(feels {_fmt_num1(snap['feels_min'])}..{_fmt_num1(snap['feels_max'])}°C), "
+        f"precip {_fmt_num1(snap['precip_mm'])} mm ({round(float(snap['precip_prob_pct']))}%), "
+        f"gusts {_fmt_num1(snap['wind_gust_kmh'])} km/h"
+    )
+    sunrise = str(snap.get("sunrise") or "")
+    sunset = str(snap.get("sunset") or "")
+    if sunrise and sunset:
+        return f"{base}, sun {sunrise}–{sunset}"
+    return base
+
+
+def evaluate_weather_delta(history: Dict[str, Any], today: str, yesterday: str) -> str:
+    t = history.get(today) if isinstance(history.get(today), dict) else None
+    y = history.get(yesterday) if isinstance(history.get(yesterday), dict) else None
+
+    if t is None:
+        return (
+            "weather_status: unavailable\n"
+            "weather_instruction: Weather data is unavailable — OMIT weather completely "
+            "(do not mention forecasts, temperatures, sky conditions, or that weather is unavailable)."
+        )
+
+    t_city = str(t.get("city") or "unknown")
+    if y is None:
+        return "\n".join(
+            [
+                "weather_status: changed",
+                f"weather_city: {t_city}",
+                f"weather_today: {_format_delta_day(t)}",
+                "weather_yesterday: none (no prior day recorded)",
+                "weather_delta: no baseline recorded for yesterday",
+            ]
+        )
+
+    y_city = str(y.get("city") or "unknown")
+    tb = wmo_delta_bucket(t.get("weather_code", -1))
+    yb = wmo_delta_bucket(y.get("weather_code", -1))
+    t_lat, t_lon = float(t.get("lat") or 0.0), float(t.get("lon") or 0.0)
+    y_lat, y_lon = float(y.get("lat") or 0.0), float(y.get("lon") or 0.0)
+    lat_d = abs(round(t_lat - y_lat, 2))
+    lon_d = abs(round(t_lon - y_lon, 2))
+    city_changed = t_city.lower() != y_city.lower()
+
+    t_precip = float(t.get("precip_mm") or 0.0)
+    y_precip = float(y.get("precip_mm") or 0.0)
+    t_prob = float(t.get("precip_prob_pct") or 0.0)
+    y_prob = float(y.get("precip_prob_pct") or 0.0)
+    t_wet = (t_precip >= 1.0) or (t_prob >= 40.0)
+    y_wet = (y_precip >= 1.0) or (y_prob >= 40.0)
+    precip_d = round(t_precip - y_precip, 2)
+    prob_d = round(t_prob - y_prob, 2)
+    wet_flip = (t_wet != y_wet) and (abs(precip_d) >= 1.0 or abs(prob_d) >= 20.0)
+    precip_jump = abs(precip_d) >= 4.0
+
+    t_tmax, y_tmax = float(t["temp_max"]), float(y["temp_max"])
+    t_tmin, y_tmin = float(t["temp_min"]), float(y["temp_min"])
+    t_fmax = float(t.get("feels_max", t_tmax))
+    y_fmax = float(y.get("feels_max", y_tmax))
+    tmax_d = round(t_tmax - y_tmax, 2)
+    tmin_d = round(t_tmin - y_tmin, 2)
+    fmax_d = round(t_fmax - y_fmax, 2)
+    freeze_min = (t_tmin <= 0.0) != (y_tmin <= 0.0)
+    freeze_max = (t_tmax <= 0.0) != (y_tmax <= 0.0)
+
+    t_gust = float(t.get("wind_gust_kmh") or 0.0)
+    y_gust = float(y.get("wind_gust_kmh") or 0.0)
+    gust_d = round(t_gust - y_gust, 2)
+    crossed_65 = (t_gust >= 65.0) != (y_gust >= 65.0)
+    crossed_45 = ((t_gust >= 45.0) != (y_gust >= 45.0)) and (abs(gust_d) >= 10.0)
+
+    reasons: List[str] = []
+    if city_changed:
+        reasons.append(f"location changed ({y_city} -> {t_city})")
+    elif lat_d >= 0.25 or lon_d >= 0.25:
+        reasons.append(f"coordinates shifted ({y_lat},{y_lon} -> {t_lat},{t_lon})")
+
+    if tb != yb:
+        reasons.append(f"conditions shifted ({yb.replace('_', ' ')} -> {tb.replace('_', ' ')})")
+
+    if wet_flip:
+        verb = "turning wet" if t_wet else "drying out"
+        reasons.append(
+            f"{verb} ({_fmt_num1(t_precip)} mm, {round(t_prob)}% vs "
+            f"{_fmt_num1(y_precip)} mm, {round(y_prob)}%)"
+        )
+    elif precip_jump:
+        reasons.append(
+            f"precipitation {_fmt_num1(precip_d, signed=True)} mm "
+            f"({_fmt_num1(y_precip)} -> {_fmt_num1(t_precip)} mm)"
+        )
+
+    if abs(tmax_d) >= 3.0:
+        reasons.append(
+            f"high {_fmt_num1(tmax_d, signed=True)}°C ({_fmt_num1(y_tmax)}°C -> {_fmt_num1(t_tmax)}°C)"
+        )
+    if abs(tmin_d) >= 3.0:
+        reasons.append(
+            f"low {_fmt_num1(tmin_d, signed=True)}°C ({_fmt_num1(y_tmin)}°C -> {_fmt_num1(t_tmin)}°C)"
+        )
+    if abs(fmax_d) >= 4.0:
+        reasons.append(
+            f"feels-like high {_fmt_num1(fmax_d, signed=True)}°C "
+            f"({_fmt_num1(y_fmax)}°C -> {_fmt_num1(t_fmax)}°C)"
+        )
+
+    if freeze_min:
+        direction = "dropping to/below" if t_tmin <= 0.0 else "rising above"
+        reasons.append(
+            f"overnight low {direction} freezing ({_fmt_num1(y_tmin)}°C -> {_fmt_num1(t_tmin)}°C)"
+        )
+    if freeze_max:
+        direction = "dropping to/below" if t_tmax <= 0.0 else "rising above"
+        reasons.append(
+            f"daytime high {direction} freezing ({_fmt_num1(y_tmax)}°C -> {_fmt_num1(t_tmax)}°C)"
+        )
+
+    if crossed_65:
+        verb = "arriving" if t_gust >= 65.0 else "easing"
+        reasons.append(
+            f"gale-force gusts {verb} ({_fmt_num1(y_gust)} -> {_fmt_num1(t_gust)} km/h)"
+        )
+    elif crossed_45:
+        verb = "picking up" if t_gust >= 45.0 else "calming"
+        reasons.append(
+            f"strong wind gusts {verb} ({_fmt_num1(y_gust)} -> {_fmt_num1(t_gust)} km/h)"
+        )
+
+    if reasons:
+        return "\n".join(
+            [
+                "weather_status: changed",
+                f"weather_city: {t_city}",
+                f"weather_today: {_format_delta_day(t)}",
+                f"weather_yesterday: {_format_delta_day(y)}",
+                f"weather_delta: {'; '.join(reasons)}",
+            ]
+        )
+
+    return (
+        "weather_status: unchanged\n"
+        "weather_instruction: Weather is unchanged from yesterday — OMIT weather completely "
+        "(do not mention forecasts, temperatures, sky conditions, or that weather is unchanged)."
+    )
+
+
+def default_history_file() -> Path:
+    state_home = os.environ.get("XDG_STATE_HOME")
+    base = Path(state_home) if state_home else (Path.home() / ".local" / "state")
+    return base / "hey-computer" / "proactive" / "weather-history.json"
+
+
+def update_weather_history(history_path: Path, today: str, snap: Dict[str, Any]) -> Dict[str, Any]:
+    raw = read_json(history_path)
+    history: Dict[str, Any] = dict(raw) if isinstance(raw, dict) else {}
+    history[today] = snap
+    valid_keys = sorted(k for k in history if isinstance(k, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", k))
+    pruned = {k: history[k] for k in valid_keys[-14:]}
+    write_json_atomic(history_path, pruned)
+    return pruned
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Open-Meteo weather CLI for Waybar, Hyprlock, and notifications")
-    parser.add_argument("mode", choices=("waybar", "hyprlock", "summary"))
+    parser.add_argument("mode", choices=("waybar", "hyprlock", "summary", "delta"))
     parser.add_argument("--location", default=None, help="City/place name to geocode via Open-Meteo")
     parser.add_argument("--lat", type=float, default=None, help="Explicit latitude")
     parser.add_argument("--lon", type=float, default=None, help="Explicit longitude")
     parser.add_argument("--refresh", action="store_true", help="Bypass cache TTL and fetch fresh data")
     parser.add_argument("--timeout", type=float, default=None, help="HTTP timeout in seconds")
+    parser.add_argument("--date", default=None, help="Target YYYY-MM-DD date for delta mode (default: today)")
+    parser.add_argument("--history-file", default=None, help="Path to 14-day JSON history file for delta mode")
     return parser
 
 
@@ -490,6 +740,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif args.mode == "summary":
         ttl = DEFAULT_SUMMARY_TTL
         timeout = 8.0 if args.timeout is None else args.timeout
+    elif args.mode == "delta":
+        ttl = DEFAULT_WAYBAR_TTL
+        timeout = 5.0 if args.timeout is None else args.timeout
     else:
         ttl = DEFAULT_WAYBAR_TTL
         timeout = 8.0 if args.timeout is None else args.timeout
@@ -502,6 +755,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         refresh=args.refresh,
         timeout=timeout,
     )
+
+    if args.mode == "delta":
+        today_str = args.date or datetime.date.today().isoformat()
+        yesterday_str = (datetime.date.fromisoformat(today_str) - datetime.timedelta(days=1)).isoformat()
+        history_path = Path(args.history_file) if args.history_file else default_history_file()
+        raw_hist = read_json(history_path)
+        history = dict(raw_hist) if isinstance(raw_hist, dict) else {}
+        if envelope is not None and not stale:
+            snap = extract_daily_snapshot(envelope, today_str, city_hint=args.location or "")
+            if snap is not None:
+                history = update_weather_history(history_path, today_str, snap)
+        print(evaluate_weather_delta(history, today_str, yesterday_str))
+        return 0
 
     if envelope is None:
         if args.mode == "waybar":
