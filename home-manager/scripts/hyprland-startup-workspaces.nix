@@ -76,7 +76,7 @@ in {
         # Wait until keyring is unlocked to avoid gnome-keyring popup
         until [ "$(keyring_state)" = unlocked ]; do
           if [ -z "''${asked_to_unlock-}" ] && notifications_ready; then
-            if ${scripts.nixos-notify} -u low -i "nix-mascot-at-door" -e -t 0 -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..."; then
+            if ${scripts.nixos-notify} -u critical -i "nix-mascot-at-door" -e -t 0 -h boolean:SWAYNC_NO_SCRIPT:true -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..."; then
               asked_to_unlock=1
             fi
           fi
