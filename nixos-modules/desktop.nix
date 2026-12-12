@@ -40,7 +40,7 @@ in {
       enable = mkEnableOption "Enable a Desktop Environment";
       windowManagers = {
         hyprland = {
-          enable = mkEnableOption "Enable Hyprland Specialisation";
+          enable = mkEnableOption "Enable Hyprland";
           default = mkOption {
             type = types.bool;
             default = true;
@@ -116,18 +116,8 @@ in {
       limine.enable = true;
       system-sounds.enable = true;
       mdns.enable = mkDefault true;
+      hyprland.enable = cfg.windowManagers.hyprland.enable && cfg.windowManagers.hyprland.default;
     };
-
-    specialisation = {
-      "Hyprland (Wayland)".configuration = mkIf cfg.windowManagers.hyprland.enable {
-        environment.etc."nixos_active_specialisation".text = "Hyprland (Wayland)";
-        configured = {
-          hyprland.enable = lib.mkForce true;
-        };
-      };
-    };
-
-    configured.hyprland.enable = cfg.windowManagers.hyprland.enable && cfg.windowManagers.hyprland.default;
 
     services = {
       configured = {

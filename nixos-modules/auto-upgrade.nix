@@ -81,18 +81,10 @@
         exit 1
       fi
 
-      EXTRA_ARGS=()
-      if [ -f /etc/nixos_active_specialisation ]; then
-        SPEC="$(< /etc/nixos_active_specialisation)"
-        if [ -n "$SPEC" ] && [ -d "$SYSTEM_PATH/specialisation/$SPEC" ]; then
-          EXTRA_ARGS+=(--specialisation "$SPEC")
-        fi
-      fi
-
       # boot already updated /nix/var/nix/profiles/system and the bootloader;
       # test activates the exact same generation live without creating a
       # duplicate generation or re-running bootloader installation.
-      exec nixos-rebuild test --no-reexec --store-path "$SYSTEM_PATH" "''${EXTRA_ARGS[@]}"
+      exec nixos-rebuild test --no-reexec --store-path "$SYSTEM_PATH"
     '';
   };
 in {
@@ -125,7 +117,7 @@ in {
       type = lib.types.package;
       readOnly = true;
       default = switchHelper;
-      description = "Locked-down root helper that activates /nix/var/nix/profiles/system live (preserving active specialisation).";
+      description = "Locked-down root helper that activates /nix/var/nix/profiles/system live.";
     };
   };
 

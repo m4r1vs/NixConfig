@@ -12,7 +12,7 @@ in {
   rebuild = helpers.mkScript {
     name = "rebuild";
     # nix-output-monitor in PATH lets nh show rich output
-    runtimeInputs = [pkgs.nix-output-monitor] ++ pkgs.lib.optional (!isDarwin) pkgs.coreutils;
+    runtimeInputs = [pkgs.nix-output-monitor];
     text =
       if isDarwin
       then # bash
@@ -21,18 +21,7 @@ in {
         ''
       else #bash
         ''
-          switch_system() {
-            if [ -f /etc/nixos_active_specialisation ]; then
-              SPEC=$(cat /etc/nixos_active_specialisation)
-              echo -e "Rebuilding and switching to \e[32mspecialisation\e[0m: \e[33m$SPEC\e[0m\n"
-              ${pkgs.nh}/bin/nh os switch -a ${host.flakePath} -H ${systemArgs.hostname} -- --specialisation "$SPEC"
-            else
-              echo -e "Rebuilding and switching to \e[32mdefault specialisation\e[0m.\n"
-              ${pkgs.nh}/bin/nh os switch -a ${host.flakePath} -H ${systemArgs.hostname}
-            fi
-          }
-
-          if switch_system; then
+          if ${pkgs.nh}/bin/nh os switch -a ${host.flakePath} -H ${systemArgs.hostname}; then
             ${scripts.nixos-notify} -n nix-mascot-with-packages -e -h string:synchronous:rebuild "System has been rebuilt" "and I've applied the latest configuration"
           else
             echo -e "\a"

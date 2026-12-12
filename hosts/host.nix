@@ -2,8 +2,8 @@
 Single source of truth for "what kind of host is this?".
 
 Derived from options that already exist (configured.desktop, wsl, the active
-window manager), so it is re-evaluated inside every desktop specialisation.
-Home-manager modules and scripts receive it as the `host` argument.
+window manager). Home-manager modules and scripts receive it as the `host`
+argument.
 
 Never derive this from `pkgs`: nixpkgs.nix reads it inside the overlay.
 */
@@ -46,7 +46,7 @@ in {
         if cfg.isDesktop
         then windowManager
         else null;
-      description = "Window manager of the active (specialisation) session.";
+      description = "Window manager of the active desktop session.";
     };
     isDesktop = readOnly "Graphical NixOS workstation" (cfg.kind == "desktop");
     isServer = readOnly "Headless server" (cfg.kind == "server");

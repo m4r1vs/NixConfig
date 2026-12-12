@@ -13,7 +13,6 @@ Use the `help` script in PATH for a refresher on the installation commands.
 ## Rebuilding
 
 A bash script `rebuild` is in PATH that runs `nh os switch` or `nh darwin switch` depending on the host.
-On NixOS it also checks which specialisation is active and switches to that one.
 
 ## Global Arguments
 
