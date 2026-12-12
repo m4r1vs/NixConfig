@@ -11,6 +11,92 @@
   inherit (host) isDarwin;
   flakeDir = lib.escapeShellArg host.flakePath;
   hostFlakeAttr = lib.escapeShellArg "${host.flakePath}#nixosConfigurations.${systemArgs.hostname}.config.system.build.toplevel";
+
+  # Shared helpers for network/DNS readiness after wake-from-sleep and
+  # cadence enforcement (used when weekly/monthly schedules trigger daily).
+  networkAndCadenceHelpers =
+    # bash
+    ''
+      STATE_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/auto-upgrade"
+      STAMP_FILE="$STATE_DIR/last-success"
+      MIN_INTERVAL_SECS="''${AUTO_UPGRADE_MIN_INTERVAL_SECS:-0}"
+
+      mark_success() {
+        mkdir -p -- "$STATE_DIR"
+        date +%s > "$STAMP_FILE"
+      }
+
+      cadence_skip_if_recent() {
+        local force_pending="''${1:-0}"
+        if [ "$force_pending" -eq 1 ]; then
+          return 0
+        fi
+        if ! [[ "$MIN_INTERVAL_SECS" =~ ^[0-9]+$ ]] || [ "$MIN_INTERVAL_SECS" -le 0 ]; then
+          return 0
+        fi
+        if [ -r "$STAMP_FILE" ]; then
+          local last_ts now_ts
+          read -r last_ts < "$STAMP_FILE" 2>/dev/null || last_ts=""
+          now_ts="$(date +%s)"
+          if [[ "$last_ts" =~ ^[0-9]+$ ]] && [ $((now_ts - last_ts)) -lt "$MIN_INTERVAL_SECS" ]; then
+            exit 0
+          fi
+        fi
+      }
+
+      resolve_remote_host() {
+        local upstream remote url host
+        upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+        if [ -n "$upstream" ]; then
+          remote="''${upstream%%/*}"
+          url="$(git remote get-url "$remote" 2>/dev/null || true)"
+          case "$url" in
+            http://* | https://* | ssh://* | git://*)
+              host="''${url#*://}"
+              host="''${host#*@}"
+              host="''${host%%/*}"
+              host="''${host%%:*}"
+              ;;
+            *@*:*)
+              host="''${url#*@}"
+              host="''${host%%:*}"
+              ;;
+            *)
+              host=""
+              ;;
+          esac
+          if [ -n "$host" ]; then
+            printf '%s\n' "$host"
+            return 0
+          fi
+        fi
+        printf 'github.com\n'
+      }
+
+      host_resolvable() {
+        local host="$1"
+        ${
+        if isDarwin
+        then ''[[ "$(/usr/bin/dscacheutil -q host -a name "$host" 2>/dev/null || true)" == *"ip_address:"* ]]''
+        else ''getent hosts "$host" >/dev/null 2>&1''
+      }
+      }
+
+      wait_for_network() {
+        local target_host attempt
+        target_host="$(resolve_remote_host)"
+        for attempt in $(seq 1 20); do
+          if host_resolvable "$target_host"; then
+            return 0
+          fi
+          if [ "$attempt" -lt 20 ]; then
+            sleep 3
+          fi
+        done
+        echo "auto-upgrade: DNS not ready for $target_host after 60s; deferring to next run" >&2
+        exit 0
+      }
+    '';
 in {
   auto-upgrade =
     helpers.mkScript
@@ -31,12 +117,16 @@ in {
             ${scripts.nixos-notify} -u critical -t 0 -i nix-mascot-panicked "$1" "$2"
           }
 
+          ${networkAndCadenceHelpers}
+
           LOCK_CHANGED=0
           restore_lock() {
             if [ "$LOCK_CHANGED" -eq 1 ]; then
               git checkout -- flake.lock
             fi
           }
+
+          cadence_skip_if_recent 0
 
           cd ${flakeDir}
 
@@ -46,6 +136,8 @@ in {
             notify_failure "Flake Auto-Update Skipped" "flake.lock has uncommitted local changes in ${host.flakePath}."
             exit 1
           fi
+
+          wait_for_network
 
           OLD_HEAD=$(git rev-parse HEAD)
 
@@ -84,6 +176,7 @@ in {
           fi
 
           if [ "$LOCK_CHANGED" -eq 0 ] && [ "$PULLED_CHANGES" -eq 0 ]; then
+            mark_success
             exit 0
           fi
 
@@ -101,6 +194,8 @@ in {
               PUSH_FAILED=1
             fi
           fi
+
+          mark_success
 
           BODY="Flake inputs updated successfully and the build succeeded."
           if [ "$PUSH_FAILED" -eq 1 ]; then
@@ -121,6 +216,7 @@ in {
         runtimeInputs = [
           pkgs.coreutils
           pkgs.git
+          pkgs.glibc.getent
           pkgs.jq
           pkgs.openssh
           pkgs.systemd
@@ -151,16 +247,20 @@ in {
             fi
           }
 
+          ${networkAndCadenceHelpers}
+
           LOCK_CHANGED=0
+          WAS_PENDING=0
           ${lib.optionalString (osCfg.flake != null) ''
             # Exists while a committed update has not been installed yet, so a
             # later run retries it instead of finding nothing to do
-            PENDING_FILE="''${XDG_STATE_HOME:-$HOME/.local/state}/auto-upgrade/pending"
-            WAS_PENDING=0
+            PENDING_FILE="$STATE_DIR/pending"
             if [ -e "$PENDING_FILE" ]; then
               WAS_PENDING=1
             fi
           ''}
+          cadence_skip_if_recent "$WAS_PENDING"
+
           cd ${flakeDir}
 
           # Compared against HEAD so a staged edit is caught as well: the lock
@@ -171,6 +271,8 @@ in {
               "flake.lock has uncommitted local changes in ${host.flakePath}."
             exit 1
           fi
+
+          wait_for_network
 
           OLD_HEAD="$(git rev-parse HEAD)"
 
@@ -215,6 +317,7 @@ in {
           fi
 
           if [ "$LOCK_CHANGED" -eq 0 ] && [ "$PULLED_CHANGES" -eq 0 ]${lib.optionalString (osCfg.flake != null) " && [ \"$WAS_PENDING\" -eq 0 ]"}; then
+            mark_success
             exit 0
           fi
 
@@ -240,6 +343,7 @@ in {
               fi
             fi
             ${lib.optionalString (osCfg.flake != null) ''rm -f -- "$PENDING_FILE"''}
+            mark_success
             exit 0
           fi
 
@@ -322,6 +426,8 @@ in {
               fi
             ''
           }
+
+          mark_success
 
           RESPONSE="$(
             ${scripts.nixos-notify} \

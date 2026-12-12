@@ -7,6 +7,25 @@
   ...
 }: let
   cfg = config.services.configured.auto-upgrade;
+  # Weekly/monthly timers with Persistent=true and ConditionACPower=true skip an
+  # entire period whenever a laptop wakes up on battery. Trigger daily and let
+  # the script enforce the minimum interval via its last-success timestamp.
+  cadence =
+    {
+      weekly = {
+        timer = "daily";
+        minIntervalSecs = 604800;
+      };
+      monthly = {
+        timer = "daily";
+        minIntervalSecs = 2592000;
+      };
+    }.${
+      cfg.schedule
+    } or {
+      timer = cfg.schedule;
+      minIntervalSecs = 0;
+    };
 in {
   options.services.configured.auto-upgrade = {
     enable = lib.mkEnableOption "Scheduled flake update and automatic boot rebuild with notifications";
@@ -34,6 +53,7 @@ in {
       Service = {
         ExecStart = "${scripts.auto-upgrade}";
         Type = "oneshot";
+        Environment = lib.optional (cadence.minIntervalSecs > 0) "AUTO_UPGRADE_MIN_INTERVAL_SECS=${toString cadence.minIntervalSecs}";
       };
     };
 
@@ -42,7 +62,7 @@ in {
         Description = "Timer for Automated Flake Update";
       };
       Timer = {
-        OnCalendar = cfg.schedule;
+        OnCalendar = cadence.timer;
         Persistent = true;
       };
       Install = {

@@ -181,5 +181,12 @@ in {
         unitConfig.ConditionACPower = true;
       };
     };
+
+    # nh-clean defaults to a weekly Persistent=true timer; combined with
+    # ConditionACPower=true above, a single battery wake skips a full week.
+    # Checking daily is cheap because `--keep-since 4d --keep 3` is idempotent.
+    systemd.timers.nh-clean = mkIf config.programs.nh.clean.enable {
+      timerConfig.OnCalendar = mkForce "daily";
+    };
   };
 }
