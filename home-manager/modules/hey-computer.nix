@@ -29,7 +29,6 @@ with lib; let
   hasOpenhue = config.programs.configured.openhue.enable;
   hasGalaxyBuds = config.programs.configured.galaxy-buds.enable;
   hasKdeConnect = config.services.configured.kdeconnect.enable;
-  hasMemoryWatch = config.services.configured.memory-watch.enable;
   hasNewsboat = config.programs.configured.newsboat.enable;
   hasRemarkable = config.programs.configured.remarkable.enable;
   hasBrowserIntegration = config.programs.configured.browser-integration.enable;
@@ -367,9 +366,6 @@ with lib; let
     // optionalAttrs hasKdeConnect {
       phone = phoneScript;
     }
-    // optionalAttrs hasMemoryWatch {
-      inherit (scripts) memory-watch;
-    }
     // optionalAttrs hasNewsboat {
       inherit (scripts) newsboat-ctl;
     }
@@ -396,7 +392,7 @@ with lib; let
   desktopScriptsSkill = pkgs.writeTextDir "desktop-scripts/SKILL.md" ''
     ---
     name: desktop-scripts
-    description: Runs the user's own tested desktop, launcher, workspace, theme, power, night-light${optionalString hasMemoryWatch ", memory/OOM diagnostics"}, VPN${optionalString hasKdeConnect ", phone (KDE Connect)"}, and Spotify scripts. Always prefer these commands over improvising raw hyprctl, curl, or system calls whenever they cover the request.
+    description: Runs the user's own tested desktop, launcher, workspace, theme, power, night-light, VPN${optionalString hasKdeConnect ", phone (KDE Connect)"}, and Spotify scripts. Always prefer these commands over improvising raw hyprctl, curl, or system calls whenever they cover the request.
     ---
 
     # User Desktop Scripts
@@ -468,10 +464,6 @@ with lib; let
     ${optionalString hasNetbird ''
       netbird-vpn toggle             # connect or disconnect work NetBird VPN
       netbird-vpn down               # disconnect NetBird VPN''}
-    ${optionalString hasMemoryWatch ''
-      memory-watch status [--json]   # RAM/swap/zswap/PSI pressure, severity, and top 5 RSS process groups
-      memory-watch top [N]           # top N memory hogs grouped by command/app (default 10)
-      memory-watch events [--since "24 hours ago"] [--json]  # recent earlyoom kills & pressure incidents''}
     open-linear-ticket [key]       # open a Linear issue key (argument or clipboard) in browser
     ${optionalString hasKdeConnect ''
       phone status                   # phone name, battery %, charging state, and cellular network
@@ -1750,7 +1742,7 @@ in {
             (mkSection "Conventions, locale & skills" [
               "- Metric (°C, km, m, kg, L), 24-hour clock, default ${weatherLocation}, Germany (CET/CEST). Stack: NixOS, `nix-darwin`, Neovim, Obsidian, Spotify, Google Maps/Workspace/Calendar."
               "- Browser: ${browser.title} (${browserDetail}). Use `${openBrowserCmd}` or `voice-command browser|site <domain>` — never spawn browsers directly."
-              "- Desktop & web: prefer `desktop-scripts` (apps, workspaces, power/nightlight/theme${optionalString hasKdeConnect ", phone"}${optionalString hasMemoryWatch ", `memory-watch`"}) over raw `hyprctl`/`ps`/`free`; `desktop-context` for selection/clipboard/screen; `defuddle` for public web pages${optionalString hasBrowserIntegration "; `browser` (`hey-computer browser`) for open tabs, Zen Split View, authenticated/subscribed pages (NYT, GitLab, Linear, Grafana), PDFs, history, and `localhost` errors (Zen = Work/Personal, Helium = AI sandbox)"}."
+              "- Desktop & web: prefer `desktop-scripts` (apps, workspaces, power/nightlight/theme${optionalString hasKdeConnect ", phone"}) over raw `hyprctl`; `desktop-context` for selection/clipboard/screen; `defuddle` for public web pages${optionalString hasBrowserIntegration "; `browser` (`hey-computer browser`) for open tabs, Zen Split View, authenticated/subscribed pages (NYT, GitLab, Linear, Grafana), PDFs, history, and `localhost` errors (Zen = Work/Personal, Helium = AI sandbox)"}."
               "- Domain skills: ${concatStringsSep "; " domainSkillRouting}."
               "- `google-workspace` MCP: Calendar, **personal** Gmail, Contacts, Drive (offload exports >16 KB to `$HEY_COMPUTER_ARTIFACTS_DIR`; mutate/share only when asked), and **personal** Tasks (`${personalGoogleEmail}`).${googleAccountNote} `gcalcli` is read-only fallback only."
               (optionalString workEnabled "- **Work email (`${workGoogleEmail}` — Strato via Slack, read-only):** Never call Gmail for `${workGoogleEmail}` (empty). Forwarded to Slack DM **`${workSlackEmailDmChannel}`** (`USLACK`/`@slack`, NOT `@slackbot`/`D0BJAMZETT3`). Browse: `conversations_history(channel_id=\"${workSlackEmailDmChannel}\", limit=\"7d\")`. Search: `conversations_search_messages(filter_in_im_or_mpim=\"@slack\", search_query=\"<keywords>\")` (never channel ID, `@USLACK`, or `from:`), hydrate via `conversations_replies(channel_id=\"${workSlackEmailDmChannel}\", thread_ts=\"<MsgID>\")`, read body via `attachment_get_data(file_id=\"Fxxxxxxxxxx\")` after skipping bot/newsletter noise.")
