@@ -21,8 +21,12 @@ in {
       # bash
       ''
         NOTIFY_STRING=""
+        TARGET_MODE=""
+        ALWAYS_NOTIFY=0
+        SESSION_MODE_FILE="''${XDG_RUNTIME_DIR:-/tmp}/custom-dark-light-theme-mode"
         mkdir -p "$HOME/.theme"
         if [[ "''${1:-}" == "dark" ]]; then
+          TARGET_MODE="dark"
           printf 'dark\n' > "$HOME/.theme/mode"
           ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/rofi/dark.rasi" "$HOME/.theme/rofi/current.rasi" || true
           ${lib.optionalString hasSwaync ''
@@ -35,6 +39,7 @@ in {
         ''}
           NOTIFY_STRING="I'm switching to dark mode 󰏒 "
         elif [[ "''${1:-}" == "light" ]]; then
+          TARGET_MODE="light"
           printf 'light\n' > "$HOME/.theme/mode"
           ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/rofi/light.rasi" "$HOME/.theme/rofi/current.rasi" || true
           ${lib.optionalString hasSwaync ''
@@ -49,10 +54,13 @@ in {
         ${lib.optionalString host.isDarwin ''
           elif [[ "''${1:-}" == "toggle" ]]; then
             /usr/bin/osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to not dark mode'
+            ALWAYS_NOTIFY=1
             if [[ "$(/usr/bin/defaults read -g AppleInterfaceStyle 2>/dev/null || true)" == "Dark" ]]; then
+              TARGET_MODE="dark"
               printf 'dark\n' > "$HOME/.theme/mode"
               NOTIFY_STRING="I'm switching to dark mode 󰏒 "
             else
+              TARGET_MODE="light"
               printf 'light\n' > "$HOME/.theme/mode"
               NOTIFY_STRING="Let there be light 󰓠 "
             fi
@@ -68,8 +76,17 @@ in {
         ${lib.optionalString hasSwaync ''
           ${pkgs.swaynotificationcenter}/bin/swaync-client -rs >/dev/null 2>&1 || true
         ''}
+        PREV_SESSION_MODE=""
+        if [[ -r "$SESSION_MODE_FILE" ]]; then
+          IFS= read -r PREV_SESSION_MODE < "$SESSION_MODE_FILE" || true
+        fi
+        if [[ -n "$TARGET_MODE" ]]; then
+          printf '%s\n' "$TARGET_MODE" > "$SESSION_MODE_FILE"
+        fi
         if [[ -n "$NOTIFY_STRING" ]]; then
-          ${scripts.nixos-notify} -u low -i nix-mascot-with-lantern -e -t 4000 -h string:synchronous:startup-script "$NOTIFY_STRING"
+          if [[ "$ALWAYS_NOTIFY" -eq 1 ]] || { [[ -n "$PREV_SESSION_MODE" ]] && [[ "$PREV_SESSION_MODE" != "$TARGET_MODE" ]]; }; then
+            ${scripts.nixos-notify} -u low -i nix-mascot-with-lantern -e -t 4000 -h string:synchronous:dark-light-theme "$NOTIFY_STRING" || true
+          fi
         fi
       '';
   };

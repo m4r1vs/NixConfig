@@ -194,6 +194,24 @@ in {
           : "$1"
         }
 
+        QUIET=0
+        while [ "$#" -gt 0 ]; do
+          case "$1" in
+          -q | --quiet)
+            QUIET=1
+            shift
+            ;;
+          *)
+            break
+            ;;
+          esac
+        done
+
+        notify_mode() {
+          [ "$QUIET" -eq 1 ] && return 0
+          ${scripts.nixos-notify} -u low "$@" || true
+        }
+
         case "''${1-}" in
         performance)
           rm -f "$STATE_FILE"
@@ -202,7 +220,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
-          ${scripts.nixos-notify} -u low -i nix-mascot-caffeinated -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
+          notify_mode -i nix-mascot-caffeinated -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
           ;;
         auto)
           rm -f "$STATE_FILE"
@@ -211,7 +229,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
-          ${scripts.nixos-notify} -u low -e -h string:synchronous:powermode-changed "Power Mode: Auto" "Balanced power and performance"
+          notify_mode -e -h string:synchronous:powermode-changed "Power Mode: Auto" "Balanced power and performance"
           ;;
         light)
           rm -f "$STATE_FILE"
@@ -220,7 +238,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
-          ${scripts.nixos-notify} -u low -i nix-mascot-sleepy -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
+          notify_mode -i nix-mascot-sleepy -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
           ;;
         very-light)
           touch "$STATE_FILE"
@@ -228,7 +246,7 @@ in {
           apply_cpufreq cap
           apply_hyprland very-light
           refresh_waybar
-          ${scripts.nixos-notify} -u low -i nix-mascot-sleepy -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
+          notify_mode -i nix-mascot-sleepy -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
           pause_assistant_services
           ;;
         apply)
@@ -255,7 +273,7 @@ in {
           fi
           ;;
         *)
-          echo "Usage: powermode {performance|auto|light|very-light|apply|query|waybar}"
+          echo "Usage: powermode [--quiet] {performance|auto|light|very-light|apply|query|waybar}"
           echo "Current mode: $(current_mode)"
           exit 1
           ;;

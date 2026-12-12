@@ -62,13 +62,23 @@ in {
           night = "Hello, Nightowl 󰖔 ";
         }}
         ${helpers.keyringState}
+        notifications_ready() {
+          local reply
+          reply=$(${pkgs.dbus}/bin/dbus-send --session --print-reply \
+            --dest=org.freedesktop.DBus \
+            /org/freedesktop/DBus \
+            org.freedesktop.DBus.NameHasOwner \
+            string:org.freedesktop.Notifications 2>/dev/null || true)
+          [[ "$reply" == *"boolean true"* ]]
+        }
         WELCOME_STRING=$(time_greeting)
 
         # Wait until keyring is unlocked to avoid gnome-keyring popup
         until [ "$(keyring_state)" = unlocked ]; do
-          if [ -z "''${asked_to_unlock-}" ]; then
-            ${scripts.nixos-notify} -u low -i "nix-mascot-at-door" -e -t 12000 -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..." || true
-            asked_to_unlock=1
+          if [ -z "''${asked_to_unlock-}" ] && notifications_ready; then
+            if ${scripts.nixos-notify} -u low -i "nix-mascot-at-door" -e -t 0 -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..."; then
+              asked_to_unlock=1
+            fi
           fi
           sleep 0.5
         done

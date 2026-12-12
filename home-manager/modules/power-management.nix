@@ -17,7 +17,7 @@ in {
       Unit = {
         Description = "Auto switch power profiles based on AC status";
         PartOf = ["graphical-session.target"];
-        After = ["graphical-session.target"];
+        After = ["graphical-session.target" "swaync.service"];
         # Skipped entirely on machines without an AC adapter (desktops)
         ConditionPathExistsGlob = "/sys/class/power_supply/A[CD]*";
       };
@@ -42,6 +42,7 @@ in {
 
           last=""
           apply() {
+            local quiet="''${1:-}"
             local status desired cap
             read -r status < "$AC"
             if [ "$status" = "1" ]; then
@@ -57,10 +58,14 @@ in {
             fi
             [ "$desired" = "$last" ] && return
             last=$desired
-            ${scripts.powermode} "$desired"
+            if [ "$quiet" = "--quiet" ] && [ "$desired" != "very-light" ]; then
+              ${scripts.powermode} --quiet "$desired"
+            else
+              ${scripts.powermode} "$desired"
+            fi
           }
 
-          apply
+          apply --quiet
           # React to power_supply uevents instead of polling sysfs every 5s.
           # Battery ticks also arrive here; the 60s timeout is a fallback for
           # drivers that skip intermediate capacity uevents.
