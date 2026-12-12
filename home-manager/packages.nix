@@ -69,6 +69,7 @@ in {
           # Install on NixOS Desktop only
           amberol # fancy mp3 player
           apostrophe # Markdown Viewer
+          blender # 3D modeling and animation
           diebahn # deutsche bahn arrivals/departures/delays
           gimp-with-plugins # maxxed out gimp
           gnome-chess # chess
