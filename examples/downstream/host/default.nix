@@ -67,8 +67,8 @@ the eval-hosts check fails here when a change would break them.
   };
 
   programs = {
-    _1password.enable = lib.mkForce false;
-    _1password-gui.enable = lib.mkForce false;
+    _1password.enable = false;
+    _1password-gui.enable = false;
   };
 
   home-manager.users.${systemArgs.username} = {
@@ -95,7 +95,6 @@ the eval-hosts check fails here when a change would break them.
         powerMenuExit = true;
       };
       hyprlock.scaling = 2.0;
-      yazi.enable = lib.mkForce true;
     };
 
     wayland.windowManager.hyprland.settings = {

@@ -468,8 +468,8 @@ in {
               active-only = false;
               on-click = "activate";
               disable-scroll = true;
-              on-scroll-up = "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.focus({ workspace = \"-1\" })'";
-              on-scroll-down = "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.focus({ workspace = \"+1\" })'";
+              on-scroll-up = "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.focus({ workspace = \"m-1\" })'";
+              on-scroll-down = "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.focus({ workspace = \"m+1\" })'";
               persistent-workspaces = {};
               # Hyprland's own order: a named workspace such as name:0 has a
               # negative id and sits left of workspace 1, as it does when cycling

@@ -140,6 +140,7 @@ in {
           dnd = {
             text = "󰖔 Do Not Disturb";
           };
+          notifications = {};
         };
         scripts = mkIf (osConfig.configured.system-sounds.enable && osConfig.configured.system-sounds.notification.enable) {
           sounds_normal = {

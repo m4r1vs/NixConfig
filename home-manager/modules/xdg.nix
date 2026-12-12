@@ -828,9 +828,15 @@ in {
         };
       portal = {
         enable = true;
-        config.common = {
-          default = "*";
-          "org.freedesktop.impl.portal.FileChooser" = "termfilechooser";
+        config = {
+          common = {
+            default = ["gtk"];
+            "org.freedesktop.impl.portal.FileChooser" = ["termfilechooser"];
+          };
+          hyprland = {
+            default = ["hyprland" "gtk"];
+            "org.freedesktop.impl.portal.FileChooser" = ["termfilechooser"];
+          };
         };
         extraPortals = [
           pkgs.xdg-desktop-portal-gtk

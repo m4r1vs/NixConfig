@@ -518,9 +518,9 @@ in {
       };
       gamemode.enable = isX86;
       kdeconnect.enable = true;
-      _1password.enable = true;
+      _1password.enable = mkDefault true;
       _1password-gui = {
-        enable = true;
+        enable = mkDefault true;
         polkitPolicyOwners = [systemArgs.username];
       };
     };

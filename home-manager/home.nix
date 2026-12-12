@@ -126,7 +126,7 @@ in {
       swayimg.enable = host.isDesktop;
       tmux.enable = true;
       waybar.enable = lib.mkDefault host.isDarwin;
-      yazi.enable = host.isDev;
+      yazi.enable = lib.mkDefault (host.isGraphical || host.isDev);
       zen.enable = usesBrowser "zen" || host.isDarwin;
       zsh.enable = true;
     };
