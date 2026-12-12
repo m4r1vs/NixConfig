@@ -32,6 +32,7 @@ in {
       battery-notify.enable = lib.mkDefault host.hasPowerProfiles;
       auto-upgrade.enable = host.isDesktop;
     };
+    awww.enable = host.windowManager == "hyprland";
     blueman-applet.enable = host.isDesktop && osConfig.services.blueman.enable;
     mpris-proxy.enable = host.isDesktop;
     network-manager-applet.enable = host.isDesktop;
@@ -65,7 +66,11 @@ in {
       # account can without a password (hey-computer's README, "Permission model").
       hey-computer.enable = host.isDev && host.hasSttServer && host.windowManager == "hyprland";
       hunk.enable = host.isDev;
-      hyprland.gameMode.enable = host.isDev && host.isX86;
+      hyprland = {
+        enable = host.windowManager == "hyprland";
+        gameMode.enable = host.isDev && host.isX86;
+      };
+      hyprlock.enable = host.windowManager == "hyprland";
       lazygit.enable = true;
       mcp.enable = host.isDev;
       mpv.enable = host.isGraphical;
@@ -124,7 +129,7 @@ in {
       swappy.enable = host.isDesktop;
       swayimg.enable = host.isDesktop;
       tmux.enable = true;
-      waybar.enable = lib.mkDefault host.isDarwin;
+      waybar.enable = lib.mkDefault (host.isDarwin || host.windowManager == "hyprland");
       yazi.enable = lib.mkDefault (host.isGraphical || host.isDev);
       zen.enable = usesBrowser "zen" || host.isDarwin;
       zsh.enable = true;
