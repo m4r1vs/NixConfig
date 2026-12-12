@@ -7,6 +7,7 @@
 }:
 with lib; let
   cfg = config.services.configured.darkman;
+  restartBlueman = optionalString config.services.blueman-applet.enable " && (${pkgs.systemd}/bin/systemctl --user try-restart blueman-applet.service || true)";
 in {
   options.services.configured.darkman = {
     enable = mkEnableOption "Automatically change dark/light theme based on the position of the sun in the sky.";
@@ -30,15 +31,15 @@ in {
         usegeoclue = false;
       };
       darkModeScripts = {
-        mode = "${pkgs.dconf}/bin/dconf write\ /org/gnome/desktop/interface/color-scheme \"'prefer-dark'\"";
-        theme = "${pkgs.dconf}/bin/dconf write\ /org/gnome/desktop/interface/gtk-theme \"'Adwaita-dark'\"";
-        icons = "${pkgs.dconf}/bin/dconf write /org/gnome/desktop/interface/icon-theme \"'Papirus-Dark'\" && pkill blueman-applet && blueman-applet &";
+        mode = "${pkgs.dconf}/bin/dconf write /org/gnome/desktop/interface/color-scheme \"'prefer-dark'\"";
+        theme = "${pkgs.dconf}/bin/dconf write /org/gnome/desktop/interface/gtk-theme \"'Adwaita-dark'\"";
+        icons = "${pkgs.dconf}/bin/dconf write /org/gnome/desktop/interface/icon-theme \"'Papirus-Dark'\"${restartBlueman}";
         customs = "${scripts.custom-dark-light-theme} dark";
       };
       lightModeScripts = {
-        mode = "${pkgs.dconf}/bin/dconf write\ /org/gnome/desktop/interface/color-scheme \"'prefer-light'\"";
-        theme = "${pkgs.dconf}/bin/dconf write\ /org/gnome/desktop/interface/gtk-theme \"'Adwaita'\"";
-        icons = "${pkgs.dconf}/bin/dconf write /org/gnome/desktop/interface/icon-theme \"'Papirus-Light'\" && pkill blueman-applet && blueman-applet &";
+        mode = "${pkgs.dconf}/bin/dconf write /org/gnome/desktop/interface/color-scheme \"'prefer-light'\"";
+        theme = "${pkgs.dconf}/bin/dconf write /org/gnome/desktop/interface/gtk-theme \"'Adwaita'\"";
+        icons = "${pkgs.dconf}/bin/dconf write /org/gnome/desktop/interface/icon-theme \"'Papirus-Light'\"${restartBlueman}";
         customs = "${scripts.custom-dark-light-theme} light";
       };
     };
