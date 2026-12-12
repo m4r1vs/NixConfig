@@ -198,16 +198,21 @@
       git,
       # Colour names from makeTheme.nix: {primary, secondary}
       theme,
+      obsidianVault ? null,
       system ? "x86_64-linux",
       modules ? [],
       # Further module arguments, such as the flake inputs of the calling flake
       extraArgs ? {},
     }: let
-      systemArgs = {
-        inherit username git system hostname;
-        useWorkProfileByDefault = false;
-        theme = makeTheme theme;
-      };
+      systemArgs =
+        {
+          inherit username git system hostname;
+          useWorkProfileByDefault = false;
+          theme = makeTheme theme;
+        }
+        // inputs.nixpkgs.lib.optionalAttrs (obsidianVault != null) {
+          inherit obsidianVault;
+        };
     in
       inputs.nixpkgs.lib.nixosSystem {
         inherit system;

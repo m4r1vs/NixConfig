@@ -7,6 +7,11 @@ if not ok then
   generated = {}
 end
 
+local obsidian_vault = generated.obsidian_vault
+if not ok then
+  obsidian_vault = "Marius' Remote Vault"
+end
+
 local M = {
   -- "full" on dev hosts, "base" on servers, ISOs and non-developer machines
   profile = generated.profile or "full",
@@ -14,6 +19,8 @@ local M = {
   -- own repository there, which does not contain this directory
   flake_path = generated.flake_path or vim.fn.expand("~/NixConfig"),
   is_wsl = generated.is_wsl or false,
+  -- Name of the Obsidian vault directory under ~/Documents, or nil if unset
+  obsidian_vault = obsidian_vault,
 }
 
 -- Personal and development plugins only load on the full profile

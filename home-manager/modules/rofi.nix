@@ -35,7 +35,7 @@ in {
       hasRemarkable = config.programs.configured.remarkable.enable;
       hasOpenhue = config.programs.configured.openhue.enable;
       hasGitlab = systemArgs ? gitlab;
-      hasObsidian = systemArgs ? obsidianVault;
+      hasObsidian = (systemArgs.obsidianVault or null) != null;
       hasBrowserIntegration = host.isDev && config.programs.configured.browser-integration.enable;
       hasSpotify = config.programs.configured.spotify-player.enable;
       hasYazi = config.programs.configured.yazi.enable;

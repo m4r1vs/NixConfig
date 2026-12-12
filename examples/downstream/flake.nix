@@ -16,6 +16,7 @@
         primary = "teal";
         secondary = "orange";
       };
+      obsidianVault = "Example Vault";
       modules = [./host];
       # The modules in ./host get the inputs above as `ownInputs`
       extraArgs.ownInputs = inputs;

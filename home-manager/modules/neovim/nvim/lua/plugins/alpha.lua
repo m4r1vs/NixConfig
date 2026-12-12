@@ -34,9 +34,9 @@ return {
       dashboard.button("d", "   Dotfiles", ":silent SessionRestore " .. nixconfig.flake_path .. "<CR>"),
     }
     -- Personal vault
-    if nixconfig.full then
+    if nixconfig.full and nixconfig.obsidian_vault then
       table.insert(buttons, dashboard.button("o", "󰠮   Obsidian",
-        ":silent SessionRestore " .. vim.fn.expand("~") .. "/Documents/Marius' Remote Vault<CR>"))
+        ":silent SessionRestore " .. vim.fn.expand("~") .. "/Documents/" .. nixconfig.obsidian_vault .. "<CR>"))
     end
     table.insert(buttons, dashboard.button("q", "󰛉   Quit", ":qa<CR>"))
     dashboard.section.buttons.val = buttons

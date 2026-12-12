@@ -3,6 +3,7 @@
   config,
   pkgs,
   host,
+  systemArgs,
   ...
 }:
 with lib; let
@@ -29,6 +30,7 @@ in {
           inherit (cfg) profile;
           flake_path = host.flakePath;
           is_wsl = host.isWSL;
+          obsidian_vault = systemArgs.obsidianVault or null;
         }}
       '';
     };
