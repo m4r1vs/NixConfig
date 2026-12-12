@@ -1,13 +1,23 @@
 {
+  config,
+  lib,
   pkgs,
   helpers,
+  systemArgs,
   ...
 }: let
-  # LG 27GM950B-B (external display synced with laptop backlight:
-  #   - SDR mode: 0..100% -> DDC/CI hardware brightness 0..100
-  #   - HDR mode (hybrid):
-  #       * upper 50% (50..100%) -> software sdr_max_luminance (80..380 nits), DDC/CI = 100
-  #       * lower 50% (0..49%)   -> sdr_max_luminance = 80 nits, DDC/CI = 0..98)
+  # Syncs external monitor brightness with laptop backlight / brightness keys:
+  #   - LG 27GM950B-B (hybrid HDR/SDR):
+  #       * SDR mode: 0..100% -> DDC/CI hardware brightness 0..100
+  #       * HDR mode:
+  #           - upper 50% (50..100%) -> software sdr_max_luminance (80..380 nits), DDC/CI = 100
+  #           - lower 50% (0..49%)   -> sdr_max_luminance = 80 nits, DDC/CI = 0..98
+  #   - Additional SDR monitors from programs.configured.hyprland.externalBrightnessSync:
+  #       * 0..100% -> DDC/CI hardware brightness 0..100 (VCP 0x10)
+  hmCfg = config.home-manager.users.${systemArgs.username} or {};
+  extSyncCfg = hmCfg.programs.configured.hyprland.externalBrightnessSync or {};
+  sdrMonitorsJson = builtins.toJSON (extSyncCfg.sdrMonitors or []);
+  syncAllExternalJson = lib.boolToString (extSyncCfg.syncAllExternal or false);
   lg = helpers.lgUltragear;
   lgMonitorDesc = lg.description;
   hdrMode = lg.modes.hdr;
@@ -50,7 +60,6 @@ in {
 
         runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
         target_file="$runtime_dir/external-brightness-target"
-        ddc_state_file="$runtime_dir/external-brightness-ddc"
         force_file="$runtime_dir/external-brightness-force"
         lock_file="$runtime_dir/external-brightness-sync.lock"
 
@@ -98,6 +107,7 @@ in {
           local connector="$1"
           local value="$2"
           local force_write="$3"
+          local ddc_state_file="$runtime_dir/external-brightness-ddc-''${connector}"
           local last_ddc=""
           if [ "$force_write" != true ] && [ -r "$ddc_state_file" ]; then
             read -r last_ddc < "$ddc_state_file" 2>/dev/null || true
@@ -139,51 +149,67 @@ in {
           fi
           last_applied="$current_target"
 
-          monitor_info=$(
+          monitors_info=$(
             hyprctl monitors -j 2>/dev/null \
-              | jq -r --arg desc "${lgMonitorDesc}" '
-                  [.[] | select(.description == $desc and (.disabled | not))]
-                  | if length > 0 then
-                      .[0]
-                      | ${lg.jqDualModeVars}
-                      | "\(.name)\t\(.colorManagementPreset // "srgb")\t\(.transform // 0)\t\(.sdrMaxLuminance // 80)\t\($is_dual_mode)\t\($dual_mode)"
-                    else empty end
+              | jq -r \
+                  --arg desc "${lgMonitorDesc}" \
+                  --argjson sdr_monitors ${lib.escapeShellArg sdrMonitorsJson} \
+                  --argjson sync_all ${syncAllExternalJson} \
+                  '
+                  .[]
+                  | select(.disabled | not)
+                  | (.description == $desc) as $is_lg
+                  | ((.description as $d | $sdr_monitors | index($d)) != null) as $is_configured_sdr
+                  | ($sync_all and ((.name | test("^(eDP|Virtual|HEADLESS)-")) | not)) as $is_auto_sdr
+                  | select($is_lg or $is_configured_sdr or $is_auto_sdr)
+                  | if $is_lg then
+                      ${lg.jqDualModeVars}
+                      | "lg\t\(.name)\t\(.colorManagementPreset // "srgb")\t\(.transform // 0)\t\(.sdrMaxLuminance // 80)\t\($is_dual_mode)\t\($dual_mode)"
+                    else
+                      "sdr\t\(.name)\t\(.colorManagementPreset // "srgb")\t0\t0\t0\t-"
+                    end
                 ' \
               || true
           )
-          [ -n "$monitor_info" ] || break
+          [ -n "$monitors_info" ] || break
 
-          IFS=$'\t' read -r connector preset transform cur_sdr_max is_dual_mode dual_mode <<< "$monitor_info"
-          case "$preset" in
-            hdr | hdredid)
-              if [ "$current_target" -ge 50 ]; then
-                hw_target=100
-                sdr_max=$(( ${toString hdrSdrMin} + ((current_target - 50) * (${toString hdrSdrMax} - ${toString hdrSdrMin}) + 25) / 50 ))
-              else
-                hw_target=$(( current_target * 2 ))
-                sdr_max=${toString hdrSdrMin}
-              fi
+          while IFS=$'\t' read -r kind connector preset transform cur_sdr_max is_dual_mode dual_mode; do
+            [ -n "$connector" ] || continue
+            if [ "$kind" = "lg" ]; then
+              case "$preset" in
+                hdr | hdredid)
+                  if [ "$current_target" -ge 50 ]; then
+                    hw_target=100
+                    sdr_max=$(( ${toString hdrSdrMin} + ((current_target - 50) * (${toString hdrSdrMax} - ${toString hdrSdrMin}) + 25) / 50 ))
+                  else
+                    hw_target=$(( current_target * 2 ))
+                    sdr_max=${toString hdrSdrMin}
+                  fi
 
-              if [ "$force_this" = true ] || [ "$cur_sdr_max" != "$sdr_max" ]; then
-                if [ "$is_dual_mode" = "1" ]; then
-                  active_lua_base='${hdrDualLuaBase}'
-                  active_mode="$dual_mode"
-                  [ "$active_mode" != "-" ] || active_mode="${dualModeFallback}"
-                else
-                  active_lua_base='${hdrLuaBase}'
-                  active_mode="${hdrMode}"
-                fi
-                lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "%s", transform = %d, sdr_max_luminance = %d })' \
-                  "$active_lua_base" "$active_mode" "$preset" "$transform" "$sdr_max")
-                hyprctl eval "$lua_cmd" >/dev/null 2>&1 || true
-              fi
+                  if [ "$force_this" = true ] || [ "$cur_sdr_max" != "$sdr_max" ]; then
+                    if [ "$is_dual_mode" = "1" ]; then
+                      active_lua_base='${hdrDualLuaBase}'
+                      active_mode="$dual_mode"
+                      [ "$active_mode" != "-" ] || active_mode="${dualModeFallback}"
+                    else
+                      active_lua_base='${hdrLuaBase}'
+                      active_mode="${hdrMode}"
+                    fi
+                    lua_cmd=$(printf 'hl.monitor({ %s, mode = "%s", cm = "%s", transform = %d, sdr_max_luminance = %d })' \
+                      "$active_lua_base" "$active_mode" "$preset" "$transform" "$sdr_max")
+                    hyprctl eval "$lua_cmd" >/dev/null 2>&1 || true
+                  fi
 
-              set_ddc_brightness "$connector" "$hw_target" "$force_this"
-              ;;
-            *)
+                  set_ddc_brightness "$connector" "$hw_target" "$force_this"
+                  ;;
+                *)
+                  set_ddc_brightness "$connector" "$current_target" "$force_this"
+                  ;;
+              esac
+            else
               set_ddc_brightness "$connector" "$current_target" "$force_this"
-              ;;
-          esac
+            fi
+          done <<< "$monitors_info"
         done
       '';
   };

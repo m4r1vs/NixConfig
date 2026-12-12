@@ -281,6 +281,28 @@ in {
         };
       };
     };
+    externalBrightnessSync = {
+      sdrMonitors = mkOption {
+        type = types.listOf types.str;
+        default = [];
+        example = ["LG Electronics 27GL850 912NTVSCD959"];
+        description = ''
+          Additional external monitor descriptions (exact match against
+          `hyprctl monitors -j` `.description`) whose DDC/CI brightness
+          (VCP 0x10) is synced with the laptop backlight and brightness keys
+          alongside the built-in LG 27GM950B-B hybrid HDR/SDR support.
+        '';
+      };
+      syncAllExternal = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Sync DDC/CI brightness (VCP 0x10) on every connected external
+          non-eDP/non-Virtual/non-HEADLESS monitor with a writable /dev/i2c-*
+          bus, even if not listed in sdrMonitors.
+        '';
+      };
+    };
   };
   config = mkIf cfg.enable {
     services.configured = {
