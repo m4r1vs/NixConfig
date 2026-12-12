@@ -21,8 +21,6 @@ in {
     name = "rofi-power-menu";
     # loginctl and systemctl
     runtimeInputs = pkgs.lib.optional (!host.isDarwin) pkgs.systemd;
-    # print_selection runs its own output on purpose.
-    excludeShellChecks = ["SC2091"];
     text = ''
       # All supported choices
       ${
@@ -107,7 +105,7 @@ in {
       }
 
       function print_selection {
-          echo -e "$1" | $(read -r -d ''' entry; echo "echo $entry")
+          printf '%b\n' "$1"
       }
 
       declare -A messages
