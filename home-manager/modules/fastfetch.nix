@@ -103,7 +103,18 @@ in {
             type = "command";
             key = "├󰘬";
             keyColor = "blue";
-            text = ''branch=$(git -C ${host.flakePath} branch --show-current);upstream=$(git -C ${host.flakePath} remote get-url origin); echo "$branch at $upstream"'';
+            text = ''
+              if git -C "${host.flakePath}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+                branch=$(git -C "${host.flakePath}" branch --show-current 2>/dev/null)
+                [ -n "$branch" ] || branch=$(git -C "${host.flakePath}" rev-parse --short HEAD 2>/dev/null || echo "HEAD")
+                upstream=$(git -C "${host.flakePath}" remote get-url origin 2>/dev/null || echo "local")
+                echo "$branch at $upstream"
+              elif [ -r /run/current-system/nixos-version ]; then
+                echo "nixos $(${pkgs.coreutils}/bin/cat /run/current-system/nixos-version)"
+              else
+                echo "remote flake"
+              fi
+            '';
           }
           {
             type = "kernel";
@@ -169,7 +180,16 @@ in {
             type = "command";
             key = "󱦟 OS Age";
             keyColor = "magenta";
-            text = ''echo $(( ($(${pkgs.coreutils}/bin/date +%s) - $(${pkgs.coreutils}/bin/stat -c %W /)) / 86400 )) days'';
+            text = ''
+              now=$(${pkgs.coreutils}/bin/date +%s)
+              btime=$(${pkgs.coreutils}/bin/stat -c %W / 2>/dev/null || echo 0)
+              case "$btime" in ""|-|0) btime=$(${pkgs.coreutils}/bin/stat -c %Y /nix/var/nix/profiles/system-1-link 2>/dev/null || echo 0) ;; esac
+              if [ "$btime" -gt 0 ] 2>/dev/null; then
+                echo "$(( (now - btime) / 86400 )) days"
+              else
+                echo "n/a"
+              fi
+            '';
           }
           {
             type = "uptime";
@@ -180,7 +200,20 @@ in {
             type = "command";
             key = " Update";
             keyColor = "magenta";
-            text = ''now=$(${pkgs.coreutils}/bin/date +%s); mtime=$(${pkgs.coreutils}/bin/stat -c %Y ${host.flakePath}/flake.lock); d=$(( (now - mtime) / 86400 )); [ "$d" -gt 0 ] && echo "$d day(s) ago" || echo "$(( (now - mtime) / 3600 )) hour(s) ago"'';
+            text = ''
+              now=$(${pkgs.coreutils}/bin/date +%s)
+              mtime=$(${pkgs.coreutils}/bin/stat -c %Y "${host.flakePath}/flake.lock" 2>/dev/null || ${pkgs.coreutils}/bin/stat -c %Y /nix/var/nix/profiles/system 2>/dev/null || ${pkgs.coreutils}/bin/stat -c %Y /run/current-system 2>/dev/null || echo 0)
+              if [ "$mtime" -gt 0 ] 2>/dev/null; then
+                d=$(( (now - mtime) / 86400 ))
+                if [ "$d" -gt 0 ]; then
+                  echo "$d day(s) ago"
+                else
+                  echo "$(( (now - mtime) / 3600 )) hour(s) ago"
+                fi
+              else
+                echo "n/a"
+              fi
+            '';
           }
           {
             type = "custom";
