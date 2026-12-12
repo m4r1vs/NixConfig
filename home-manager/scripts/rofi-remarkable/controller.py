@@ -135,7 +135,7 @@ def notify(
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
     icon_path = bins["icon_panicked"] if urgency == "critical" else bins["icon_notebook"]
     if icon_path:
-        cmd.extend(["-i", icon_path])
+        cmd.extend(["-n", icon_path])
     if transient:
         cmd.append("-e")
     if sync_tag:
@@ -162,7 +162,7 @@ def notify_with_actions(
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
     icon_path = bins["icon_panicked"] if urgency == "critical" else bins["icon_notebook"]
     if icon_path:
-        cmd.extend(["-i", icon_path])
+        cmd.extend(["-n", icon_path])
     if sync_tag:
         cmd.extend(["-h", f"string:synchronous:{sync_tag}"])
     for action_id, label in actions:

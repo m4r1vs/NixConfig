@@ -60,7 +60,7 @@ in {
           pos=()
           while [ "$#" -gt 0 ]; do
             case "$1" in
-              -u | -t | -a | -i | -c | -h | -A | -r | --urgency | --expire-time | --app-name | --icon | --category | --hint | --action | --replace-id)
+              -u | -t | -a | -i | -n | -c | -h | -A | -r | --urgency | --expire-time | --app-name | --icon | --app-icon | --category | --hint | --action | --replace-id)
                 # A trailing option has no value; `shift 2` would then fail
                 # without shifting and the loop would never end
                 if [ "$#" -ge 2 ]; then
@@ -178,7 +178,7 @@ in {
                 tag="replace-''${1#*=}"
                 shift
                 ;;
-              -i | --icon)
+              -i | -n | --icon | --app-icon)
                 if [ "$#" -ge 2 ]; then
                   icon="$2"
                   shift 2
@@ -186,7 +186,7 @@ in {
                   shift
                 fi
                 ;;
-              --icon=*)
+              --icon=* | --app-icon=*)
                 icon="''${1#*=}"
                 shift
                 ;;

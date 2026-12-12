@@ -76,7 +76,7 @@ in {
         # Wait until keyring is unlocked to avoid gnome-keyring popup
         until [ "$(keyring_state)" = unlocked ]; do
           if [ -z "''${asked_to_unlock-}" ] && notifications_ready; then
-            if ${scripts.nixos-notify} -u critical -i "nix-mascot-at-door" -e -t 0 -h boolean:SWAYNC_NO_SCRIPT:true -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..."; then
+            if ${scripts.nixos-notify} -u critical -n "nix-mascot-at-door" -e -t 0 -h boolean:SWAYNC_NO_SCRIPT:true -h string:synchronous:startup-script "$WELCOME_STRING" "Please unlock the keyring so I can get everything running..."; then
               asked_to_unlock=1
             fi
           fi
@@ -90,7 +90,7 @@ in {
         sleep 2
         ${lib.concatStringsSep "\n" (lib.imap0 visit stops)}
         ${lib.optionalString (numbered != []) (workspace (lib.head numbered))}
-        ${scripts.nixos-notify} -u low -i "nix-mascot-caffeinated" -e -t 3000 -h string:synchronous:startup-script "You're ready to go 󱓟 " || true
+        ${scripts.nixos-notify} -u low -n "nix-mascot-caffeinated" -e -t 3000 -h string:synchronous:startup-script "You're ready to go 󱓟 " || true
 
         exit 0
       '';

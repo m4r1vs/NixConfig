@@ -66,7 +66,7 @@ in {
             fi
         ''}
         else
-          ${scripts.nixos-notify} -i nix-mascot-panicked -e "scripts/custom-dark-light-theme" "Please provide 'light' or 'dark' as an argument." || true
+          ${scripts.nixos-notify} -n nix-mascot-panicked -e "scripts/custom-dark-light-theme" "Please provide 'light' or 'dark' as an argument." || true
         fi
         ${lib.optionalString host.isDesktop ''
           if [[ -n "''${HYPRTASKING_BG-}" ]]; then
@@ -85,7 +85,7 @@ in {
         fi
         if [[ -n "$NOTIFY_STRING" ]]; then
           if [[ "$ALWAYS_NOTIFY" -eq 1 ]] || { [[ -n "$PREV_SESSION_MODE" ]] && [[ "$PREV_SESSION_MODE" != "$TARGET_MODE" ]]; }; then
-            ${scripts.nixos-notify} -u low -i nix-mascot-with-lantern -e -t 4000 -h string:synchronous:dark-light-theme "$NOTIFY_STRING" || true
+            ${scripts.nixos-notify} -u low -n nix-mascot-with-lantern -e -t 4000 -h string:synchronous:dark-light-theme "$NOTIFY_STRING" || true
           fi
         fi
       '';

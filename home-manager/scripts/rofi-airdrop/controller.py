@@ -480,7 +480,7 @@ def notify(
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
     icon_key = "icon_panicked" if (icon == "panicked" or (icon is None and urgency == "critical")) else "icon_antenna"
     if bins[icon_key]:
-        cmd.extend(["-i", bins[icon_key]])
+        cmd.extend(["-n", bins[icon_key]])
     if transient:
         cmd.append("-e")
     if sync_tag:
@@ -867,7 +867,7 @@ def cmd_notify_received(kind: str, values: List[str]) -> int:
     if not values:
         return 0
     bins = get_bins()
-    icon_args = ["-i", bins["icon_antenna"]] if bins["icon_antenna"] else []
+    icon_args = ["-n", bins["icon_antenna"]] if bins["icon_antenna"] else []
     if kind == "url":
         url = values[0]
         body = url if len(values) == 1 else "\n".join(values)
@@ -971,7 +971,7 @@ def cmd_receive_daemon() -> int:
         title = f"AirDrop from {event.sender}"
         if event.model:
             body = f"{event.model}\n{body}"
-        icon_args = ["-i", bins["icon_antenna"]] if bins["icon_antenna"] else []
+        icon_args = ["-n", bins["icon_antenna"]] if bins["icon_antenna"] else []
         prompt_proc = subprocess.Popen(
             [
                 bins["notify"],

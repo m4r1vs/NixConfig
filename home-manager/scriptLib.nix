@@ -235,7 +235,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         local summary="$1"
         local body="$2"
         local icon="''${3:-nix-mascot-thinking}"
-        ${notify} -u low -e -t ${toString timeout} -i "$icon" -h string:synchronous:${tag} "$summary" "$body" || true
+        ${notify} -u low -e -t ${toString timeout} -n "$icon" -h string:synchronous:${tag} "$summary" "$body" || true
       }
 
       write_state() {
@@ -510,7 +510,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         fi
         ${pkgs.libnotify}/bin/notify-send -e \
           -u low \
-          -i "nix-mascot-with-lantern" \
+          -n "nix-mascot-with-lantern" \
           -h "int:value:$percent" \
           -h string:synchronous:brightness-change-notify \
           -t 1600 \

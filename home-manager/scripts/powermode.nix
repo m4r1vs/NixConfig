@@ -220,7 +220,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
-          notify_mode -i nix-mascot-caffeinated -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
+          notify_mode -n nix-mascot-caffeinated -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
           ;;
         auto)
           rm -f "$STATE_FILE"
@@ -238,7 +238,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
-          notify_mode -i nix-mascot-sleepy -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
+          notify_mode -n nix-mascot-sleepy -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
           ;;
         very-light)
           touch "$STATE_FILE"
@@ -246,7 +246,7 @@ in {
           apply_cpufreq cap
           apply_hyprland very-light
           refresh_waybar
-          notify_mode -i nix-mascot-sleepy -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
+          notify_mode -n nix-mascot-sleepy -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
           pause_assistant_services
           ;;
         apply)

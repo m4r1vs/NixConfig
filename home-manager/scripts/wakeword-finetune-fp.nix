@@ -49,7 +49,7 @@ in {
         notify_progress() {
           ${scripts.nixos-notify} -e \
             --app-name=npu-dictate \
-            -i nix-mascot-thinking \
+            -n nix-mascot-thinking \
             -h string:synchronous:wakeword-finetune \
             --urgency=low \
             --expire-time=0 \
@@ -61,7 +61,7 @@ in {
         notify_done() {
           ${scripts.nixos-notify} \
             --app-name=npu-dictate \
-            -i nix-mascot-thinking \
+            -n nix-mascot-thinking \
             -h string:synchronous:wakeword-finetune \
             --urgency=normal \
             --expire-time=8000 \
@@ -73,7 +73,7 @@ in {
         notify_error() {
           ${scripts.nixos-notify} \
             --app-name=npu-dictate \
-            -i nix-mascot-panicked \
+            -n nix-mascot-panicked \
             -h string:synchronous:wakeword-finetune \
             --urgency=critical \
             --expire-time=10000 \

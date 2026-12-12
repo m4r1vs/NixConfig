@@ -10,7 +10,7 @@
     text = ''
       notify() {
         ${scripts.nixos-notify} \
-          -i nix-mascot-with-headphones \
+          -n nix-mascot-with-headphones \
           -u "$1" \
           -h string:synchronous:spotify-like \
           -t 3200 \

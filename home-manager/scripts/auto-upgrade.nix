@@ -114,7 +114,7 @@ in {
           export PATH="/run/current-system/sw/bin:$PATH"
 
           notify_failure() {
-            ${scripts.nixos-notify} -u critical -t 0 -i nix-mascot-panicked "$1" "$2"
+            ${scripts.nixos-notify} -u critical -t 0 -n nix-mascot-panicked "$1" "$2"
           }
 
           ${networkAndCadenceHelpers}
@@ -202,7 +202,7 @@ in {
             BODY="Flake inputs updated and the build succeeded (git push failed — push manually)."
           fi
 
-          ${scripts.nixos-notify} -e -i nix-mascot-with-packages "Flake Update Available" "$BODY"
+          ${scripts.nixos-notify} -e -n nix-mascot-with-packages "Flake Update Available" "$BODY"
         '';
       }
       else let
@@ -237,7 +237,7 @@ in {
             ${scripts.nixos-notify} \
               -u critical \
               -t 0 \
-              -i nix-mascot-panicked \
+              -n nix-mascot-panicked \
               "$title" "$body"
           }
 
@@ -433,7 +433,7 @@ in {
             ${scripts.nixos-notify} \
               -u critical \
               -t 0 \
-              -i nix-mascot-with-packages \
+              -n nix-mascot-with-packages \
               --action="switch=Switch" \
               "System Update Ready" \
               "$BODY" || true
@@ -442,7 +442,7 @@ in {
           if [[ "$RESPONSE" == *"switch"* ]]; then
             if /run/wrappers/bin/sudo -n ${switchHelper}; then
               ${scripts.nixos-notify} \
-                -i nix-mascot-with-packages \
+                -n nix-mascot-with-packages \
                 -e \
                 -h string:synchronous:rebuild \
                 "System has been switched" \

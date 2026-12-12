@@ -34,7 +34,7 @@
           local summary="$3"
           local body="$4"
           local icon="''${5:-$icon_headphones}"
-          ${scripts.nixos-notify} -u "$urgency" -e -t "$timeout_ms" -i "$icon" -h string:synchronous:connect-galaxy-buds "$summary" "$body"
+          ${scripts.nixos-notify} -u "$urgency" -e -t "$timeout_ms" -n "$icon" -h string:synchronous:connect-galaxy-buds "$summary" "$body"
         }
 
         icon_for_action() {
