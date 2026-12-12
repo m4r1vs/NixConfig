@@ -351,7 +351,7 @@ in {
             name = "Update System Packages";
             genericName = "Fetch latest from nixpkgs";
             icon = "builder";
-            exec = "${lib.getExe pkgs.ghostty} --wait-after-command=true -e \"${lib.getExe pkgs.nix} flake update --flake ${host.flakePath}\"";
+            exec = "${lib.getExe pkgs.ghostty} --wait-after-command=true -e ${lib.getExe pkgs.nix} flake update --flake \"${host.flakePath}\"";
             type = "Application";
             categories = ["Utility"];
           };
