@@ -23,7 +23,7 @@
       check_wifi_status() {
           status=$(nmcli radio wifi || true)
           if [ "$status" = "disabled" ]; then
-              chosen=$(echo -e "󰤮 Enable Wi-Fi\n󰈆 Exit" | rofi -dmenu -i -p "Wi-Fi is Off" -mesg "Wi-Fi is Off" -theme-str 'window {width: 15em;} listview {lines: 2;}' || true)
+              chosen=$(printf '%s\n' "󰤮 Enable Wi-Fi" "󰈆 Exit" | rofi -dmenu -i -p "Wi-Fi is Off" -mesg "Wi-Fi is Off" -theme-str 'window {width: 15em;} listview {lines: 2;}' || true)
               if [ "$chosen" = "󰤮 Enable Wi-Fi" ]; then
                   nmcli radio wifi on || true
                   sleep 2
@@ -50,7 +50,7 @@
           # Process the list with gawk
           # We want to format it for rofi: "Icon SSID (Connected) LockIcon"
           # Deduplicate by SSID, prioritizing strongest signal or active connection
-          formatted_list=$(echo "$raw_list" | gawk -F'|' '
+          formatted_list=$(printf '%s\n' "$raw_list" | gawk -F'|' '
           {
               in_use = $1
               ssid = $2
@@ -106,9 +106,13 @@
           fi
 
           # Add manual options
-          options="$formatted_list\n󰤮 Disable Wi-Fi\n󰈆 Exit"
+          if [ -n "$formatted_list" ]; then
+              options=$(printf '%s\n%s\n%s' "$formatted_list" "󰤮 Disable Wi-Fi" "󰈆 Exit")
+          else
+              options=$(printf '%s\n%s' "󰤮 Disable Wi-Fi" "󰈆 Exit")
+          fi
 
-          chosen=$(echo -e "$options" | rofi -dmenu -i -p "Wi-Fi" -mesg "$(pango_escape "$wifi_mesg")" -theme-str 'entry{placeholder:"󰖩  Search Networks...";} window{width: 30em;}' || true)
+          chosen=$(printf '%s\n' "$options" | rofi -dmenu -i -p "Wi-Fi" -mesg "$(pango_escape "$wifi_mesg")" -theme-str 'entry{placeholder:"󰖩  Search Networks...";} window{width: 30em;}' || true)
 
           if [ -z "$chosen" ] || [ "$chosen" = "󰈆 Exit" ]; then
               exit 0
@@ -122,7 +126,7 @@
           # Extract SSID
           # The line format is: "Icon  SSID (Connected) "
           # We need to strip the icon and the suffixes
-          SSID=$(echo "$chosen" | sed -E 's/^[^ ]+  //; s/ \(Connected\)//; s/ //')
+          SSID=$(printf '%s\n' "$chosen" | sed -E 's/^[^ ]+  //; s/ \(Connected\)//; s/ //')
 
           if [ -z "$SSID" ]; then
               exit 0
@@ -136,7 +140,7 @@
 
           # Try to connect
           # Check if connection is already known
-          if nmcli -t -f NAME connection show | grep -x "$SSID" >/dev/null; then
+          if nmcli -t -f NAME connection show | grep -Fxq -- "$SSID"; then
               notify "Wi-Fi" "Connecting to known network: $SSID..."
               if nmcli connection up id "$SSID"; then
                   notify "Wi-Fi" "Connected to $SSID"

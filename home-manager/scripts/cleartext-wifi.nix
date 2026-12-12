@@ -6,10 +6,10 @@
 }: {
   cleartext-wifi = helpers.mkScript {
     name = "cleartext-wifi";
-    runtimeInputs = [pkgs.networkmanager pkgs.gnugrep pkgs.coreutils];
+    runtimeInputs = [pkgs.networkmanager pkgs.gnused pkgs.coreutils];
     text = ''
-      # Get the name of the active Wi-Fi connection
-      CON_NAME=$(nmcli -t -f ACTIVE,NAME,TYPE connection show | grep '^yes:.*:802-11-wireless' | cut -d: -f2 || true)
+      # Put NAME last so escaped `\:` colons inside SSIDs are preserved and unescaped cleanly
+      CON_NAME=$(nmcli -t -f ACTIVE,TYPE,NAME connection show | sed -n 's/^yes:802-11-wireless://p' | sed 's/\\:/:/g; s/\\\\/\\/g' | head -n 1 || true)
 
       if [ -z "$CON_NAME" ]; then
         ${scripts.nixos-notify} -u low -n nix-mascot-with-antenna -e "󰤭 " "Not connected to any Wi-Fi"
@@ -22,7 +22,7 @@
           ${scripts.nixos-notify} -u low -n nix-mascot-with-antenna -e "󱛍  Name: $CON_NAME" "  Open or Passwordless"
         else
           ${scripts.nixos-notify} -u low -n nix-mascot-with-shield -e -t 20000 "󱛍  Name: $CON_NAME" "  PW: $PASSWORD" || true
-          echo "$PASSWORD" | ${helpers.clipboard.copy}
+          printf '%s' "$PASSWORD" | ${helpers.clipboard.copy}
           ${helpers.playSound "clipboard"}
         fi
       fi
