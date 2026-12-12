@@ -3,3 +3,5 @@ result
 .pre-commit-config.yaml
 .direnv/
 tpm-unlock-values-*.nix
+__pycache__/
+.pytest_cache/
