@@ -34,7 +34,11 @@ in {
       autoReload = true;
       browser = "${
         scripts.xdg-open-yt {
-          player = "mpv";
+          player = "${
+            if config.programs.mpv.enable
+            then config.programs.mpv.finalPackage
+            else pkgs.mpv
+          }/bin/mpv";
         }
       }";
       extraConfig = ''

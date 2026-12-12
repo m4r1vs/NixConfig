@@ -1,11 +1,17 @@
 {
   config,
   helpers,
+  host,
+  lib,
   pkgs,
   systemArgs,
   ...
 }: let
-  browser = config.home-manager.users.${systemArgs.username}.programs.configured.browser.resolved.default;
+  inherit (host) isDarwin;
+  openBrowser =
+    if isDarwin
+    then ''${helpers.openUrl} "$url"''
+    else ''${config.home-manager.users.${systemArgs.username}.programs.configured.browser.resolved.default.command} --new-window "$url"'';
 in {
   xdg-open-yt = {player ? "${pkgs.mpv}/bin/mpv"}:
     helpers.mkScript {
@@ -23,9 +29,9 @@ in {
             ;;
         esac
         if grep -q "youtube.com/watch\|youtu.be" <<<"$url"; then
-          ${player} --wayland-app-id=mpv-youtube --ytdl-format="bestvideo[height<=?1080]+bestaudio/best" -- "$url" &>/dev/null &
+          ${player}${lib.optionalString (!isDarwin) " --wayland-app-id=mpv-youtube"} --ytdl-format="bestvideo[height<=?1080]+bestaudio/best" -- "$url" &>/dev/null &
         else
-          ${browser.command} --new-window "$url"
+          ${openBrowser}
         fi
       '';
     };
