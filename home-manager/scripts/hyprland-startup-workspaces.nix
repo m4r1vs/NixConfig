@@ -75,7 +75,6 @@ in {
 
         ${scripts.nixos-notify} -u low -e -t 12000 -h string:synchronous:startup-script "$WELCOME_STRING" "Let me get everything running for you..." || true
 
-        ${exec (lib.getExe pkgs.waybar)}
         ${lib.concatMapStringsSep "\n" launch apps}
 
         sleep 2

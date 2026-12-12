@@ -5,16 +5,16 @@
 }: {
   toggle-zen = helpers.mkScript {
     name = "toggle-zen";
-    runtimeInputs = [pkgs.coreutils];
+    runtimeInputs = [pkgs.coreutils pkgs.systemd];
     text = ''
       STATE="''${XDG_RUNTIME_DIR:-/tmp}/zen-mode-active"
       if [ -e "$STATE" ]; then
-        ${pkgs.waybar}/bin/waybar &
+        systemctl --user start waybar.service || true
         rm -f "$STATE"
         ${pkgs.swaynotificationcenter}/bin/swaync-client --dnd-off
       else
         touch "$STATE"
-        ${pkgs.procps}/bin/pkill -f "${pkgs.waybar}/bin/waybar" || true
+        systemctl --user stop waybar.service || true
         ${pkgs.swaynotificationcenter}/bin/swaync-client --dnd-on
       fi
     '';

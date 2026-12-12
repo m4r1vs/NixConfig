@@ -45,10 +45,7 @@ with lib; let
   volumeUp = "${pkgs.pamixer}/bin/pamixer ${optionalString boost "--allow-boost --set-limit ${toString cfg.maxVolume} "}-i 5";
   volumeDown = "${pkgs.pamixer}/bin/pamixer ${optionalString boost "--allow-boost "}-d 5";
   has1Password = osConfig.programs._1password-gui.enable;
-  startupCommand =
-    if any (app: app.command != null) cfg.startupApps
-    then "${scripts.hyprland-startup-workspaces}"
-    else lib.getExe pkgs.waybar;
+  hasStartupApps = any (app: app.command != null) cfg.startupApps;
   # Startup apps that a window rule recognises stay on their workspace for good
   pinnedApps = let
     numberedFirst = a: b: isInt a.workspace && (!isInt b.workspace || a.workspace < b.workspace);
@@ -225,8 +222,8 @@ in {
       ];
       description = ''
         The apps that hyprland-startup-workspaces opens at login, in this
-        order, after Waybar. A host that sets this replaces the whole list;
-        an empty list starts Waybar alone.
+        order. A host that sets this replaces the whole list; an empty list
+        skips the startup script.
       '';
     };
     umlautBinds = mkOption {
@@ -754,7 +751,7 @@ in {
                 (mkLuaInline ''
                   function()
                     ${optionalString has1Password "hl.exec_cmd(${toLua "${pkgs._1password-gui}/bin/1password --silent"})"}
-                    hl.exec_cmd(${toLua startupCommand})
+                    ${optionalString hasStartupApps "hl.exec_cmd(${toLua "${scripts.hyprland-startup-workspaces}"})"}
                     hl.exec_cmd(${toLua "${scripts.firmware-update-check}"})
                     ${optionalString host.hasPowerProfiles "hl.exec_cmd(${toLua "${scripts.powermode} apply"})"}
                     ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --force --debounce"})"}

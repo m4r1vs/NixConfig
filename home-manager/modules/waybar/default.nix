@@ -210,6 +210,10 @@ in {
       programs.waybar = {
         package = pkgs.waybar;
         enable = true;
+        systemd = {
+          enable = true;
+          targets = ["hyprland-session.target"];
+        };
         settings = {
           mainBar = {
             layer = "top";
@@ -596,6 +600,17 @@ in {
               format-icons = ["󰂎" "󰁺" "󰁻" "󰁼" "󰁽" "󰁾" "󰁿" "󰂀" "󰂁" "󰂂" "󰁹"];
             };
           };
+        };
+      };
+
+      # Home Manager already sets PartOf/After, KillMode=mixed, and Restart=on-failure.
+      systemd.user.services.waybar = {
+        Unit = {
+          StartLimitIntervalSec = 60;
+          StartLimitBurst = 10;
+        };
+        Service = {
+          RestartSec = 2;
         };
       };
     })
