@@ -45,33 +45,59 @@
       today_date=$(${pkgs.coreutils}/bin/date +%Y-%m-%d)
       tomorrow_date=$(${pkgs.coreutils}/bin/date -d "tomorrow" +%Y-%m-%d)
 
+      split_tsv() {
+          local rem="$1"$'\t'
+          fields=()
+          while [[ "$rem" == *$'\t'* ]]; do
+              fields+=("''${rem%%$'\t'*}")
+              rem="''${rem#*$'\t'}"
+          done
+      }
+
       # Parse the output
+      title_idx=""
       found=0
       while IFS= read -r line; do
-          # Skip header or empty lines
+          # Skip empty lines and locate title column from header
           [[ -z "$line" ]] && continue
-          [[ "$line" == "start_date"* ]] && continue
-          [[ "$line" == "Start Date"* ]] && continue
+          split_tsv "$line"
+          if [[ "''${fields[0]-}" == "start_date" || "''${fields[0]-}" == "Start Date" ]]; then
+              for i in "''${!fields[@]}"; do
+                  if [[ "''${fields[$i]}" == "title" || "''${fields[$i]}" == "Title" ]]; then
+                      title_idx="$i"
+                      break
+                  fi
+              done
+              continue
+          fi
 
-          # Split by tab into fields
-          # Fields: start_date, start_time, end_date, end_time, [link], title
-          IFS=$'\t' read -r f0 f1 f2 f3 f4 f5 f6 rest <<< "$line"
-
-          if [[ "$f4" == http* ]]; then
-              s_date="$f0"; s_time="$f1"; e_date="$f2"; e_time="$f3"; title="$f5"
+          s_date="''${fields[0]-}"
+          s_time="''${fields[1]-}"
+          e_date="''${fields[2]-}"
+          e_time="''${fields[3]-}"
+          if [[ -n "$title_idx" ]]; then
+              title="''${fields[$title_idx]-}"
+          elif [[ "''${fields[4]-}" == http* ]]; then
+              title="''${fields[5]-}"
           else
-              s_date="$f0"; s_time="$f1"; e_date="$f2"; e_time="$f3"; title="$f4"
+              title="''${fields[4]-}"
           fi
 
           # Skip if we don't have enough data
           [[ -z "$s_date" || -z "$title" ]] && continue
 
-          start_ts=$(${pkgs.coreutils}/bin/date -d "$s_date $s_time" +%s)
-          # End time might be empty for all-day events, defaulting to end of day
-          if [[ -z "$e_time" ]]; then
-              end_ts=$(${pkgs.coreutils}/bin/date -d "$s_date 23:59" +%s)
+          if [[ -z "$s_time" ]]; then
+              # Only show all-day events the day before they start, not while ongoing
+              [[ "$s_date" == "$tomorrow_date" ]] || continue
+              start_ts=$(${pkgs.coreutils}/bin/date -d "$s_date 00:00" +%s)
+              end_ts=$(${pkgs.coreutils}/bin/date -d "$s_date 23:59:59" +%s)
           else
-              end_ts=$(${pkgs.coreutils}/bin/date -d "''${e_date:-$s_date} $e_time" +%s)
+              start_ts=$(${pkgs.coreutils}/bin/date -d "$s_date $s_time" +%s)
+              if [[ -z "$e_time" ]]; then
+                  end_ts=$(${pkgs.coreutils}/bin/date -d "$s_date 23:59:59" +%s)
+              else
+                  end_ts=$(${pkgs.coreutils}/bin/date -d "''${e_date:-$s_date} $e_time" +%s)
+              fi
           fi
 
           # Skip events that already ended
