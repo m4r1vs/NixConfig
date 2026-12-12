@@ -20,6 +20,7 @@ in {
       # Kept after the script exits (GIMP / "Copy Path" / "Ask Computer" actions), so no file cleanup trap
       SHOT_DIR="''${XDG_RUNTIME_DIR:-/tmp}/screenshots"
       mkdir -p -m 700 "$SHOT_DIR"
+      ${pkgs.findutils}/bin/find "$SHOT_DIR" -maxdepth 1 -type f -name 'screenshot_*.png' -mmin +60 -delete 2>/dev/null || true
       SHOT_NAME="screenshot_$(date +%Y-%m-%d-%H-%M-%S).png"
       OUTPUT="$SHOT_DIR/$SHOT_NAME"
 
