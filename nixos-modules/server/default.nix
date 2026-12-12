@@ -1,13 +1,13 @@
 {
   lib,
   config,
+  pkgs,
   ...
 }:
 with lib; let
   cfg = config.configured.server;
 in {
   imports = [
-    ./terminfo
     ./services
     ./networking.nix
   ];
@@ -16,9 +16,7 @@ in {
   };
 
   config = mkIf cfg.enable {
-    configured.server = {
-      terminfo.enable = true;
-    };
+    environment.systemPackages = [pkgs.ghostty.terminfo];
     services = {
       fail2ban.enable = true;
       journald.settings.Journal = {

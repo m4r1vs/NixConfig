@@ -44,7 +44,7 @@ See also:
 | [`hosts/nixner/sites.nix`](../../../hosts/nixner/sites.nix) | Push-deployed Bun/SvelteKit sites via [`bun-sites.nix`](../services/bun-sites.nix) |
 | [`hosts/nixner/postgres.nix`](../../../hosts/nixner/postgres.nix) | Pinned PostgreSQL 18 (Unix socket only), app system users, and daily zstd backups uploaded to GCS |
 
-Reusable server modules live in [`nixos-modules/server/`](../). `nixner` currently enables `configured.server` (OpenSSH key-only on port 22, `fail2ban`, Ghostty terminfo), `configured.server.services.bind`, and `configured.server.services.bun-sites`. Other reusable modules (`cache.nix`, `acme.nix`, `gitlab-runner.nix`, `minecraft.nix`) remain available but are not currently enabled on `nixner`.
+Reusable server modules live in [`nixos-modules/server/`](../). `nixner` currently enables `configured.server` (OpenSSH key-only on port 22, `fail2ban`, `pkgs.ghostty.terminfo`), `configured.server.services.bind`, and `configured.server.services.bun-sites`. Other reusable modules (`cache.nix`, `acme.nix`, `gitlab-runner.nix`, `minecraft.nix`) remain available but are not currently enabled on `nixner`.
 
 ---
 
