@@ -146,6 +146,9 @@ in {
       printing = {
         enable = true;
         startWhenNeeded = true;
+        # cups-browsed connects to cups.socket at boot and defeats startWhenNeeded;
+        # keep CUPS socket-activated unless LAN printer auto-discovery is needed.
+        browsed.enable = false;
         drivers = with pkgs; [
           brlaser
         ];
