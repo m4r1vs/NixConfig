@@ -83,7 +83,7 @@ What every graphical machine gets lives in `nixos-modules/desktop.nix` (firmware
 
 ### Wakeword detection (`npu-dictate`)
 
-`home-manager/modules/npu-dictate.nix` and `nixos-modules/wakeword-secrets.nix` wire always-on `Hey Computer` / `Hey 'Puter` wakeword detection with agenix-encrypted multi-mic ONNX heads and per-host speaker voiceprints. See [WAKEWORD.md](./WAKEWORD.md) for false-positive recovery (`wakeword-finetune-fp`), further fine-tuning, multi-host dataset merging, and onboarding new hosts.
+`home-manager/modules/npu-dictate.nix` and `nixos-modules/wakeword-secrets.nix` wire always-on `Hey 'Puter` wakeword detection (`HybridWakeHead` with 240 ms pre-overlay verification, agenix-encrypted multi-mic ONNX head, and dual per-host speaker voiceprints). See [WAKEWORD.md](./WAKEWORD.md) for false-positive recovery (`wakeword-finetune-fp`), further fine-tuning, multi-host dataset merging, and onboarding new hosts.
 
 ### Disk unlock
 

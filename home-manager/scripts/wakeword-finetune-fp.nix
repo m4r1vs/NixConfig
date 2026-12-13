@@ -1,13 +1,14 @@
 /*
-One-click false-positive recovery for npu-dictate wakeword detection
+One-click false-positive recovery for npu-dictate "Hey Puter" wakeword detection
 (launched from Rofi drun via the "Finetune Wakeword Model after false-positive"
 XDG desktop entry).
 
-Promotes the latest ephemeral trigger clip from
-$XDG_RUNTIME_DIR/npu-dictate/recent-triggers/ into enroll/negatives/, retrains
-both wakeword heads in scratch mode while updating a transient SwayNC progress
-notification, re-encrypts the updated ONNX heads into NixConfig via agenix,
-commits them, and pings on completion.
+Automatically ingests all unconsumed dropped/cancelled trigger clips from
+$XDG_RUNTIME_DIR/npu-dictate/recent-triggers/ into enroll/negatives/ (never
+touching real "asked" turns, or falling back to an interactive Rofi clip picker
+when only "asked"/"followup" clips exist), warm-finetunes the hey_puter
+HybridWakeHead without overwriting voiceprint.json, reloads the live daemon,
+re-encrypts secrets/npu-dictate-hey-puter.onnx.age via agenix, and commits it.
 */
 {
   pkgs,
@@ -29,6 +30,7 @@ in {
       pkgs.coreutils
       pkgs.git
       pkgs.jq
+      pkgs.rofi
       pkgs.util-linux
     ];
     text =
@@ -87,73 +89,120 @@ in {
           exit 1
         fi
 
-        latest_wav=""
+        pos_count=0
+        if [ -d "$enroll_dir/hey_puter" ]; then
+          for f in "$enroll_dir/hey_puter"/*.wav; do
+            [ -e "$f" ] || continue
+            pos_count=$((pos_count + 1))
+          done
+        fi
+        if [ "$pos_count" -lt 10 ]; then
+          notify_error "Only $pos_count local clips for hey_puter on ${systemArgs.hostname}. Run on your primary training host (or sync enroll/ first)."
+          exit 1
+        fi
+
+        auto_fps=()
+        ambiguous_clips=()
         if [ -d "$recent_dir" ]; then
           for f in "$recent_dir"/*.wav; do
             [ -e "$f" ] || continue
-            latest_wav="$f"
+            stem="$(basename "$f" .wav)"
+            meta_json="$recent_dir/$stem.json"
+            outcome="dropped"
+            if [ -f "$meta_json" ]; then
+              outcome="$(jq -r '.outcome // "dropped"' "$meta_json" 2>/dev/null || printf 'dropped')"
+            fi
+            case "$outcome" in
+              dropped|cancelled|followup_dropped)
+                auto_fps+=("$f")
+                ;;
+              *)
+                ambiguous_clips+=("$f")
+                ;;
+            esac
           done
         fi
 
-        if [ -z "$latest_wav" ]; then
+        selected_fps=()
+        if [ "''${#auto_fps[@]}" -gt 0 ]; then
+          selected_fps=("''${auto_fps[@]}")
+        elif [ "''${#ambiguous_clips[@]}" -gt 0 ]; then
+          menu_lines=()
+          total_amb="''${#ambiguous_clips[@]}"
+          for (( idx = total_amb - 1; idx >= 0; idx-- )); do
+            f="''${ambiguous_clips[$idx]}"
+            stem="$(basename "$f" .wav)"
+            meta_json="$recent_dir/$stem.json"
+            line_desc="$stem"
+            if [ -f "$meta_json" ]; then
+              ts_s="$(jq -r 'if .ts_ms then ((.ts_ms / 1000) | floor | tostring) else "" end' "$meta_json" 2>/dev/null || true)"
+              time_str=""
+              if [ -n "$ts_s" ]; then
+                time_str="$(date -d "@$ts_s" '+%H:%M:%S' 2>/dev/null || true)"
+              fi
+              head_name="$(jq -r '.head // "wake"' "$meta_json" 2>/dev/null || printf 'wake')"
+              outcome="$(jq -r '.outcome // "unknown"' "$meta_json" 2>/dev/null || printf 'unknown')"
+              score="$(jq -r 'if .wake_score then ((.wake_score * 100 | round) / 100 | tostring) else "?" end' "$meta_json" 2>/dev/null || printf '?')"
+              tx="$(jq -r '(.transcript // "(no transcript)") | gsub("[[:cntrl:]]+"; " ")' "$meta_json" 2>/dev/null || printf '(no transcript)')"
+              line_desc="''${time_str:+$time_str }[$outcome] $head_name ($score) — $tx"
+            fi
+            menu_lines+=("$idx: $line_desc")
+          done
+          choice="$(printf '%s\n' "''${menu_lines[@]}" | rofi -dmenu -i -p "Pick false-positive trigger" || true)"
+          if [ -z "$choice" ]; then
+            exit 0
+          fi
+          sel_idx="''${choice%%:*}"
+          if [[ "$sel_idx" =~ ^[0-9]+$ ]] && [ "$sel_idx" -lt "''${#ambiguous_clips[@]}" ]; then
+            selected_fps=("''${ambiguous_clips[$sel_idx]}")
+          else
+            notify_error "Invalid trigger selection."
+            exit 1
+          fi
+        else
           notify_error "No recent wakeword trigger clip found in $recent_dir."
           exit 1
         fi
 
-        for head in hey_computer hey_puter; do
-          count=0
-          if [ -d "$enroll_dir/$head" ]; then
-            for f in "$enroll_dir/$head"/*.wav; do
-              [ -e "$f" ] || continue
-              count=$((count + 1))
-            done
-          fi
-          if [ "$count" -lt 10 ]; then
-            notify_error "Only $count local clips for $head on ${systemArgs.hostname}. Run on your primary training host (or sync enroll/ first)."
-            exit 1
-          fi
-        done
-
-        stem="$(basename "$latest_wav" .wav)"
-        meta_json="$recent_dir/$stem.json"
-        clip_label="$stem"
-        if [ -f "$meta_json" ]; then
-          head_name="$(jq -r '.head // "wake"' "$meta_json" 2>/dev/null || printf 'wake')"
-          wake_score="$(jq -r 'if .wake_score then ((.wake_score * 100 | round) / 100 | tostring) else "" end' "$meta_json" 2>/dev/null || true)"
-          clip_label="$head_name''${wake_score:+ ($wake_score)}"
-        fi
-
         mkdir -p "$neg_dir"
         chmod 700 "$neg_dir"
-        dest_wav="$neg_dir/fp_''${stem}.wav"
-        install -m 0600 "$latest_wav" "$dest_wav"
-        rm -f "$latest_wav" "$meta_json"
+        ingested=0
+        last_label=""
+        for wav in "''${selected_fps[@]}"; do
+          stem="$(basename "$wav" .wav)"
+          meta_json="$recent_dir/$stem.json"
+          clip_label="$stem"
+          if [ -f "$meta_json" ]; then
+            head_name="$(jq -r '.head // "hey_puter"' "$meta_json" 2>/dev/null || printf 'hey_puter')"
+            wake_score="$(jq -r 'if .wake_score then ((.wake_score * 100 | round) / 100 | tostring) else "" end' "$meta_json" 2>/dev/null || true)"
+            clip_label="$head_name''${wake_score:+ ($wake_score)}"
+          fi
+          dest_wav="$neg_dir/fp_''${stem}.wav"
+          install -m 0600 "$wav" "$dest_wav"
+          rm -f "$wav" "$meta_json"
+          ingested=$((ingested + 1))
+          last_label="$clip_label"
+        done
 
-        notify_progress "Added false positive ($clip_label) to negatives"
+        notify_progress "Added $ingested false-positive clip(s) ($last_label) to negatives"
 
         log_file="$(mktemp "$runtime_dir/wakeword-finetune-XXXXXX.log")"
         trap 'rm -f "$log_file"' EXIT
 
         set +e
-        PYTHONUNBUFFERED=1 ${npuDictate} wake enroll --finetune-only --mode scratch 2>&1 | tee "$log_file" | while IFS= read -r line; do
+        PYTHONUNBUFFERED=1 ${npuDictate} wake enroll --finetune-only --heads-only --mode auto 2>&1 | tee "$log_file" | while IFS= read -r line; do
           case "$line" in
             Loaded*user-neg\ windows*)
               notify_progress "Extracted negative features..."
               ;;
-            *\[hey_computer\]*)
-              notify_progress "Training hey_computer..."
-              ;;
-            *Trained\ hey_computer.onnx*)
-              notify_progress "Finished hey_computer; preparing hey_puter..."
-              ;;
             *\[hey_puter\]*)
-              notify_progress "Training hey_puter..."
+              notify_progress "Training hey_puter HybridWakeHead..."
               ;;
             *Trained\ hey_puter.onnx*)
               notify_progress "Finished hey_puter; reloading daemon..."
               ;;
             Daemon\ reload\ response:*)
-              notify_progress "Daemon reloaded; encrypting models..."
+              notify_progress "Daemon reloaded; encrypting model..."
               ;;
           esac
         done
@@ -166,31 +215,33 @@ in {
           exit "$train_rc"
         fi
 
-        notify_progress "Encrypting models into NixConfig..."
+        notify_progress "Encrypting hey_puter model into NixConfig..."
         if ! ${scripts.publish-wakeword-secrets} --models >>"$log_file" 2>&1; then
           err_tail="$(tail -n 3 "$log_file" | tr '\n' ' ')"
-          notify_error "Failed to encrypt models: $err_tail"
+          notify_error "Failed to encrypt model: $err_tail"
           exit 1
         fi
 
-        notify_progress "Committing updated models to NixConfig..."
+        notify_progress "Committing updated model to NixConfig..."
+        git -C "$flake_path" add -- secrets/npu-dictate-hey-puter.onnx.age >>"$log_file" 2>&1 || true
         if ! git -C "$flake_path" commit --only \
-          -- secrets/npu-dictate-hey-computer.onnx.age secrets/npu-dictate-hey-puter.onnx.age \
-          -m "npu-dictate: update wakeword models after false positive" >>"$log_file" 2>&1; then
+          -m "npu-dictate: update hey_puter wakeword model after false positive" \
+          -- secrets/npu-dictate-hey-puter.onnx.age >>"$log_file" 2>&1; then
           err_tail="$(tail -n 3 "$log_file" | tr '\n' ' ')"
-          notify_error "Models trained & encrypted, but git commit failed: $err_tail"
+          notify_error "Model trained & encrypted, but git commit failed: $err_tail"
           exit 1
         fi
 
-        summary="Committed updated models to NixConfig."
+        summary="Committed updated hey_puter model to NixConfig (+$ingested FP)."
         cal_file="$data_dir/models/calibration.json"
         if [ -f "$cal_file" ]; then
           metrics="$(jq -r '
             def pct(x): ((x * 100 | round) | tostring) + "%";
-            .heads | to_entries | map("\(.key): \(pct(.value.user_pos_recall_072 // 0)) val, neg_max=\(.value.user_neg_max_peak // 0)") | join(" · ")
+            .heads.hey_puter as $h |
+            if $h then "hey_puter: \(pct($h.user_pos_recall_072 // 0)) val (thr=\($h.recommended_threshold // "?")), neg_max=\($h.user_neg_max_peak // 0)" else "" end
           ' "$cal_file" 2>/dev/null || true)"
           if [ -n "$metrics" ]; then
-            summary="$metrics — committed to NixConfig."
+            summary="$metrics (+$ingested FP) — committed to NixConfig."
           fi
         fi
 

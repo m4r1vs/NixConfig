@@ -29,8 +29,7 @@ in {
   "gitlab-pat.age".publicKeys = gitlabKeys;
   # Host key only: the user's key is readable by every program the user runs.
   "gemini-api-key.age".publicKeys = [worknix];
-  # Shared multi-mic wakeword heads + per-host speaker voiceprints for npu-dictate.
-  "npu-dictate-hey-computer.onnx.age".publicKeys = wakewordKeys;
+  # Shared multi-mic wakeword head (hey_puter) + per-host speaker voiceprints for npu-dictate.
   "npu-dictate-hey-puter.onnx.age".publicKeys = wakewordKeys;
   "npu-dictate-voiceprint-worknix.age".publicKeys = [
     marius

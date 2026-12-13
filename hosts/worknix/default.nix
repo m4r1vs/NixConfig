@@ -218,7 +218,6 @@ in {
     programs.configured = {
       npu-dictate.wake = {
         micNode = "alsa_input.pci-0000_65_00.6.analog-stereo";
-        aecSinkNode = "alsa_output.pci-0000_65_00.6.analog-stereo";
       };
     };
   };

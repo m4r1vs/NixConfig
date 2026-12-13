@@ -103,7 +103,6 @@ declared in `secrets/secrets.nix`.
       }
 
       if "$do_models"; then
-        encrypt_secret "npu-dictate-hey-computer.onnx.age" "$data_dir/models/hey_computer.onnx"
         encrypt_secret "npu-dictate-hey-puter.onnx.age" "$data_dir/models/hey_puter.onnx"
       fi
 

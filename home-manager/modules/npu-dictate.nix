@@ -14,7 +14,7 @@ with lib; let
   inherit (host) isDarwin;
   inherit (systemArgs) theme;
   ageSecrets = osConfig.age.secrets or {};
-  hasWakeModelSecrets = (ageSecrets ? npu-dictate-hey-computer) || (ageSecrets ? npu-dictate-hey-puter);
+  hasWakeModelSecrets = ageSecrets ? npu-dictate-hey-puter;
   publishWakewordSecretsBin = pkgs.writeShellScriptBin "publish-wakeword-secrets" ''
     exec ${scripts.publish-wakeword-secrets} "$@"
   '';
@@ -154,11 +154,11 @@ in {
           if cfg.wake.micNode != null
           then cfg.wake.micNode
           else "";
-        enabledHeads = ["hey_computer" "hey_puter"];
+        enabledHeads = ["hey_puter"];
         headThreshold =
           if hasWakeModelSecrets
-          then 0.78
-          else 0.72;
+          then 0.68
+          else 0.65;
         speakerThreshold = 0.55;
         fallbackVoiceprintPath =
           if ageSecrets ? npu-dictate-voiceprint
@@ -172,10 +172,7 @@ in {
       };
       settings = {
         wake.heads = mkIf cfg.wake.enable (
-          optionalAttrs (ageSecrets ? npu-dictate-hey-computer) {
-            hey_computer.model = ageSecrets.npu-dictate-hey-computer.path;
-          }
-          // optionalAttrs (ageSecrets ? npu-dictate-hey-puter) {
+          optionalAttrs (ageSecrets ? npu-dictate-hey-puter) {
             hey_puter.model = ageSecrets.npu-dictate-hey-puter.path;
           }
         );
@@ -387,7 +384,7 @@ in {
               library.name = aec/libspa-aec-webrtc
               monitor.mode = true
               audio.rate = 16000
-              aec.args = "analog_gain_control=0 digital_gain_control=0 noise_suppression=1 extended_filter=1 delay_agnostic=1"
+              aec.args = "analog_gain_control=0 digital_gain_control=0 noise_suppression=0 extended_filter=1 delay_agnostic=1"
               sink.props = {
                 node.name = "hey_computer_aec.sink"
                 audio.channels = 2
@@ -421,7 +418,6 @@ in {
       Unit.X-Restart-Triggers =
         ["${config.xdg.configFile."npu-dictate/config.toml".source}"]
         ++ optional cfg.wake.enable "${config.xdg.configFile."pipewire/pipewire.conf.d/60-echo-cancel.conf".source}"
-        ++ optional (cfg.wake.enable && ageSecrets ? npu-dictate-hey-computer) "${ageSecrets.npu-dictate-hey-computer.file}"
         ++ optional (cfg.wake.enable && ageSecrets ? npu-dictate-hey-puter) "${ageSecrets.npu-dictate-hey-puter.file}"
         ++ optional (cfg.wake.enable && ageSecrets ? npu-dictate-voiceprint) "${ageSecrets.npu-dictate-voiceprint.file}";
       Service.Environment = [
