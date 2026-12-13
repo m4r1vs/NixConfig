@@ -15,18 +15,19 @@
       ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system-profiles/comin --delete-generations +2 || true
       ${config.nix.package}/bin/nix-env -p /nix/var/nix/profiles/system --delete-generations +1 || true
       ${config.nix.package}/bin/nix-collect-garbage
-    elif [ -n "$status" ]; then
-      details=$(${pkgs.jq}/bin/jq -n \
-        --arg status "$status" \
-        --arg phase "''${COMIN_PHASE:-deploy}" \
-        --arg sha "''${COMIN_GIT_SHA:-unknown}" \
-        --arg generation "''${COMIN_GENERATION:-unknown}" \
-        --arg error "''${COMIN_ERROR_MSG:-}" \
-        '{ status: $status, phase: $phase, commit: $sha, generation: $generation, error: $error }')
-      /run/current-system/sw/bin/gcp-log-event ERROR comin_failed \
-        "comin ''${COMIN_PHASE:-deploy} failed (status=$status, commit=''${COMIN_GIT_SHA:-unknown})" \
-        "$details" || true
     fi
+    # Deploy/eval/build/fetch failure and recovery alerting is handled solely by
+    # nixner-health-check.service (alerting.nix) to avoid duplicate comin_failed alerts.
+  '';
+
+  bootHealthCheckScript = pkgs.writeShellScript "boot-health-check" ''
+    set -euo pipefail
+    for unit in network-online.target sshd.service nginx.service; do
+      if ! ${pkgs.systemd}/bin/systemctl is-active --quiet "$unit"; then
+        echo "Required boot unit $unit is not active" >&2
+        exit 1
+      fi
+    done
   '';
 
   autoRebootScript = pkgs.writeShellScript "auto-reboot-if-needed" ''
@@ -121,17 +122,22 @@ in {
     settings.Manager.RuntimeWatchdogSec = "60s";
 
     # Gate systemd-bless-boot so boot counting only marks a new kernel/generation
-    # as good once networking, SSH, and Nginx are up.
+    # as good once networking, SSH, and Nginx are up. Uses Wants= (not Requires=)
+    # plus restartIfChanged/stopIfChanged = false so runtime restarts of sshd or
+    # nginx during comin switches never cascade-stop boot-complete.target and
+    # re-run systemd-bless-boot.service.
     services.boot-health-check = {
       description = "Verify core server services before blessing boot entry";
       after = ["network-online.target" "sshd.service" "nginx.service"];
-      requires = ["network-online.target" "sshd.service" "nginx.service"];
+      wants = ["network-online.target" "sshd.service" "nginx.service"];
       before = ["boot-complete.target"];
       requiredBy = ["boot-complete.target"];
+      restartIfChanged = false;
+      stopIfChanged = false;
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        ExecStart = "${pkgs.coreutils}/bin/true";
+        ExecStart = bootHealthCheckScript;
       };
     };
 

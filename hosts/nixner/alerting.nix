@@ -186,6 +186,11 @@
       deploy_status=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '.deployer.deployment.status // ""')
       deploy_err=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '.deployer.deployment.error_msg // ""')
       fetch_err=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '[.fetcher.git_repository_status.remotes[]?.fetch_error_msg // empty | select(. != "")] | join("; ")')
+      comin_busy=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '
+        (.builder.is_evaluating // false)
+        or (.builder.is_building // false)
+        or (.deployer.is_deploying // false)
+      ' 2>/dev/null || echo "false")
 
       if [ -n "$eval_err" ]; then
         gen_uuid=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '.builder.generation.uuid // "unknown"')
@@ -201,13 +206,13 @@
         comin_summary="comin build failed on commit ''${sha:0:8}"
         comin_details=$(${pkgs.jq}/bin/jq -n --arg phase "build" --arg sha "$sha" --arg uuid "$gen_uuid" --arg err "$build_err" \
           '{ phase: $phase, commit: $sha, generation: $uuid, error: $err }')
-      elif [ "$deploy_status" = "failed" ]; then
+      elif [ "$deploy_status" = "failed" ] || [ -n "$deploy_err" ]; then
         dep_uuid=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '.deployer.deployment.uuid // "unknown"')
         sha=$(printf '%s' "$comin_json" | ${pkgs.jq}/bin/jq -r '.deployer.deployment.generation.source.git.selected_commit_id // "unknown"')
         comin_sig="deploy:$dep_uuid"
         comin_summary="comin deployment failed on commit ''${sha:0:8}"
-        comin_details=$(${pkgs.jq}/bin/jq -n --arg phase "deploy" --arg sha "$sha" --arg uuid "$dep_uuid" --arg err "$deploy_err" \
-          '{ phase: $phase, commit: $sha, deployment: $uuid, error: $err }')
+        comin_details=$(${pkgs.jq}/bin/jq -n --arg phase "deploy" --arg status "$deploy_status" --arg sha "$sha" --arg uuid "$dep_uuid" --arg err "$deploy_err" \
+          '{ phase: $phase, status: $status, commit: $sha, deployment: $uuid, error: $err }')
       elif [ -n "$fetch_err" ]; then
         comin_sig="fetch:$fetch_err"
         comin_summary="comin git fetch failed"
@@ -219,7 +224,7 @@
       if [ -n "$comin_sig" ] && [ "$comin_sig" != "$prev_sig" ]; then
         ${gcpLogEvent}/bin/gcp-log-event ERROR comin_failed "$comin_summary" "$comin_details" || true
         printf '%s' "$comin_sig" > "$comin_file"
-      elif [ -z "$comin_sig" ] && [ -n "$prev_sig" ]; then
+      elif [ -z "$comin_sig" ] && [ -n "$prev_sig" ] && [ "$comin_busy" != "true" ]; then
         ${gcpLogEvent}/bin/gcp-log-event NOTICE comin_recovered "comin recovered from previous failure ($prev_sig)" '{}' || true
         : > "$comin_file"
       fi
