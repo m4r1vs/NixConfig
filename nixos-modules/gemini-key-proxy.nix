@@ -9,38 +9,41 @@ with lib; let
   address = "127.0.0.1:${toString cfg.port}";
 
   # No secret in here: the key comes from the environment at request time.
+  # Tab-indented to match `caddy fmt` and avoid startup formatting warnings.
   caddyfile = pkgs.writeText "gemini-key-proxy.Caddyfile" ''
     {
-      admin off
-      auto_https off
-      persist_config off
+    	admin off
+    	auto_https off
+    	persist_config off
+    	servers {
+    		protocols h1
+    	}
     }
 
     # Any other Host (DNS rebinding) matches no site and gets nothing.
     http://${address} {
-      bind 127.0.0.1
+    	bind 127.0.0.1
 
-      # A browser page reaching for localhost sends an Origin; agy does not
-      # (measured with agy 1.5.13). Refuse it, so no web page can spend the key.
-      @browser header Origin *
-      handle @browser {
-        respond 403
-      }
+    	# A browser page reaching for localhost sends an Origin; agy does not
+    	# (measured with agy 1.5.13). Refuse it, so no web page can spend the key.
+    	@browser header Origin *
+    	handle @browser {
+    		respond 403
+    	}
 
-      @api path /v1beta/* /v1/*
-      handle @api {
-        reverse_proxy https://generativelanguage.googleapis.com {
-          header_up Host {upstream_hostport}
-          # agy sends a placeholder key as this header (never as ?key=);
-          # it is replaced here.
-          header_up X-Goog-Api-Key {env.GEMINI_API_KEY}
-          header_up -Authorization
-        }
-      }
+    	@api path /v1beta/* /v1/*
+    	handle @api {
+    		reverse_proxy https://generativelanguage.googleapis.com {
+    			# agy sends a placeholder key as this header (never as ?key=);
+    			# it is replaced here.
+    			header_up X-Goog-Api-Key {env.GEMINI_API_KEY}
+    			header_up -Authorization
+    		}
+    	}
 
-      handle {
-        respond 403
-      }
+    	handle {
+    		respond 403
+    	}
     }
   '';
 
