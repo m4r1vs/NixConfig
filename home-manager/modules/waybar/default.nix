@@ -218,7 +218,7 @@ in {
           mainBar = {
             layer = "top";
             position = "bottom";
-            height = 26;
+            height = 28;
             exclusive = true;
             passthrough = false;
             gtk-layer-shell = true;
