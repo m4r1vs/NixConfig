@@ -52,6 +52,11 @@ in {
           secureBoot.enable = cfg.secureboot;
           enrollConfig = cfg.secureboot;
           maxGenerations = cfg.configLimit;
+          # Hide Limine's pre-kernel "Loading kernel / Loading module" lines
+          # while keeping the boot menu, errors, and panics intact.
+          extraConfig = ''
+            terse: yes
+          '';
           additionalFiles = mkIf cfg.memtest {
             "efi/memtest86/memtest.efi" = "${pkgs.memtest86-efi}/BOOTX64.efi";
           };

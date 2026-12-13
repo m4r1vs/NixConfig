@@ -80,8 +80,9 @@ in {
         description = "FastFlowLM ASR server (whisper-large-v3-turbo on the NPU)";
         documentation = ["https://github.com/FastFlowLM/FastFlowLM"];
         wantedBy = ["multi-user.target"];
-        after = ["network-online.target"];
-        wants = ["network-online.target"];
+        # Listens on localhost; avoid pulling in NetworkManager-wait-online.
+        # On a cold machine without the cached model, Restart=on-failure retries.
+        after = ["network.target"];
 
         environment = {
           HOME = homeDir;

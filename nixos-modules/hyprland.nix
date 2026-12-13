@@ -53,7 +53,10 @@ in {
           exec ${pkgs.hyprland}/bin/start-hyprland -- --locked-cmd ${lockSession} >"$HOME/.hyprland.log" 2>&1
         '';
       in {
-        useTextGreeter = true;
+        # initial_session autologins directly into Hyprland; tuigreet is only
+        # the post-logout/crash fallback. Leaving useTextGreeter off avoids
+        # TTYReset/TTYVTDisallocate wiping the retained Plymouth framebuffer.
+        useTextGreeter = false;
         enable = true;
         settings = {
           # Every session after the first (logout, crash) has to authenticate.
@@ -64,6 +67,21 @@ in {
             user = systemArgs.username;
           };
         };
+      };
+    };
+
+    systemd.services = {
+      # NixOS's greetd module sets Type=idle, which stalls up to 5s waiting for
+      # unrelated boot jobs after Plymouth has already exited.
+      greetd.serviceConfig.Type = mkForce "simple";
+
+      # Keep the final Plymouth splash frame on screen while releasing DRM
+      # master so Hyprland/hyprlock can swap directly over it without a black gap.
+      plymouth-quit = mkIf config.boot.plymouth.enable {
+        serviceConfig.ExecStart = [
+          ""
+          "-${getExe' config.boot.plymouth.package "plymouth"} quit --retain-splash"
+        ];
       };
     };
   };

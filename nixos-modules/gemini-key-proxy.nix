@@ -83,8 +83,8 @@ in {
     systemd.services.gemini-key-proxy = {
       description = "Gemini API proxy that adds the API key";
       wantedBy = ["multi-user.target"];
-      wants = ["network-online.target"];
-      after = ["network-online.target"];
+      # Binds 127.0.0.1 and proxies lazily on request; no need to block boot on network-online.
+      after = ["network.target"];
       environment = {
         # Caddy wants somewhere to write; nothing secret goes there.
         HOME = "/var/lib/gemini-key-proxy";

@@ -11,6 +11,15 @@ in {
     enable = mkEnableOption "Enable NVidia Driver";
   };
   config = mkIf cfg.enable {
+    # NixOS's nvidia module only puts nvidia/nvidia_modeset/nvidia_drm into
+    # boot.kernelModules when services.xserver.enable is true. Pure Wayland
+    # desktop hosts still need nvidia_drm loaded in stage 2 for Plymouth and
+    # the compositor.
+    boot.kernelModules = mkIf isDesktop [
+      "nvidia"
+      "nvidia_modeset"
+      "nvidia_drm"
+    ];
     services = mkIf isDesktop {
       xserver.videoDrivers = ["nvidia"];
     };

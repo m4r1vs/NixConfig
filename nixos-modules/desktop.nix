@@ -408,6 +408,14 @@ in {
         themePackages = [
           pkgs.soot-furnace-plymouth-theme
         ];
+        # Plymouth 26 ignores simpledrm for DeviceTimeout (8s) by default,
+        # leaving the screen black until late stage-2 GPU drivers load
+        # (nixpkgs#526076). Render immediately on the UEFI GOP framebuffer
+        # without putting amdgpu/nvidia in the initrd (which breaks
+        # hibernation resume on worknix and bloats 512 MiB ESPs on desknix).
+        extraConfig = ''
+          UseSimpledrm=1
+        '';
       };
       kernelParams = [
         "quiet"
