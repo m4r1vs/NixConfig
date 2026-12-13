@@ -404,11 +404,9 @@ in {
       consoleLogLevel = 0;
       plymouth = {
         enable = true;
-        theme = "owl"; # rings, abstract_ring and colorful_sliced also good
-        themePackages = with pkgs; [
-          (adi1090x-plymouth-themes.override {
-            selected_themes = ["owl"];
-          })
+        theme = "soot-furnace";
+        themePackages = [
+          pkgs.soot-furnace-plymouth-theme
         ];
       };
       kernelParams = [
