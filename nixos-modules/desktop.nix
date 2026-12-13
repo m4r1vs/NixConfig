@@ -392,6 +392,9 @@ in {
     };
 
     boot = {
+      # RAM-backed /tmp on desktops avoids stale Unix sockets across boots and
+      # redundant tmpfiles cleanup warnings while leaving small servers on disk.
+      tmp.useTmpfs = mkDefault true;
       # linux-zen is marked broken on aarch64
       kernelPackages =
         if isX86

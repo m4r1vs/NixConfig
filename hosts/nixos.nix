@@ -27,7 +27,7 @@ in {
   };
 
   boot = {
-    tmp.cleanOnBoot = true;
+    tmp.cleanOnBoot = lib.mkDefault (!config.boot.tmp.useTmpfs);
     loader = {
       timeout = lib.mkDefault 1;
       systemd-boot = {
