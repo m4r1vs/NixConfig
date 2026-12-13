@@ -331,6 +331,7 @@ with lib; let
       open-browser = openBrowser;
       inherit
         (scripts)
+        brightsky
         caffeinate
         hey-computer-proactive
         toggle-zen
@@ -340,6 +341,9 @@ with lib; let
         transit
         open-linear-ticket
         ;
+    }
+    // optionalAttrs host.isDev {
+      inherit (scripts) nixner-ctl;
     }
     // optionalAttrs host.hasPowerProfiles {
       inherit (scripts) powermode;
@@ -505,6 +509,77 @@ with lib; let
     - **Highlight real-time disruptions:** Always mention delays (`+Nm`), cancellations (`CANCELLED`), platform numbers (`Pl.`), and active rail-replacement buses (`SEV`) when present in the output.
     - **Fail loudly:** If `transit` exits non-zero or finds no departures, report that plainly — never guess timetables.
     - **Keep voice answers crisp:** Summarize the next 2–3 relevant options with departure time, line, delay, and platform (or arrival time and transfers for routes).
+  '';
+
+  weatherSkill = pkgs.writeTextDir "weather/SKILL.md" ''
+    ---
+    name: weather
+    description: Queries official German Weather Service (DWD) local weather, hourly rain/wind-gust/temperature forecasts, bike-commute checks, and official DWD weather warnings via the `brightsky` CLI (Bright Sky API, defaulting to ${weatherLocation}). Use instead of web search for local/German weather, rain timing, wind gusts, cycling/commute weather, and DWD warnings.
+    ---
+
+    # Local DWD Weather & Bike-Commute Forecast (`brightsky`)
+
+    `brightsky` is on your `PATH` and wraps the official DWD Bright Sky API (`units=dwd`: °C, mm, km/h; 24-hour `Europe/Berlin` local time; default location `${weatherLocation}`).
+
+    ## Commands
+
+    ```bash
+    brightsky now [--location "<city>" | --lat <lat> --lon <lon>] [--json]
+    brightsky hourly [--date today|tomorrow|YYYY-MM-DD] [--hours 12] [--from HH:MM --to HH:MM] [--location "<city>"] [--json]
+    brightsky commute [--date today|tomorrow|YYYY-MM-DD] [--morning 08:00-10:00] [--evening 17:00-19:00] [--window HH:MM-HH:MM] [--location "<city>"] [--json]
+    brightsky alerts [--lang en|de] [--location "<city>"] [--json]
+    ```
+
+    ## Rules
+
+    - **Prefer `brightsky` over web search** for local weather in ${weatherLocation} and anywhere in Germany (only fall back to web search for locations outside DWD coverage where Bright Sky returns HTTP 404).
+    - **Bike commute & ride timing:** Use `brightsky commute` (or `--window HH:MM-HH:MM` for an arbitrary ride) whenever asked about biking, commuting, rain jackets, or wind gusts; surface the verdict, peak rain/probability, wind gusts, freezing/black-ice warnings, gear hints, and any drier adjacent slot.
+    - **Always highlight active DWD warnings** (severity, window, and advice) when present.
+    - **Quick desktop weather popup:** Use `voice-command weather` only when explicitly asked to pop up the quick desktop weather notification.
+    - **Fail loudly:** If `brightsky` exits non-zero, report the error plainly — never invent temperatures or rain forecasts.
+  '';
+
+  nixnerSkill = pkgs.writeTextDir "nixner/SKILL.md" ''
+    ---
+    name: nixner
+    description: Operates and inspects the remote `nixner` GCP NixOS server (`ssh nixner` / `nixner-ctl`): host health, `comin` GitOps deployments, push-deployed Bun/SvelteKit sites (`marius.niveri.dev`, `josis.art`, `terratracker.niveri.dev`), authoritative BIND DNS, PostgreSQL 18 backups, systemd units, and logs. Use whenever the user asks about `nixner`, personal hosted sites, DNS, `comin` alerts, or server health.
+    ---
+
+    # Remote GCP Server: `nixner` (`nixner-ctl` & `ssh nixner`)
+
+    `nixner` (`nixner.niveri.dev`, static IP `35.210.234.143`) is Marius's `x86_64-linux` NixOS VM on Google Cloud Platform (`europe-west1-b`, `e2-medium`, 4 GB RAM, 50 GB disk, GCP project `nixner`).
+
+    ## Architecture & Services
+
+    - **SSH access:** `ssh nixner` resolves via `~/.ssh/config` to `mn@nixner.niveri.dev:22` (key-only via 1Password SSH agent `~/.1password/agent.sock`; `mn` has passwordless `wheel` sudo on `nixner`).
+    - **Two deployment planes:**
+      - **OS & infrastructure (GitOps pull):** `comin` polls `github:m4r1vs/NixConfig` (`main`), keeps +2 generations, runs post-deploy GC, and pairs with `auto-reboot-if-needed.timer` (`04:30` local) + `systemd-boot` boot counting (`+3`) + `softdog` 60s watchdog.
+      - **Web apps (GitLab CI push-deploy via restricted `deploy@nixner`):**
+        - `site-homepage.service` — `marius.niveri.dev` (redirects `niveri.dev`, `niveri.de`, `marius.niveri.de`)
+        - `site-josis-art.service` — `josis.art` (redirect `www.josis.art`)
+        - `site-terratracker.service` — `terratracker.niveri.dev` (PostgreSQL 18 DB `terratracker`, user `terratracker`)
+    - **Core services:** `nginx.service` (ACME TLS + Brotli), `bind.service` (authoritative IPv4 DNS for `niveri.dev`, `niveri.de`, `josis.art` with Hurricane Electric secondaries `ns2-5.he.net`), `postgresql.service` (pinned PostgreSQL 18, Unix socket only `/run/postgresql`, nightly `03:30` zstd backup `postgresqlBackup-terratracker.service` → `gs://nixner-postgres-backups/`), `fail2ban.service`, `sshd.service`.
+    - **Off-host GCP alerting:** `nixner-health-check.timer` (every 2m), `boot-rollback-check.service`, and `gcp-log-event` emit to Cloud Logging `projects/nixner/logs/nixner-alerts`. Full runbooks live in `${host.flakePath}/nixos-modules/server/docs/{DEPLOYMENT,BUN-APPS,POSTGRES,ALERTING}.md` and `${host.flakePath}/hosts/nixner/`.
+
+    ## Preferred Read-Only CLI (`nixner-ctl`)
+
+    `nixner-ctl` is on your `PATH`, batches checks into a single SSH roundtrip, and reuses a private 2-minute SSH ControlMaster socket so 1Password prompts at most once:
+
+    ```bash
+    nixner-ctl status [--json]                                  # uptime, kernel/reboot drift, RAM, disk, failed/core units, comin summary
+    nixner-ctl comin [-n 40] [--json]                           # comin status + recent comin journal logs (great for deploy/build alerts)
+    nixner-ctl logs <unit> [-n 60] [--since "1 hour ago"] [-p warning]
+    nixner-ctl sites [--json]                                   # site-{homepage,josis-art,terratracker} status, store targets, sockets
+    nixner-ctl backups [--json]                                 # postgresqlBackup-terratracker service, timer, and /var/backup/postgresql/
+    nixner-ctl dns [--json]                                     # bind.service + authoritative SOA serials
+    ```
+
+    ## Rules & Safety Boundaries
+
+    - **1Password SSH agent awareness:** Because `ssh nixner` signs via 1Password (`~/.1password/agent.sock`), always prefer `nixner-ctl` or batch ad-hoc read-only `ssh -n -o BatchMode=yes -o ConnectTimeout=8 nixner "..."` into **one** command. If SSH times out or reports agent refused, tell Marius to unlock/approve the 1Password SSH prompt instead of retrying in a loop.
+    - **Read-only inspection runs directly without confirmation.**
+    - **Never edit live NixOS configuration directly on `nixner`:** Infrastructure changes (Nginx, BIND DNS — remember to bump the zone's `YYYYMMDDNN` SOA serial — PostgreSQL, alerting, sites) belong in `${host.flakePath}/hosts/nixner/` via a delegated `hey-computer coding` session → verify → commit & push `origin main` → `comin` deploys automatically. App code changes deploy via each repo's GitLab CI pipeline.
+    - **Confirm before mutating remote runtime state:** Never restart services, reboot `nixner`, roll back site profiles, or restore databases unless Marius explicitly requests or confirms it.
   '';
 
   homeLightsSkill = pkgs.writeTextDir "home-lights/SKILL.md" ''
@@ -1503,6 +1578,7 @@ in {
           wl-clipboard
           gcalcli
           nodejs
+          openssh
           tmux
           direnv
         ]);
@@ -1510,7 +1586,9 @@ in {
         [
           desktopScriptsSkill
           transitSkill
+          weatherSkill
         ]
+        ++ optional host.isDev nixnerSkill
         ++ optionals hasVault ([patchedObsidianCliSkill] ++ obsidianExtraSkills)
         ++ optional hasOpenhue homeLightsSkill
         ++ [golazoSkill]
@@ -1722,7 +1800,9 @@ in {
         permissions.deny = ["sudo" "su" "doas" "pkexec" "run0" "nixos-rebuild" "rebuild"];
         instructions.extra = let
           domainSkillRouting = filter (s: s != "") [
+            "`weather` (`brightsky` DWD local weather, hourly rain/gusts, bike-commute & DWD warnings, over web search)"
             "`golazo` (football, over web search)"
+            (optionalString host.isDev "`nixner` (`nixner-ctl` / `ssh nixner` GCP NixOS server: health, `comin` GitOps, sites, BIND DNS, PostgreSQL, logs)")
             (optionalString hasNewsboat "`newsboat` (RSS/YouTube)")
             (optionalString hasRemarkable "`remarkable` (reMarkable Cloud/PDFs)")
             (optionalString hasSpotifyPlayer "`spotify` (keeps active device via `spotify-ctl ensure-device`; Album of the Day)")

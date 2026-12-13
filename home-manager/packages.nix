@@ -21,6 +21,8 @@ in {
         tlrc # Simplified manpages
         age # file encryption (used with agenix)
         inputs.agenix.packages.${stdenv.hostPlatform.system}.default
+        (writeShellScriptBin "brightsky" ''exec ${scripts.brightsky} "$@"'')
+        (writeShellScriptBin "nixner-ctl" ''exec ${scripts.nixner-ctl} "$@"'')
         (writeShellScriptBin "transit" ''exec ${scripts.transit} "$@"'')
         astroterm # show stars in terminal
         gh # GitHub CLI
