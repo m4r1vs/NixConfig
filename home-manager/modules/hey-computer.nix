@@ -1186,9 +1186,11 @@ in {
         type = types.bool;
         default = true;
         description = ''
-          Configure local EN/DE Piper streaming TTS (`programs.hey-computer.speak`),
-          enabled by default for voice requests (`defaultOn = true`, `voiceOnly = true`)
-          and toggleable via Rofi `/speak` or voice command.
+          Configure local EN/DE Supertonic 3 + HAL 2 console streaming TTS
+          (`programs.hey-computer.speak`), backed by the warm idle-reaping
+          `hey-computer-tts` daemon, enabled by default for voice requests
+          (`defaultOn = true`, `voiceOnly = true`) and toggleable via Rofi
+          `/speak` or voice command.
         '';
       };
 
@@ -1429,10 +1431,19 @@ in {
       };
       speak = mkIf cfg.speak.enable {
         enable = true;
+        engine = "supertonic";
         defaultOn = cfg.speak.defaultOn;
         voiceOnly = true;
         mediaDuck = "lower";
         defaultVoices = true;
+        supertonic = {
+          voice = "M1";
+          speed = 1.12;
+          steps = 8;
+          threads = 4;
+          idleTimeoutSecs = 300;
+          dspPreset = "hal2";
+        };
       };
       defuddle.enable = true;
       ytDlp.enable = true;

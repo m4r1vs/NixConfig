@@ -19,6 +19,7 @@
   assistantUnits =
     lib.optionals hasHeyComputer [
       "hey-computer.service"
+      "hey-computer-tts.service"
       "hey-computer-messenger-bridge.service"
     ]
     ++ lib.optionals hasNpuDictate [
