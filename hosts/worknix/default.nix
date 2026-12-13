@@ -2,6 +2,7 @@
   systemArgs,
   config,
   lib,
+  pkgs,
   ...
 }: let
   /*
@@ -70,11 +71,11 @@ in {
   security.pki.certificateFiles = [./meetovo-dev-ca.crt];
 
   hardware = {
-    # Uniwill BIOS/EC updates come via the TUXEDO portal, not fwupd/LVFS
+    # Uniwill BIOS/EC updates come via the TUXEDO portal, not fwupd/LVFS.
+    # Charging profile is set via our uniwill_wmi udev rule below rather than
+    # settings.charging-profile (which races ahead of uniwill_wmi init).
     tuxedo-drivers = {
       enable = true;
-      # Cap charge at 80% ("stationary") to reduce battery wear
-      settings.charging-profile = "stationary";
     };
 
     /*
@@ -122,6 +123,14 @@ in {
 
   services = {
     configured.auto-upgrade.flake = "github:m4r1vs/NixConfig";
+
+    # NixOS's hardware.tuxedo-drivers.settings.charging-profile writes a udev
+    # rule on DRIVER=="tuxedo_keyboard", which fires ~2s before uniwill_wmi
+    # initializes and creates charging_profile/charging_profile. Apply the
+    # 80% ("stationary") cap once uniwill_wmi actually binds.
+    udev.extraRules = ''
+      ACTION=="add|bind", SUBSYSTEM=="wmi", DRIVER=="uniwill_wmi", TEST=="/sys/devices/platform/tuxedo_keyboard/charging_profile/charging_profile", RUN+="${pkgs.runtimeShell} -c 'printf stationary > /sys/devices/platform/tuxedo_keyboard/charging_profile/charging_profile'"
+    '';
 
     /*
     Face unlock via the internal IR camera
