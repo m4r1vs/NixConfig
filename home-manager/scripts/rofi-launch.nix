@@ -48,9 +48,13 @@ in {
             ${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"
             ;;
           emoji)
-            ${
-          if host.isDarwin
-          then ''
+            # Use --action print on both Darwin and Linux instead of rofimoji's
+            # --action clipboard: upstream WTypeTyper hits wtype's keycode-1/Escape
+            # keymap-restore race in GTK3/Gecko (Zen), and WlClipboarder restores
+            # the old clipboard 0 ms after typing, cancelling the wl_data_offer
+            # before async Wayland pastes read it. Leaving the picked emoji on the
+            # clipboard matches Darwin and rofi-cliphist (previous entry stays in
+            # cliphist history).
             picked=$(${pkgs.rofimoji}/bin/rofimoji \
               --selector-args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"} \
               --hidden-descriptions \
@@ -59,20 +63,9 @@ in {
               --selector rofi \
               --max-recent 0 || true)
             if [ -n "$picked" ]; then
-              printf '%s' "$picked" | /usr/bin/pbcopy
+              printf '%s' "$picked" | ${helpers.clipboard.copy} >/dev/null 2>&1
               ${scripts.paste-string} || true
             fi
-          ''
-          else ''
-            ${pkgs.rofimoji}/bin/rofimoji \
-              --selector-args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"} \
-              --hidden-descriptions \
-              --typer wtype --clipboarder wl-copy --action clipboard \
-              --skin-tone neutral \
-              --selector rofi \
-              --max-recent 0
-          ''
-        }
             ;;
           calc)
             ${pkgs.rofi}/bin/rofi -modi calculator:${scripts.rofi-calculator} -show calculator -theme-str "entry {placeholder:\"Ask a Question...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
