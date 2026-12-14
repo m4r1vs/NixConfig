@@ -35,6 +35,7 @@ in {
         skhd-zig = prev.callPackage ./pkgs/skhd-zig.nix {};
         soot-furnace-plymouth-theme = prev.callPackage ./pkgs/plymouth-theme.nix {};
         win32yank = prev.callPackage ./pkgs/win32yank.nix {};
+        wl-copy-files = prev.callPackage ./pkgs/wl-copy-files {};
 
         inherit
           (prev.callPackage ./pkgs/fonts.nix {})

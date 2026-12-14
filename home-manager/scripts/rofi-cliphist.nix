@@ -6,7 +6,7 @@
 }: {
   rofi-cliphist = helpers.mkScript {
     name = "rofi-cliphist";
-    runtimeInputs = with pkgs; [cliphist coreutils gawk rofi wl-clipboard];
+    runtimeInputs = with pkgs; [cliphist coreutils gawk rofi wl-clipboard wl-copy-files];
     text = ''
       pastebin_process() {
         local output=""
@@ -24,6 +24,36 @@
           fi
         done
         printf '%s' "$output"
+      }
+
+      urldecode() {
+        local s="''${1//\\/\\\\}"
+        s="''${s//%/\\x}"
+        printf '%b' "$s"
+      }
+
+      try_copy_file_uri_list() {
+        local content="$1"
+        local line uri path
+        local paths=()
+        while IFS= read -r line || [ -n "$line" ]; do
+          line="''${line%$'\r'}"
+          [ -n "$line" ] || continue
+          case "$line" in
+            \#*) continue ;;
+            file:///*)
+              uri="''${line#file://}"
+              path="$(urldecode "$uri")"
+              [ -e "$path" ] || [ -L "$path" ] || return 1
+              paths+=("$path")
+              ;;
+            *)
+              return 1
+              ;;
+          esac
+        done <<<"$content"
+        [ ''${#paths[@]} -gt 0 ] || return 1
+        wl-copy-files -- "''${paths[@]}"
       }
 
       checkContent() {
@@ -69,7 +99,10 @@
         exit 0
       fi
 
-      pastebin_process <<<"$selected_item" | wl-copy
+      decoded_content="$(pastebin_process <<<"$selected_item")"
+      if ! try_copy_file_uri_list "$decoded_content"; then
+        printf '%s' "$decoded_content" | wl-copy
+      fi
       ${scripts.paste-string}
     '';
   };

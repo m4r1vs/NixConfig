@@ -93,6 +93,7 @@ in {
           stockfish # chess engine to play against computer
           supertuxkart # Mario Kart Linux
           whatsapp-electron # whatsapp
+          wl-copy-files # cli to copy files to Wayland clipboard (used by yazi plugin)
           xdg-utils # xdg-open, etc.
         ]
         ++ (

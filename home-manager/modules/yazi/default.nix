@@ -11,6 +11,12 @@ with lib; let
   inherit (host) isDarwin isDesktop;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
   xdgOpen = "${pkgs.xdg-utils}/bin/xdg-open";
+  wlCopyFilesPlugin = pkgs.writeTextDir "main.lua" (
+    builtins.replaceStrings
+    ["@wlCopyFiles@"]
+    ["${pkgs.wl-copy-files}/bin/wl-copy-files"]
+    (builtins.readFile ./plugins/wl-copy-files/main.lua)
+  );
   hcContextPlugin = pkgs.writeTextDir "main.lua" ''
     local snapshot = ya.sync(function()
       local tab = cx.active
@@ -118,6 +124,11 @@ in {
               on = "<Enter>";
               run = "plugin term-file-chooser enter";
               desc = "Open / enter or save in portal chooser";
+            }
+            {
+              on = "Y";
+              run = ["escape --visual" "yank" "plugin wl-copy-files"];
+              desc = "Yank to System Clipboard";
             }
           ])
           ++ (optionals isDarwin [
@@ -283,6 +294,7 @@ in {
         })
         // (optionalAttrs isDesktop {
           term-file-chooser = ./plugins/term-file-chooser;
+          wl-copy-files = wlCopyFilesPlugin;
         })
         // (optionalAttrs isDarwin {
           clippy = pkgs.stdenv.mkDerivation {
