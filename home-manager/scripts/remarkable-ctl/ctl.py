@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -1501,50 +1502,207 @@ def cmd_put(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
     return 0
 
 
+def _is_no_pages_error(res: subprocess.CompletedProcess) -> bool:
+    combined = ((res.stderr or "") + "\n" + (res.stdout or "")).lower()
+    return "pagecount is 0" in combined or "the document has no pages" in combined
+
+
+def _snapshot_dir(directory: Path) -> Dict[str, Tuple[int, int, int]]:
+    snap: Dict[str, Tuple[int, int, int]] = {}
+    for p in directory.iterdir():
+        if p.is_file():
+            st = p.stat()
+            snap[p.name] = (st.st_mtime_ns, st.st_ino, st.st_size)
+    return snap
+
+
+def _changed_files(
+    directory: Path,
+    before: Dict[str, Tuple[int, int, int]],
+) -> List[Path]:
+    changed: List[Path] = []
+    for p in directory.iterdir():
+        if not p.is_file():
+            continue
+        st = p.stat()
+        cur = (st.st_mtime_ns, st.st_ino, st.st_size)
+        if before.get(p.name) != cur:
+            changed.append(p)
+    changed.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    return changed
+
+
+def _find_downloaded_archive(
+    out_dir: Path,
+    doc_base: str,
+    changed: Sequence[Path],
+) -> Tuple[Optional[Path], bool]:
+    """Locate a .zip/.rmdoc archive written by rmapi and whether to remove it."""
+    changed_names = {p.name for p in changed}
+    expected_zip = out_dir / f"{doc_base}.zip"
+    expected_rmdoc = out_dir / f"{doc_base}.rmdoc"
+
+    if expected_zip.name in changed_names and expected_zip.is_file():
+        return expected_zip, True
+    if expected_rmdoc.name in changed_names and expected_rmdoc.is_file():
+        return expected_rmdoc, True
+    for p in changed:
+        if p.suffix.lower() in (".zip", ".rmdoc") and p.is_file():
+            return p, True
+    if expected_zip.is_file():
+        return expected_zip, True
+    if expected_rmdoc.is_file():
+        return expected_rmdoc, False
+    return None, False
+
+
+def _extract_pdf_from_rmdoc(archive_path: Path, dest_pdf: Path) -> Path:
+    try:
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            pdf_infos = [
+                info
+                for info in zf.infolist()
+                if not info.is_dir()
+                and info.filename.lower().endswith(".pdf")
+                and not info.filename.startswith("__MACOSX/")
+            ]
+            if not pdf_infos:
+                raise RemarkableError(
+                    f"Archive {archive_path.name} does not contain an underlying PDF.",
+                    hint="This document may be an EPUB or empty notebook; run 'remarkable-ctl get' without --annotations to download the .rmdoc archive.",
+                )
+            # Prefer top-level <uuid>.pdf over nested entries; break ties by largest file.
+            pdf_infos.sort(key=lambda i: ("/" in i.filename, -i.file_size))
+            chosen = pdf_infos[0]
+
+            dest_pdf.parent.mkdir(parents=True, exist_ok=True)
+            tmp_fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{dest_pdf.name}.",
+                suffix=".tmp",
+                dir=str(dest_pdf.parent),
+            )
+            tmp_path = Path(tmp_name)
+            try:
+                with os.fdopen(tmp_fd, "wb") as dst, zf.open(chosen, "r") as src:
+                    shutil.copyfileobj(src, dst)
+                os.replace(tmp_path, dest_pdf)
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+                raise
+    except zipfile.BadZipFile as exc:
+        raise RemarkableError(
+            f"Downloaded archive {archive_path.name} is not a valid zip/rmdoc file: {exc}"
+        ) from exc
+    return dest_pdf
+
+
+def _fallback_extract_raw_pdf(
+    remote_path: str,
+    out_dir: Path,
+    doc_base: str,
+    changed: Sequence[Path],
+    geta_error: str,
+) -> Path:
+    pdf_name = doc_base if doc_base.lower().endswith(".pdf") else f"{doc_base}.pdf"
+    target_pdf = out_dir / pdf_name
+
+    archive_path, remove_archive = _find_downloaded_archive(out_dir, doc_base, changed)
+    if archive_path is not None:
+        try:
+            return _extract_pdf_from_rmdoc(archive_path, target_pdf)
+        finally:
+            if remove_archive:
+                archive_path.unlink(missing_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="remarkable-get-fallback-") as tmp_str:
+        tmp_dir = Path(tmp_str)
+        raw_res = run_rmapi(["get", remote_path], cwd=tmp_dir, timeout=120.0)
+        if raw_res.returncode != 0:
+            raise RemarkableError(
+                f"Download failed for {remote_path}: {geta_error} "
+                f"(raw PDF fallback failed: {_extract_rmapi_error(raw_res)})"
+            )
+        tmp_files = [p for p in tmp_dir.iterdir() if p.is_file()]
+        tmp_archive, _ = _find_downloaded_archive(tmp_dir, doc_base, tmp_files)
+        if tmp_archive is None:
+            raise RemarkableError(
+                f"Download failed for {remote_path}: {geta_error} "
+                "(raw PDF fallback produced no .rmdoc/.zip archive)"
+            )
+        return _extract_pdf_from_rmdoc(tmp_archive, target_pdf)
+
+
 def cmd_get(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
     require_auth()
     remote_path = normalize_remote_dir(args.remote_path)
     out_dir = Path(os.path.expanduser(args.output_dir)) if args.output_dir else cfg.download_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    before = {p.name: p.stat().st_mtime_ns for p in out_dir.iterdir() if p.is_file()}
+    before = _snapshot_dir(out_dir)
     subcmd = "geta" if args.annotations else "get"
     res = run_rmapi([subcmd, remote_path], cwd=out_dir, timeout=120.0)
-    if res.returncode != 0:
-        raise RemarkableError(f"Download failed for {remote_path}: {_extract_rmapi_error(res)}")
-
-    after_files: List[Path] = []
-    for p in out_dir.iterdir():
-        if not p.is_file():
-            continue
-        prev = before.get(p.name)
-        if prev is None or p.stat().st_mtime_ns != prev:
-            after_files.append(p)
-    after_files.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
 
     doc_base = posixpath.basename(remote_path)
-    primary: Optional[Path] = None
-    if args.annotations:
-        expected_pdf = out_dir / f"{doc_base}-annotations.pdf"
-        if expected_pdf.is_file():
-            primary = expected_pdf
-    else:
-        expected_rmdoc = out_dir / f"{doc_base}.rmdoc"
-        if expected_rmdoc.is_file():
-            primary = expected_rmdoc
-    if primary is None and after_files:
-        primary = after_files[0]
+    expected_ann_pdf = out_dir / f"{doc_base}-annotations.pdf"
+    after_files = _changed_files(out_dir, before)
 
-    payload = {
+    no_pages_fallback = (
+        bool(args.annotations)
+        and _is_no_pages_error(res)
+        and (res.returncode != 0 or expected_ann_pdf not in after_files)
+    )
+
+    warning = ""
+    annotations_applied = bool(args.annotations)
+    primary: Optional[Path] = None
+
+    if no_pages_fallback:
+        primary = _fallback_extract_raw_pdf(
+            remote_path,
+            out_dir,
+            doc_base,
+            after_files,
+            _extract_rmapi_error(res),
+        )
+        annotations_applied = False
+        warning = (
+            "Annotations skipped because document has PageCount == 0 "
+            "(not yet opened on tablet); extracted underlying PDF."
+        )
+        after_files = _changed_files(out_dir, before)
+        if primary not in after_files:
+            after_files.insert(0, primary)
+    else:
+        if res.returncode != 0:
+            raise RemarkableError(f"Download failed for {remote_path}: {_extract_rmapi_error(res)}")
+
+        if args.annotations:
+            if expected_ann_pdf.is_file():
+                primary = expected_ann_pdf
+        else:
+            expected_rmdoc = out_dir / f"{doc_base}.rmdoc"
+            if expected_rmdoc.is_file():
+                primary = expected_rmdoc
+        if primary is None and after_files:
+            primary = after_files[0]
+
+    payload: Dict[str, Any] = {
         "ok": True,
         "remote_path": remote_path,
         "output_dir": str(out_dir),
-        "annotations": bool(args.annotations),
+        "annotations": annotations_applied,
         "saved_path": str(primary) if primary else "",
         "files": [str(p) for p in after_files],
     }
-    human = f"Downloaded {remote_path} -> {primary or out_dir}"
-    _emit(payload, human, args.json)
+    if warning:
+        payload["annotations_skipped"] = True
+        payload["fallback"] = "raw_pdf"
+        payload["warning"] = warning
+
+    human_lines = [f"Downloaded {remote_path} -> {primary or out_dir}"]
+    if warning:
+        human_lines.append(f"Note: {warning}")
+    _emit(payload, "\n".join(human_lines), args.json)
     return 0
 
 

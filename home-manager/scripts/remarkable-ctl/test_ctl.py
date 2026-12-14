@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -488,6 +489,214 @@ class TestScreenStream(unittest.TestCase):
                 self.assertGreaterEqual(term_mock.call_count, 1)
                 stop_remote.assert_called_once_with("remarkable", connect_timeout=3)
                 self.assertFalse(ctl.stream_state_path().exists())
+
+
+class TestCmdGet(unittest.TestCase):
+    def _make_zip(self, path: Path, members: dict) -> None:
+        with zipfile.ZipFile(path, "w") as zf:
+            for name, content in members.items():
+                zf.writestr(name, content)
+
+    def _run_get(self, cli_args, fake_rmapi):
+        cfg = ctl.load_config()
+        parser = ctl.build_parser()
+        args = parser.parse_args(["get", *cli_args])
+        buf = io.StringIO()
+        with mock.patch.object(ctl, "require_auth", return_value=Path("/tmp/rmapi.conf")):
+            with mock.patch.object(ctl, "run_rmapi", side_effect=fake_rmapi) as rmapi_mock:
+                with mock.patch.object(ctl.sys, "stdout", buf):
+                    rc = ctl.cmd_get(args, cfg)
+        return rc, buf.getvalue(), rmapi_mock
+
+    def test_get_annotations_pagecount_zero_extracts_pdf_and_removes_zip(self) -> None:
+        pdf_bytes = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+
+            def fake_rmapi(cmd_args, cwd=None, **_kwargs):
+                self.assertEqual(cmd_args, ["geta", "/Reading/New Paper"])
+                self._make_zip(
+                    Path(cwd) / "New Paper.zip",
+                    {
+                        "abcd-1234.content": json.dumps({"fileType": "pdf", "pageCount": 0}),
+                        "abcd-1234.pdf": pdf_bytes,
+                    },
+                )
+                return subprocess.CompletedProcess(
+                    ["rmapi", *cmd_args],
+                    1,
+                    stdout="",
+                    stderr="PageCount is 0.\nFailed to generate annotations for New Paper with the document has no pages\n",
+                )
+
+            rc, out, rmapi_mock = self._run_get(["/Reading/New Paper", str(out_dir), "--annotations", "--json"], fake_rmapi)
+
+            self.assertEqual(rc, 0)
+            rmapi_mock.assert_called_once()
+            expected_pdf = out_dir / "New Paper.pdf"
+            self.assertTrue(expected_pdf.is_file())
+            self.assertEqual(expected_pdf.read_bytes(), pdf_bytes)
+            self.assertFalse((out_dir / "New Paper.zip").exists())
+
+            data = json.loads(out)
+            self.assertTrue(data["ok"])
+            self.assertFalse(data["annotations"])
+            self.assertTrue(data["annotations_skipped"])
+            self.assertEqual(data["fallback"], "raw_pdf")
+            self.assertIn("PageCount == 0", data["warning"])
+            self.assertEqual(data["saved_path"], str(expected_pdf))
+            self.assertEqual(data["files"], [str(expected_pdf)])
+
+    def test_get_annotations_no_pages_human_output_and_rmdoc_cleanup(self) -> None:
+        pdf_bytes = b"%PDF-1.7\nhello\n%%EOF\n"
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+
+            def fake_rmapi(cmd_args, cwd=None, **_kwargs):
+                self._make_zip(
+                    Path(cwd) / "Unread.rmdoc",
+                    {
+                        "1111.content": json.dumps({"fileType": "pdf", "pageCount": 0}),
+                        "1111.pdf": pdf_bytes,
+                    },
+                )
+                # Even if an rmapi build exits 0 after printing the error without writing -annotations.pdf
+                return subprocess.CompletedProcess(
+                    ["rmapi", *cmd_args],
+                    0,
+                    stdout="the document has no pages\n",
+                    stderr="",
+                )
+
+            rc, out, _ = self._run_get(["/Inbox/Unread", str(out_dir), "--annotations"], fake_rmapi)
+
+            self.assertEqual(rc, 0)
+            expected_pdf = out_dir / "Unread.pdf"
+            self.assertTrue(expected_pdf.is_file())
+            self.assertEqual(expected_pdf.read_bytes(), pdf_bytes)
+            self.assertFalse((out_dir / "Unread.rmdoc").exists())
+            self.assertIn(f"Downloaded /Inbox/Unread -> {expected_pdf}", out)
+            self.assertIn("Note:", out)
+            self.assertIn("PageCount == 0", out)
+
+    def test_get_annotations_pagecount_zero_preserves_preexisting_rmdoc(self) -> None:
+        pdf_bytes = b"%PDF-1.7\nfrom-zip\n%%EOF\n"
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            preexisting = out_dir / "Paper.rmdoc"
+            preexisting.write_bytes(b"preexisting-rmdoc")
+
+            def fake_rmapi(cmd_args, cwd=None, **_kwargs):
+                self._make_zip(
+                    Path(cwd) / "Paper.zip",
+                    {"id.pdf": pdf_bytes},
+                )
+                return subprocess.CompletedProcess(
+                    ["rmapi", *cmd_args],
+                    1,
+                    stdout="",
+                    stderr="PageCount is 0.\n",
+                )
+
+            rc, out, _ = self._run_get(["/Reading/Paper", str(out_dir), "--annotations", "--json"], fake_rmapi)
+
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / "Paper.pdf").is_file())
+            self.assertFalse((out_dir / "Paper.zip").exists())
+            self.assertTrue(preexisting.is_file())
+            self.assertEqual(preexisting.read_bytes(), b"preexisting-rmdoc")
+            data = json.loads(out)
+            self.assertEqual(data["saved_path"], str(out_dir / "Paper.pdf"))
+
+    def test_get_annotations_pagecount_zero_falls_back_to_rmapi_get_if_no_zip_left(self) -> None:
+        pdf_bytes = b"%PDF-1.7\nvia-get\n%%EOF\n"
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            calls = []
+
+            def fake_rmapi(cmd_args, cwd=None, **_kwargs):
+                calls.append((list(cmd_args), Path(cwd)))
+                if cmd_args[0] == "geta":
+                    return subprocess.CompletedProcess(
+                        ["rmapi", *cmd_args],
+                        1,
+                        stdout="",
+                        stderr="Failed to generate annotations: the document has no pages\n",
+                    )
+                self.assertEqual(cmd_args, ["get", "/Reading/Report.pdf"])
+                self._make_zip(Path(cwd) / "Report.pdf.rmdoc", {"doc.pdf": pdf_bytes})
+                return subprocess.CompletedProcess(["rmapi", *cmd_args], 0, stdout="", stderr="")
+
+            rc, out, _ = self._run_get(["/Reading/Report.pdf", str(out_dir), "--annotations", "--json"], fake_rmapi)
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(calls), 2)
+            # Target keeps single .pdf suffix, not .pdf.pdf
+            expected_pdf = out_dir / "Report.pdf"
+            self.assertTrue(expected_pdf.is_file())
+            self.assertEqual(expected_pdf.read_bytes(), pdf_bytes)
+            self.assertEqual(list(out_dir.iterdir()), [expected_pdf])
+            data = json.loads(out)
+            self.assertEqual(data["saved_path"], str(expected_pdf))
+            self.assertTrue(data["annotations_skipped"])
+
+    def test_get_annotations_pagecount_zero_non_pdf_cleans_up_zip_and_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+
+            def fake_rmapi(cmd_args, cwd=None, **_kwargs):
+                self._make_zip(
+                    Path(cwd) / "Book.zip",
+                    {
+                        "abcd.content": json.dumps({"fileType": "epub", "pageCount": 0}),
+                        "abcd.epub": b"epub-data",
+                    },
+                )
+                return subprocess.CompletedProcess(
+                    ["rmapi", *cmd_args],
+                    1,
+                    stdout="",
+                    stderr="PageCount is 0.\n",
+                )
+
+            with self.assertRaises(ctl.RemarkableError) as ctx:
+                self._run_get(["/Reading/Book", str(out_dir), "--annotations", "--json"], fake_rmapi)
+
+            self.assertIn("does not contain an underlying PDF", str(ctx.exception))
+            self.assertFalse((out_dir / "Book.zip").exists())
+
+    def test_get_annotations_unrelated_error_does_not_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+
+            def fake_rmapi(cmd_args, cwd=None, **_kwargs):
+                return subprocess.CompletedProcess(
+                    ["rmapi", *cmd_args],
+                    1,
+                    stdout="",
+                    stderr="file doesn't exist\n",
+                )
+
+            with self.assertRaises(ctl.RemarkableError) as ctx:
+                self._run_get(["/Reading/Missing", str(out_dir), "--annotations", "--json"], fake_rmapi)
+            self.assertIn("file doesn't exist", str(ctx.exception))
+
+    def test_get_annotations_normal_success_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+
+            def fake_rmapi(cmd_args, cwd=None, **_kwargs):
+                (Path(cwd) / "Notes-annotations.pdf").write_bytes(b"%PDF-1.7\nannotated\n")
+                return subprocess.CompletedProcess(["rmapi", *cmd_args], 0, stdout="", stderr="")
+
+            rc, out, _ = self._run_get(["/Reading/Notes", str(out_dir), "--annotations", "--json"], fake_rmapi)
+            self.assertEqual(rc, 0)
+            data = json.loads(out)
+            self.assertTrue(data["ok"])
+            self.assertTrue(data["annotations"])
+            self.assertNotIn("warning", data)
+            self.assertNotIn("annotations_skipped", data)
+            self.assertEqual(data["saved_path"], str(out_dir / "Notes-annotations.pdf"))
 
 
 if __name__ == "__main__":
