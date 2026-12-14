@@ -6,6 +6,7 @@
 }:
 with lib; let
   cfg = config.programs.configured.ssh;
+  remarkableCfg = config.programs.configured.remarkable;
   inherit (host) isDarwin isDev;
   # Own machines that announce themselves via mDNS/Bonjour (configured.mdns
   # on NixOS, networking.localHostName on darwin).
@@ -34,6 +35,17 @@ in {
           HostName = "winix.local";
           Port = 2222;
           User = "mariu";
+        });
+        # `ssh remarkable-usb` -> reMarkable tablet over USB-C network interface.
+        "Host remarkable-usb" = mkIf (remarkableCfg.enable && remarkableCfg.sshUsbHost != "") (hm.dag.entryBefore ["Host *"] {
+          HostName = remarkableCfg.sshUsbHost;
+          User = "root";
+          ConnectTimeout = 3;
+        });
+        # `ssh remarkable` / `ssh remarkable-wifi` -> reMarkable tablet over Wi-Fi.
+        "Host remarkable remarkable-wifi" = mkIf (remarkableCfg.enable && remarkableCfg.sshWifiHost != "") (hm.dag.entryBefore ["Host *"] {
+          HostName = remarkableCfg.sshWifiHost;
+          User = "root";
         });
         "Host *" = {
           forwardAgent = false;

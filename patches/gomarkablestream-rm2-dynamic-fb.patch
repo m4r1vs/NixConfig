@@ -1,0 +1,170 @@
+diff --git a/internal/remarkable/pointer_arm.go b/internal/remarkable/pointer_arm.go
+index 8fd981c..7a2e852 100644
+--- a/internal/remarkable/pointer_arm.go
++++ b/internal/remarkable/pointer_arm.go
+@@ -3,40 +3,143 @@
+ package remarkable
+ 
+ import (
+-	"bufio"
++	"encoding/binary"
+ 	"fmt"
++	"io"
++	"log"
+ 	"os"
+-	"strconv"
+-	"strings"
++)
++
++const (
++	glibcChunkHeaderSize32 = int64(8)
++	glibcSizeMask32        = ^uint32(0x7)
+ )
+ 
+ // getFramePointer locates the framebuffer in memory for RM2.
+ //
+-// RM2 uses the classic Linux framebuffer device (/dev/fb0). This function
+-// scans /proc/[pid]/maps to find the memory mapping for /dev/fb0, then
+-// applies the configured PointerOffset to locate the actual pixel data.
+-//
+-// For firmware 3.24+, the offset is 2629632 bytes; for legacy firmware it's 0.
+-// This differs from RMPP's approach which uses the modern GPU/DRM stack.
++// RM2 uses /dev/fb0 alongside anonymous rw-p regions containing glibc mmap
++// chunks for Qt's QImage backing buffers. On firmware 3.24+ (BGRA32), the
++// anonymous region immediately following /dev/fb0 may start directly with the
++// 10.5 MB BGRA32 chunk (offset 0) or with a preceding buffer (e.g. 2.6 MB),
++// depending on xochitl's allocation order across restarts. Walking page-aligned
++// 32-bit glibc IS_MMAPPED chunks and verifying opaque BGRA alpha locates the
++// active framebuffer dynamically, falling back to the legacy fixed offset.
+ func getFramePointer(pid string) (int64, error) {
+-	file, err := os.OpenFile("/proc/"+pid+"/maps", os.O_RDONLY, os.ModeDevice)
++	mapsFile, err := os.Open("/proc/" + pid + "/maps")
+ 	if err != nil {
+ 		return 0, fmt.Errorf("cannot open maps file: %w", err)
+ 	}
+-	defer file.Close()
+-	scanner := bufio.NewScanner(file)
+-	scanner.Split(bufio.ScanWords)
+-	scanAddr := false
+-	var addr int64
+-	for scanner.Scan() {
+-		if scanAddr {
+-			hex := strings.Split(scanner.Text(), "-")[0]
+-			addr, err = strconv.ParseInt("0x"+hex, 0, 64)
++	defer mapsFile.Close()
++
++	mappings, err := parseProcMaps(mapsFile)
++	if err != nil {
++		return 0, fmt.Errorf("failed to parse maps file: %w", err)
++	}
++
++	var fb0NextAddr int64
++	for i := 1; i < len(mappings); i++ {
++		if mappings[i-1].path == "/dev/fb0" {
++			fb0NextAddr = mappings[i].start
+ 			break
+ 		}
+-		if scanner.Text() == `/dev/fb0` {
+-			scanAddr = true
++	}
++
++	if Config.UseBGRA {
++		memFile, err := os.Open("/proc/" + pid + "/mem")
++		if err == nil {
++			defer memFile.Close()
++			if addr, ok := findRM2BGRAFramePointer(mappings, memFile, int64(Config.SizeBytes)); ok {
++				log.Printf("RM2 BGRA framebuffer dynamically located at 0x%x (fb0_next=0x%x, delta=%d)", addr, fb0NextAddr, addr-fb0NextAddr)
++				return addr, nil
++			}
++		}
++	}
++
++	if fb0NextAddr == 0 {
++		return 0, fmt.Errorf("could not locate /dev/fb0 mapping in /proc/%s/maps", pid)
++	}
++	return fb0NextAddr + Config.PointerOffset + glibcChunkHeaderSize32, nil
++}
++
++func findRM2BGRAFramePointer(mappings []memoryMapping, mem io.ReaderAt, screenSize int64) (int64, bool) {
++	var afterFB0 []memoryMapping
++	seen := make(map[int64]bool)
++
++	for i := 1; i < len(mappings); i++ {
++		cur := mappings[i]
++		prev := mappings[i-1]
++		if prev.path == "/dev/fb0" &&
++			cur.start == prev.end &&
++			cur.isAnonymousRW() &&
++			cur.size() >= screenSize {
++			afterFB0 = append(afterFB0, cur)
++			seen[cur.start] = true
++		}
++	}
++
++	var fallback []memoryMapping
++	for _, cur := range mappings {
++		if !seen[cur.start] && cur.isAnonymousRW() && cur.size() >= screenSize {
++			fallback = append(fallback, cur)
+ 		}
+ 	}
+-	return addr + Config.PointerOffset + 8, err
++
++	candidates := append(afterFB0, fallback...)
++	var unvalidatedAddr int64
++	for _, region := range candidates {
++		addr, validated := scanRegionForFramebuffer32(mem, region, screenSize)
++		if addr == 0 {
++			continue
++		}
++		if validated {
++			return addr, true
++		}
++		if unvalidatedAddr == 0 {
++			unvalidatedAddr = addr
++		}
++	}
++	if unvalidatedAddr != 0 {
++		return unvalidatedAddr, true
++	}
++	return 0, false
++}
++
++func scanRegionForFramebuffer32(mem io.ReaderAt, region memoryMapping, screenSize int64) (int64, bool) {
++	maxChunkSize := screenSize + maxFramebufferChunkSlack
++	var header [4]byte
++	var unvalidatedAddr int64
++
++	for addr := region.start; addr+glibcChunkHeaderSize32 <= region.end; {
++		if _, err := mem.ReadAt(header[:], addr+4); err != nil {
++			break
++		}
++		rawHdr := binary.LittleEndian.Uint32(header[:])
++		if (rawHdr&uint32(glibcFlagIsMmapped)) == 0 || (rawHdr&uint32(glibcFlagPrevInUse|glibcFlagNonMainArena)) != 0 {
++			break
++		}
++
++		chunkSize := int64(rawHdr & glibcSizeMask32)
++		if chunkSize < pageSize || addr+chunkSize > region.end {
++			break
++		}
++
++		step := (chunkSize + pageSize - 1) &^ (pageSize - 1)
++		if step <= 0 || addr+step > region.end {
++			break
++		}
++
++		if chunkSize >= screenSize && chunkSize <= maxChunkSize && addr+glibcChunkHeaderSize32+screenSize <= region.end {
++			payloadAddr := addr + glibcChunkHeaderSize32
++			if looksLikeBGRAFramebuffer(mem, payloadAddr, screenSize) {
++				return payloadAddr, true
++			}
++			if unvalidatedAddr == 0 {
++				unvalidatedAddr = payloadAddr
++			}
++		}
++
++		addr += step
++	}
++
++	return unvalidatedAddr, false
+ }

@@ -4,11 +4,20 @@
   helpers,
   host,
   scripts,
+  config,
+  systemArgs,
   ...
 }: let
   ctlPy = pkgs.writers.writePython3 "remarkable-ctl-py" {
     flakeIgnore = ["E501" "W503"];
   } (builtins.readFile ./remarkable-ctl/ctl.py);
+  hmCfg = config.home-manager.users.${systemArgs.username} or {};
+  resolvedBrowsers = hmCfg.programs.configured.browser.resolved.all or [];
+  heliumBrowser = lib.findFirst (b: b.name == "helium") null resolvedBrowsers;
+  heliumBin =
+    if (!host.isDarwin) && host.isDesktop && heliumBrowser != null
+    then heliumBrowser.exe
+    else "";
 in {
   remarkable-ctl = helpers.mkScript {
     name = "remarkable-ctl";
@@ -23,8 +32,14 @@ in {
       export REMARKABLE_NOTIFY="${scripts.nixos-notify}"
       export REMARKABLE_ICON_NOTEBOOK="nix-mascot-with-notebook"
       export REMARKABLE_ICON_PANICKED="nix-mascot-panicked"
+      export REMARKABLE_SSH="${pkgs.openssh}/bin/ssh"
+      export REMARKABLE_SCP="${pkgs.openssh}/bin/scp"
+      export REMARKABLE_STREAM_BINARY="${pkgs.gomarkablestream}/share/gomarkablestream/gomarkablestream-RM2-lite"
       ${lib.optionalString (!host.isDarwin) ''
         export REMARKABLE_ROFI="${pkgs.rofi}/bin/rofi"
+      ''}
+      ${lib.optionalString (heliumBin != "") ''
+        export REMARKABLE_HELIUM="${heliumBin}"
       ''}
       exec ${ctlPy} "$@"
     '';

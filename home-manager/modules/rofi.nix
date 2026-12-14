@@ -64,7 +64,7 @@ in {
             id = "rofi-remarkable";
             name = "reMarkable";
             subtitle = "Send Articles, Files & Browse Cloud";
-            keywords = ["remarkable" "tablet" "eink" "rmapi" "pdf" "epub" "reading" "send" "pull" "cloud" "notes"];
+            keywords = ["remarkable" "tablet" "eink" "rmapi" "pdf" "epub" "reading" "send" "pull" "cloud" "notes" "stream" "screen" "share"];
             icon = "book.pages";
             exec = ["${scripts.rofi-launch}" "remarkable"];
           }

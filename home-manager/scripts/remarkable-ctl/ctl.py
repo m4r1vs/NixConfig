@@ -8,9 +8,12 @@ import posixpath
 import re
 import shlex
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +26,13 @@ DEFAULT_INBOX_DIR = "/Inbox"
 DEFAULT_DOWNLOAD_DIR = "~/Downloads/reMarkable"
 DEFAULT_FONT_FAMILY = "Reforma 1969"
 DEFAULT_SANS_FONT_FAMILY = "Reforma 2018"
+DEFAULT_SSH_USB_HOST = "10.11.99.1"
+DEFAULT_SSH_USB_ALIAS = "remarkable-usb"
+DEFAULT_SSH_WIFI_HOST = ""
+DEFAULT_SSH_WIFI_ALIAS = "remarkable"
+STREAM_REMOTE_BIN = "/home/root/goMarkableStream"
+STREAM_REMOTE_PORT = 2001
+STREAM_SYNC_TAG = "remarkable-stream"
 PAIRING_URL = "https://my.remarkable.com/device/browser/connect"
 IMAGE_MAX_BYTES = 8 * 1024 * 1024
 IMAGE_TIMEOUT_SECS = 8.0
@@ -46,6 +56,10 @@ def get_bins() -> Dict[str, str]:
         "notify": os.environ.get("REMARKABLE_NOTIFY", ""),
         "icon_notebook": os.environ.get("REMARKABLE_ICON_NOTEBOOK", ""),
         "icon_panicked": os.environ.get("REMARKABLE_ICON_PANICKED", ""),
+        "ssh": _env_bin("REMARKABLE_SSH", "ssh"),
+        "scp": _env_bin("REMARKABLE_SCP", "scp"),
+        "stream_binary": os.environ.get("REMARKABLE_STREAM_BINARY", ""),
+        "helium": os.environ.get("REMARKABLE_HELIUM", ""),
     }
 
 
@@ -57,6 +71,10 @@ class RemarkableConfig:
     download_dir_display: str
     font_family: str
     sans_font_family: str
+    ssh_usb_host: str = DEFAULT_SSH_USB_HOST
+    ssh_wifi_host: str = DEFAULT_SSH_WIFI_HOST
+    ssh_usb_alias: str = DEFAULT_SSH_USB_ALIAS
+    ssh_wifi_alias: str = DEFAULT_SSH_WIFI_ALIAS
 
 
 def normalize_remote_dir(path: str) -> str:
@@ -93,6 +111,10 @@ def load_config() -> RemarkableConfig:
     dl_path = Path(os.path.expanduser(dl_display))
     font_family = str(raw.get("fontFamily") or DEFAULT_FONT_FAMILY)
     sans_font_family = str(raw.get("sansFontFamily") or DEFAULT_SANS_FONT_FAMILY)
+    ssh_usb_host = str(raw["sshUsbHost"]) if "sshUsbHost" in raw else DEFAULT_SSH_USB_HOST
+    ssh_wifi_host = str(raw["sshWifiHost"]) if "sshWifiHost" in raw else DEFAULT_SSH_WIFI_HOST
+    ssh_usb_alias = str(raw["sshUsbAlias"]) if "sshUsbAlias" in raw else DEFAULT_SSH_USB_ALIAS
+    ssh_wifi_alias = str(raw["sshWifiAlias"]) if "sshWifiAlias" in raw else DEFAULT_SSH_WIFI_ALIAS
     return RemarkableConfig(
         reading_dir=reading_dir,
         inbox_dir=inbox_dir,
@@ -100,6 +122,10 @@ def load_config() -> RemarkableConfig:
         download_dir_display=dl_display,
         font_family=font_family,
         sans_font_family=sans_font_family,
+        ssh_usb_host=ssh_usb_host,
+        ssh_wifi_host=ssh_wifi_host,
+        ssh_usb_alias=ssh_usb_alias,
+        ssh_wifi_alias=ssh_wifi_alias,
     )
 
 
@@ -1791,6 +1817,895 @@ def cmd_render_md(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# Screen Sharing (goMarkableStream over SSH loopback tunnel + Helium --app)
+# ---------------------------------------------------------------------------
+
+def stream_runtime_dir() -> Path:
+    base = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "rofi-remarkable"
+    base.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(base, 0o700)
+    except OSError:
+        pass
+    return base
+
+
+def stream_state_path() -> Path:
+    return stream_runtime_dir() / "stream.json"
+
+
+def stream_profile_dir() -> Path:
+    return stream_runtime_dir() / "stream-profile"
+
+
+def stream_ssh_log_path() -> Path:
+    return stream_runtime_dir() / "stream-ssh.log"
+
+
+def _pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+    if sys.platform.startswith("linux"):
+        stat_path = Path(f"/proc/{pid}/stat")
+        try:
+            stat_text = stat_path.read_text(encoding="utf-8", errors="replace")
+            rparen = stat_text.rfind(")")
+            if rparen != -1:
+                fields = stat_text[rparen + 2:].split()
+                if fields and fields[0] == "Z":
+                    return False
+        except OSError:
+            pass
+    return True
+
+
+def read_stream_state(*, cleanup_stale: bool = True) -> Optional[Dict[str, Any]]:
+    path = stream_state_path()
+    if not path.is_file():
+        return None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        if cleanup_stale:
+            path.unlink(missing_ok=True)
+        return None
+    if not isinstance(loaded, dict):
+        if cleanup_stale:
+            path.unlink(missing_ok=True)
+        return None
+
+    try:
+        pid = int(loaded.get("pid") or 0)
+    except (TypeError, ValueError):
+        pid = 0
+
+    if not _pid_is_alive(pid):
+        if cleanup_stale:
+            path.unlink(missing_ok=True)
+        return None
+    return loaded
+
+
+def write_stream_state(state: Dict[str, Any]) -> None:
+    path = stream_state_path()
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    tmp.replace(path)
+
+
+def clear_stream_state(*, expected_pid: Optional[int] = None) -> None:
+    path = stream_state_path()
+    if not path.is_file():
+        return
+    if expected_pid is not None:
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and int(loaded.get("pid") or 0) != expected_pid:
+                return
+        except (OSError, ValueError, json.JSONDecodeError):
+            pass
+    path.unlink(missing_ok=True)
+
+
+def _write_ready_payload(ready_file: Optional[str], payload: Dict[str, Any]) -> None:
+    if not ready_file:
+        return
+    target = Path(ready_file)
+    tmp = target.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(target)
+    except OSError:
+        pass
+
+
+def _infer_stream_transport(host: str, cfg: RemarkableConfig) -> str:
+    usb_names = {cfg.ssh_usb_alias, cfg.ssh_usb_host, DEFAULT_SSH_USB_ALIAS, DEFAULT_SSH_USB_HOST}
+    wifi_names = {cfg.ssh_wifi_alias, "remarkable-wifi", DEFAULT_SSH_WIFI_ALIAS}
+    if cfg.ssh_wifi_host:
+        wifi_names.add(cfg.ssh_wifi_host)
+    if host in usb_names:
+        return "usb"
+    if host in wifi_names:
+        return "wifi"
+    return "custom"
+
+
+def _transport_display(transport: str, host: str = "") -> str:
+    if transport == "usb":
+        return "USB"
+    if transport == "wifi":
+        return "Wi-Fi"
+    return host or "SSH"
+
+
+def _probe_ssh_host(host: str, *, connect_timeout: int = 3) -> Tuple[bool, str]:
+    bins = get_bins()
+    cmd = [
+        bins["ssh"],
+        "-n",
+        "-o", "BatchMode=yes",
+        "-o", f"ConnectTimeout={connect_timeout}",
+        "-o", "ConnectionAttempts=1",
+        host,
+        "true",
+    ]
+    try:
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=float(connect_timeout) + 3.0,
+            check=False,
+        )
+    except FileNotFoundError:
+        return False, f"ssh binary not found: {bins['ssh']}"
+    except subprocess.TimeoutExpired:
+        return False, f"timed out after {connect_timeout}s"
+    except OSError as exc:
+        return False, str(exc)
+
+    if res.returncode == 0:
+        return True, ""
+    detail = (res.stderr or res.stdout or f"exit status {res.returncode}").strip()
+    lines = [ln.strip() for ln in detail.splitlines() if ln.strip()]
+    return False, (lines[-1] if lines else f"exit status {res.returncode}")
+
+
+def resolve_stream_target(
+    cfg: RemarkableConfig,
+    *,
+    explicit_host: Optional[str] = None,
+) -> Tuple[str, str]:
+    if explicit_host:
+        target = explicit_host.strip()
+        ok, err = _probe_ssh_host(target, connect_timeout=4)
+        if not ok:
+            raise RemarkableError(
+                f"Could not reach reMarkable host '{target}': {err}",
+                hint="Check that the tablet is awake, SSH is enabled, and your SSH key/agent is unlocked.",
+            )
+        return target, _infer_stream_transport(target, cfg)
+
+    usb_host = cfg.ssh_usb_alias
+    ok_usb, err_usb = (False, "USB host not configured")
+    if usb_host:
+        ok_usb, err_usb = _probe_ssh_host(usb_host, connect_timeout=2)
+        if ok_usb:
+            return usb_host, "usb"
+
+    wifi_host = cfg.ssh_wifi_alias
+    if wifi_host:
+        ok_wifi, err_wifi = _probe_ssh_host(wifi_host, connect_timeout=4)
+        if ok_wifi:
+            return wifi_host, "wifi"
+        if usb_host:
+            raise RemarkableError(
+                f"Could not reach reMarkable via USB ({usb_host}: {err_usb}) or Wi-Fi ({wifi_host}: {err_wifi}).",
+                hint="Connect the tablet over USB-C or wake it on Wi-Fi, and ensure your SSH agent is unlocked.",
+            )
+        raise RemarkableError(
+            f"Could not reach reMarkable via Wi-Fi ({wifi_host}: {err_wifi}).",
+            hint="Wake the tablet on Wi-Fi and ensure your SSH agent is unlocked.",
+        )
+
+    raise RemarkableError(
+        f"Could not reach reMarkable via USB ({usb_host or 'unconfigured'}: {err_usb}).",
+        hint="Connect the tablet over USB-C or pass --host <ssh-host>.",
+    )
+
+
+def _sha256_file(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def ensure_remote_stream_binary(
+    host: str,
+    *,
+    notify: bool = False,
+) -> Dict[str, Any]:
+    bins = get_bins()
+    local_bin_str = bins["stream_binary"]
+    if not local_bin_str:
+        raise RemarkableError(
+            "goMarkableStream binary path is not configured (REMARKABLE_STREAM_BINARY).",
+            hint="Rebuild your Home Manager configuration so pkgs.gomarkablestream is wired into remarkable-ctl.",
+        )
+    local_bin = Path(local_bin_str)
+    if not local_bin.is_file():
+        raise RemarkableError(f"goMarkableStream ARM binary not found: {local_bin}")
+
+    local_sha = _sha256_file(local_bin)
+
+    try:
+        check_res = subprocess.run(
+            [
+                bins["ssh"],
+                "-n",
+                "-o", "BatchMode=yes",
+                "-o", "ConnectTimeout=5",
+                host,
+                f"sha256sum {STREAM_REMOTE_BIN} 2>/dev/null || true",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RemarkableError(f"Failed to check goMarkableStream on {host}: {exc}") from exc
+
+    if check_res.returncode != 0:
+        detail = (check_res.stderr or check_res.stdout or f"exit status {check_res.returncode}").strip()
+        raise RemarkableError(f"Failed to check goMarkableStream on {host}: {detail}")
+
+    remote_sha = ""
+    out_tokens = check_res.stdout.strip().split()
+    if out_tokens and re.fullmatch(r"[0-9a-fA-F]{64}", out_tokens[0]):
+        remote_sha = out_tokens[0].lower()
+
+    if remote_sha == local_sha:
+        return {"deployed": False, "sha256": local_sha}
+
+    if notify:
+        _notify_desktop(
+            "reMarkable Screen Share",
+            f"Deploying patched goMarkableStream to {host}...",
+            urgency="low",
+            timeout_ms=20000,
+            sync_tag=STREAM_SYNC_TAG,
+            transient=True,
+        )
+
+    remote_tmp = f"{STREAM_REMOTE_BIN}.new"
+    scp_base = [
+        bins["scp"],
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=10",
+    ]
+    scp_args = [*scp_base, str(local_bin), f"{host}:{remote_tmp}"]
+    try:
+        scp_res = subprocess.run(
+            scp_args,
+            capture_output=True,
+            text=True,
+            timeout=60.0,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise RemarkableError(f"scp binary not found: {bins['scp']}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise RemarkableError(f"Timed out copying goMarkableStream to {host}") from exc
+
+    if scp_res.returncode != 0:
+        err_lower = ((scp_res.stderr or "") + "\n" + (scp_res.stdout or "")).lower()
+        if "sftp" in err_lower or "subsystem" in err_lower:
+            try:
+                scp_res = subprocess.run(
+                    [*scp_base, "-O", str(local_bin), f"{host}:{remote_tmp}"],
+                    capture_output=True,
+                    text=True,
+                    timeout=60.0,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise RemarkableError(f"Failed to copy goMarkableStream to {host}: {exc}") from exc
+
+    if scp_res.returncode != 0:
+        detail = (scp_res.stderr or scp_res.stdout or f"exit status {scp_res.returncode}").strip()
+        raise RemarkableError(f"Failed to deploy goMarkableStream to {host}: {detail}")
+
+    install_cmd = f"chmod +x {remote_tmp} && mv -f {remote_tmp} {STREAM_REMOTE_BIN}"
+    try:
+        install_res = subprocess.run(
+            [
+                bins["ssh"],
+                "-n",
+                "-o", "BatchMode=yes",
+                "-o", "ConnectTimeout=5",
+                host,
+                install_cmd,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RemarkableError(f"Failed to install goMarkableStream on {host}: {exc}") from exc
+
+    if install_res.returncode != 0:
+        detail = (install_res.stderr or install_res.stdout or f"exit status {install_res.returncode}").strip()
+        raise RemarkableError(f"Failed to finalize goMarkableStream install on {host}: {detail}")
+
+    return {"deployed": True, "sha256": local_sha}
+
+
+def pick_local_port(requested: Optional[int] = None) -> int:
+    if requested is not None:
+        if requested < 1 or requested > 65535:
+            raise RemarkableError(f"Invalid local port: {requested} (must be 1..65535)")
+        return requested
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def stop_remote_stream(host: str, *, connect_timeout: int = 3) -> bool:
+    bins = get_bins()
+    try:
+        res = subprocess.run(
+            [
+                bins["ssh"],
+                "-n",
+                "-o", "BatchMode=yes",
+                "-o", f"ConnectTimeout={connect_timeout}",
+                host,
+                "killall goMarkableStream 2>/dev/null || true",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=float(connect_timeout) + 3.0,
+            check=False,
+        )
+        return res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def start_stream_tunnel(host: str, local_port: int, log_path: Path) -> subprocess.Popen:
+    bins = get_bins()
+    remote_cmd = (
+        f"exec env RK_HTTPS=false RK_JWT_ENABLED=false "
+        f"RK_SERVER_BIND_ADDR=127.0.0.1:{STREAM_REMOTE_PORT} "
+        f"{STREAM_REMOTE_BIN} -unsafe"
+    )
+    cmd = [
+        bins["ssh"],
+        "-n",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=5",
+        "-o", "ExitOnForwardFailure=yes",
+        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveCountMax=3",
+        "-L", f"127.0.0.1:{local_port}:127.0.0.1:{STREAM_REMOTE_PORT}",
+        host,
+        remote_cmd,
+    ]
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_fh = log_path.open("w", encoding="utf-8")
+    try:
+        return subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+        )
+    except FileNotFoundError as exc:
+        raise RemarkableError(f"ssh binary not found: {bins['ssh']}") from exc
+    finally:
+        log_fh.close()
+
+
+def _read_log_tail(log_path: Optional[Path], max_lines: int = 6) -> str:
+    if log_path is None or not log_path.is_file():
+        return ""
+    try:
+        lines = [ln.strip() for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+    except OSError:
+        return ""
+    return "\n".join(lines[-max_lines:])
+
+
+def wait_for_stream_ready(
+    local_port: int,
+    ssh_proc: subprocess.Popen,
+    *,
+    timeout: float = 12.0,
+    log_path: Optional[Path] = None,
+    should_stop: Optional[Any] = None,
+) -> str:
+    url = f"http://127.0.0.1:{local_port}/version"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if should_stop is not None and should_stop():
+            return ""
+        rc = ssh_proc.poll()
+        if rc is not None:
+            detail = _read_log_tail(log_path)
+            msg = f"SSH tunnel exited prematurely (status {rc})."
+            if detail:
+                msg = f"{msg}\n{detail}"
+            raise RemarkableError(msg)
+        try:
+            with urllib.request.urlopen(url, timeout=1.0) as resp:
+                if 200 <= resp.status < 300:
+                    return resp.read(256).decode("utf-8", errors="replace").strip()
+        except (OSError, urllib.error.URLError, ValueError):
+            pass
+        time.sleep(0.15)
+
+    detail = _read_log_tail(log_path)
+    msg = f"Timed out waiting for goMarkableStream on http://127.0.0.1:{local_port}/version."
+    if detail:
+        msg = f"{msg}\n{detail}"
+    raise RemarkableError(msg)
+
+
+def resolve_helium_binary() -> str:
+    bins = get_bins()
+    if bins["helium"]:
+        return bins["helium"]
+    if sys.platform == "darwin":
+        mac_app = Path("/Applications/Helium.app/Contents/MacOS/Helium")
+        if mac_app.is_file():
+            return str(mac_app)
+    found = shutil.which("helium")
+    if found:
+        return found
+    raise RemarkableError(
+        "Helium browser binary not found for reMarkable screen share viewer.",
+        hint="Enable Helium on this host or set REMARKABLE_HELIUM to the browser executable.",
+    )
+
+
+def launch_stream_viewer(local_port: int) -> subprocess.Popen:
+    helium_bin = resolve_helium_binary()
+    profile_dir = stream_profile_dir()
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    url = f"http://127.0.0.1:{local_port}/"
+    cmd = [
+        helium_bin,
+        f"--app={url}",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+    try:
+        return subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        raise RemarkableError(f"Failed to launch Helium viewer ({helium_bin}): {exc}") from exc
+
+
+def _terminate_proc(proc: Optional[subprocess.Popen], *, wait_secs: float = 2.0) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=wait_secs)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+            proc.wait(timeout=1.0)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def _terminate_pid(pid: int, *, wait_secs: float = 4.0) -> bool:
+    if not _pid_is_alive(pid):
+        return True
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+
+    deadline = time.monotonic() + wait_secs
+    while time.monotonic() < deadline:
+        if not _pid_is_alive(pid):
+            return True
+        time.sleep(0.1)
+
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline:
+        if not _pid_is_alive(pid):
+            return True
+        time.sleep(0.05)
+    return not _pid_is_alive(pid)
+
+
+def _run_stream_detached(args: argparse.Namespace) -> int:
+    existing = read_stream_state(cleanup_stale=True)
+    if existing:
+        payload = {"ok": True, "already_running": True, **existing}
+        label = _transport_display(str(existing.get("transport") or ""), str(existing.get("host") or ""))
+        if args.notify:
+            _notify_desktop(
+                "reMarkable Screen Share Active",
+                f"Already streaming via {label} ({existing.get('url', '')}).",
+                urgency="low",
+                timeout_ms=4000,
+                sync_tag=STREAM_SYNC_TAG,
+                transient=True,
+            )
+        _emit(
+            payload,
+            f"reMarkable screen share already running via {label} ({existing.get('url', '')}, pid {existing.get('pid')})",
+            args.json,
+        )
+        return 0
+
+    ready_file = stream_runtime_dir() / f"stream-ready-{os.getpid()}-{time.monotonic_ns()}.json"
+    child_cmd = [sys.executable, sys.argv[0], "stream", "--_ready-file", str(ready_file)]
+    if args.host:
+        child_cmd.extend(["--host", args.host])
+    if args.port is not None:
+        child_cmd.extend(["--port", str(args.port)])
+    if args.notify:
+        child_cmd.append("--notify")
+
+    proc = subprocess.Popen(
+        child_cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
+
+    deadline = time.monotonic() + 45.0
+    try:
+        while time.monotonic() < deadline:
+            if ready_file.is_file():
+                try:
+                    data = json.loads(ready_file.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    time.sleep(0.05)
+                    continue
+                if isinstance(data, dict):
+                    if data.get("ok"):
+                        label = _transport_display(str(data.get("transport") or ""), str(data.get("host") or ""))
+                        _emit(
+                            data,
+                            f"Streaming reMarkable via {label} ({data.get('host')}) at {data.get('url')} (pid {data.get('pid')})",
+                            args.json,
+                        )
+                        return 0
+                    raise RemarkableError(
+                        str(data.get("error") or "Failed to start reMarkable screen share."),
+                        hint=str(data.get("hint") or ""),
+                    )
+            if proc.poll() is not None:
+                raise RemarkableError("Screen share supervisor exited before becoming ready.")
+            time.sleep(0.1)
+        raise RemarkableError("Timed out waiting for reMarkable screen share to connect.")
+    finally:
+        ready_file.unlink(missing_ok=True)
+
+
+def cmd_stream(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
+    if args.detach:
+        return _run_stream_detached(args)
+
+    ready_file = getattr(args, "_ready_file", None)
+    existing = read_stream_state(cleanup_stale=True)
+    if existing:
+        payload = {"ok": True, "already_running": True, **existing}
+        label = _transport_display(str(existing.get("transport") or ""), str(existing.get("host") or ""))
+        if ready_file:
+            _write_ready_payload(ready_file, payload)
+        else:
+            if args.notify:
+                _notify_desktop(
+                    "reMarkable Screen Share Active",
+                    f"Already streaming via {label} ({existing.get('url', '')}).",
+                    urgency="low",
+                    timeout_ms=4000,
+                    sync_tag=STREAM_SYNC_TAG,
+                    transient=True,
+                )
+            _emit(
+                payload,
+                f"reMarkable screen share already running via {label} ({existing.get('url', '')}, pid {existing.get('pid')})",
+                args.json,
+            )
+        return 0
+
+    my_pid = os.getpid()
+    stop_requested = False
+
+    def _handle_stop_signal(_signum: int, _frame: Any) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+
+    prev_sigterm = signal.signal(signal.SIGTERM, _handle_stop_signal)
+    prev_sigint = signal.signal(signal.SIGINT, _handle_stop_signal)
+
+    ssh_proc: Optional[subprocess.Popen] = None
+    viewer_proc: Optional[subprocess.Popen] = None
+    connected_host = ""
+    transport = ""
+    reached_running = False
+    ssh_died_unexpectedly = False
+
+    try:
+        started_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        write_stream_state(
+            {
+                "pid": my_pid,
+                "ssh_pid": 0,
+                "viewer_pid": 0,
+                "host": args.host or "",
+                "transport": "",
+                "local_port": int(args.port or 0),
+                "url": "",
+                "started_at": started_at,
+                "status": "starting",
+            }
+        )
+
+        if args.notify:
+            target_desc = args.host if args.host else "USB -> Wi-Fi"
+            _notify_desktop(
+                "reMarkable Screen Share",
+                f"Connecting to tablet ({target_desc})...",
+                urgency="low",
+                timeout_ms=15000,
+                sync_tag=STREAM_SYNC_TAG,
+                transient=True,
+            )
+
+        connected_host, transport = resolve_stream_target(cfg, explicit_host=args.host)
+        if stop_requested:
+            return 0
+        label = _transport_display(transport, connected_host)
+
+        write_stream_state(
+            {
+                "pid": my_pid,
+                "ssh_pid": 0,
+                "viewer_pid": 0,
+                "host": connected_host,
+                "transport": transport,
+                "local_port": int(args.port or 0),
+                "url": "",
+                "started_at": started_at,
+                "status": "starting",
+            }
+        )
+
+        deploy_info = ensure_remote_stream_binary(connected_host, notify=bool(args.notify))
+        if stop_requested:
+            return 0
+        local_port = pick_local_port(args.port)
+        url = f"http://127.0.0.1:{local_port}/"
+
+        # BusyBox on rM2 has killall/pidof (no pkill); clear any stale server first.
+        stop_remote_stream(connected_host, connect_timeout=4)
+        if stop_requested:
+            return 0
+
+        log_path = stream_ssh_log_path()
+        ssh_proc = start_stream_tunnel(connected_host, local_port, log_path)
+        version = wait_for_stream_ready(
+            local_port,
+            ssh_proc,
+            timeout=12.0,
+            log_path=log_path,
+            should_stop=lambda: stop_requested,
+        )
+        if stop_requested:
+            return 0
+
+        viewer_proc = launch_stream_viewer(local_port)
+
+        state: Dict[str, Any] = {
+            "pid": my_pid,
+            "ssh_pid": int(ssh_proc.pid),
+            "viewer_pid": int(viewer_proc.pid),
+            "host": connected_host,
+            "transport": transport,
+            "local_port": local_port,
+            "url": url,
+            "started_at": started_at,
+            "status": "running",
+            "deployed": bool(deploy_info.get("deployed")),
+            "version": version,
+        }
+        write_stream_state(state)
+        reached_running = True
+
+        ready_payload = {"ok": True, "already_running": False, **state}
+        if ready_file:
+            _write_ready_payload(ready_file, ready_payload)
+        else:
+            _emit(
+                ready_payload,
+                f"Streaming reMarkable via {label} ({connected_host}) at {url} — close the viewer window or press Ctrl+C to stop.",
+                args.json,
+            )
+            sys.stdout.flush()
+
+        if args.notify:
+            deploy_suffix = " • updated binary" if deploy_info.get("deployed") else ""
+            _notify_desktop(
+                "reMarkable Screen Share Active",
+                f"Connected via {label} ({connected_host}){deploy_suffix}\nClose window to stop.",
+                urgency="normal",
+                timeout_ms=5000,
+                sync_tag=STREAM_SYNC_TAG,
+            )
+
+        while not stop_requested:
+            if viewer_proc.poll() is not None:
+                break
+            if ssh_proc.poll() is not None:
+                ssh_died_unexpectedly = True
+                break
+            time.sleep(0.25)
+
+        return 0
+    except RemarkableError as exc:
+        if ready_file:
+            _write_ready_payload(ready_file, {"ok": False, "error": str(exc), "hint": exc.hint})
+        if args.notify:
+            detail = str(exc) + (f"\n{exc.hint}" if exc.hint else "")
+            _notify_desktop(
+                "reMarkable Screen Share Failed",
+                detail,
+                urgency="critical",
+                timeout_ms=9000,
+                sync_tag=STREAM_SYNC_TAG,
+            )
+        raise
+    finally:
+        signal.signal(signal.SIGTERM, prev_sigterm)
+        signal.signal(signal.SIGINT, prev_sigint)
+        if ready_file and not reached_running and stop_requested:
+            _write_ready_payload(ready_file, {"ok": False, "error": "Screen share startup was cancelled.", "hint": ""})
+        _terminate_proc(viewer_proc)
+        _terminate_proc(ssh_proc)
+        if connected_host:
+            stop_remote_stream(connected_host, connect_timeout=3)
+        clear_stream_state(expected_pid=my_pid)
+        if args.notify and reached_running:
+            if ssh_died_unexpectedly:
+                _notify_desktop(
+                    "reMarkable Screen Share Disconnected",
+                    f"Connection to {connected_host} dropped.",
+                    urgency="normal",
+                    timeout_ms=5000,
+                    sync_tag=STREAM_SYNC_TAG,
+                )
+            else:
+                _notify_desktop(
+                    "reMarkable Screen Share Stopped",
+                    f"Stopped streaming from {connected_host} (0 idle drain).",
+                    urgency="low",
+                    timeout_ms=3500,
+                    sync_tag=STREAM_SYNC_TAG,
+                    transient=True,
+                )
+
+
+def cmd_stream_stop(args: argparse.Namespace, _cfg: RemarkableConfig) -> int:
+    state = read_stream_state(cleanup_stale=True)
+    if not state:
+        payload = {"ok": True, "stopped": False, "was_running": False}
+        if args.notify:
+            _notify_desktop(
+                "reMarkable Screen Share",
+                "No active screen share session.",
+                urgency="low",
+                timeout_ms=3000,
+                sync_tag=STREAM_SYNC_TAG,
+                transient=True,
+            )
+        _emit(payload, "No active reMarkable screen share.", args.json)
+        return 0
+
+    sup_pid = int(state.get("pid") or 0)
+    ssh_pid = int(state.get("ssh_pid") or 0)
+    viewer_pid = int(state.get("viewer_pid") or 0)
+    host = str(state.get("host") or "")
+    transport = str(state.get("transport") or "")
+
+    graceful = _terminate_pid(sup_pid, wait_secs=6.0)
+    if not graceful or stream_state_path().is_file():
+        if viewer_pid:
+            _terminate_pid(viewer_pid, wait_secs=1.5)
+        if ssh_pid:
+            _terminate_pid(ssh_pid, wait_secs=1.5)
+        if host:
+            stop_remote_stream(host, connect_timeout=3)
+        clear_stream_state(expected_pid=sup_pid)
+
+    label = _transport_display(transport, host)
+    payload = {
+        "ok": True,
+        "stopped": True,
+        "was_running": True,
+        "host": host,
+        "transport": transport,
+        "pid": sup_pid,
+    }
+    if args.notify:
+        _notify_desktop(
+            "reMarkable Screen Share Stopped",
+            f"Stopped {label} session ({host})." if host else "Stopped screen share session.",
+            urgency="low",
+            timeout_ms=3500,
+            sync_tag=STREAM_SYNC_TAG,
+            transient=True,
+        )
+    _emit(payload, f"Stopped reMarkable screen share ({label}{f' / {host}' if host else ''}).", args.json)
+    return 0
+
+
+def cmd_stream_status(args: argparse.Namespace, _cfg: RemarkableConfig) -> int:
+    state = read_stream_state(cleanup_stale=True)
+    if not state:
+        payload = {"ok": True, "running": False}
+        _emit(payload, "reMarkable screen share: not running", args.json)
+        return 0
+
+    payload = {"ok": True, "running": True, **state}
+    label = _transport_display(str(state.get("transport") or ""), str(state.get("host") or ""))
+    status_word = str(state.get("status") or "running")
+    url = str(state.get("url") or "")
+    human = f"reMarkable screen share: {status_word} via {label} ({state.get('host')}) {url} [pid {state.get('pid')}]".strip()
+    _emit(payload, human, args.json)
+    return 0
+
+
 def cmd_auth(_args: argparse.Namespace, _cfg: RemarkableConfig) -> int:
     bins = get_bins()
     cfg_file = resolve_rmapi_config_path()
@@ -1906,6 +2821,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_render.add_argument("--no-images", action="store_true", help="Skip fetching remote images.")
     p_render.add_argument("--json", action="store_true", help="Output structured JSON.")
 
+    p_stream = sub.add_parser("stream", help="Share the reMarkable 2 screen over SSH into a tiled Helium window.")
+    p_stream.add_argument("--host", default=None, help="Explicit SSH host alias or IP (default: auto USB -> Wi-Fi).")
+    p_stream.add_argument("--port", type=int, default=None, help="Local loopback port (default: ephemeral free port).")
+    p_stream.add_argument("--detach", action="store_true", help="Start the stream supervisor in the background and return once connected.")
+    p_stream.add_argument("--notify", action="store_true", help="Send desktop notifications for progress, status, and errors.")
+    p_stream.add_argument("--json", action="store_true", help="Output structured JSON.")
+    p_stream.add_argument("--_ready-file", dest="_ready_file", default=None, help=argparse.SUPPRESS)
+
+    p_stream_stop = sub.add_parser("stream-stop", help="Stop the active reMarkable screen share session and remote server.")
+    p_stream_stop.add_argument("--notify", action="store_true", help="Send desktop notification when stopped.")
+    p_stream_stop.add_argument("--json", action="store_true", help="Output structured JSON.")
+
+    p_stream_status = sub.add_parser("stream-status", help="Show active reMarkable screen share status.")
+    p_stream_status.add_argument("--json", action="store_true", help="Output structured JSON.")
+
     sub.add_parser("auth", help="Launch interactive rmapi pairing flow.")
 
     return parser
@@ -1930,6 +2860,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         "browser-tab": cmd_browser_tab,
         "send-article": cmd_send_article,
         "render-md": cmd_render_md,
+        "stream": cmd_stream,
+        "stream-stop": cmd_stream_stop,
+        "stream-status": cmd_stream_status,
         "auth": cmd_auth,
     }
     try:

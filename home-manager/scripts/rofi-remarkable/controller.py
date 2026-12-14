@@ -54,6 +54,65 @@ def cache_path() -> Path:
     return runtime_dir() / "cloud-cache.json"
 
 
+def stream_state_path() -> Path:
+    return runtime_dir() / "stream.json"
+
+
+def _pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    if sys.platform.startswith("linux"):
+        stat_path = Path(f"/proc/{pid}/stat")
+        try:
+            stat_text = stat_path.read_text(encoding="utf-8", errors="replace")
+            rparen = stat_text.rfind(")")
+            if rparen != -1:
+                fields = stat_text[rparen + 2:].split()
+                if fields and fields[0] == "Z":
+                    return False
+        except OSError:
+            pass
+    return True
+
+
+def get_active_stream() -> Optional[Dict[str, Any]]:
+    sp = stream_state_path()
+    if not sp.is_file():
+        return None
+    try:
+        data = json.loads(sp.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        pid = int(data.get("pid") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not _pid_is_alive(pid):
+        sp.unlink(missing_ok=True)
+        return None
+    return data
+
+
+def _stream_transport_label(state: Dict[str, Any]) -> str:
+    transport = str(state.get("transport") or "")
+    if transport == "usb":
+        return "USB"
+    if transport == "wifi":
+        return "Wi-Fi"
+    host = str(state.get("host") or "")
+    return host or "SSH"
+
+
 def config_path() -> Path:
     base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
     return base / "remarkable" / "config.json"
@@ -857,13 +916,57 @@ def cmd_send_web(cfg: RemarkableUIConfig, explicit_url: Optional[str] = None) ->
     return send_url_with_notifications(url, cfg.reading_dir)
 
 
+def cmd_stream_start() -> int:
+    bins = get_bins()
+    try:
+        subprocess.Popen(
+            [bins["ctl"], "stream", "--notify"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+    except OSError as exc:
+        notify(
+            "reMarkable Screen Share Failed",
+            f"Could not launch remarkable-ctl stream: {exc}",
+            urgency="critical",
+            timeout_ms=8000,
+            sync_tag="remarkable-stream",
+        )
+        return 1
+    return 0
+
+
+def cmd_stream_stop() -> int:
+    rc, _data, err = run_ctl(["stream-stop", "--notify", "--json"], timeout=12.0)
+    if rc != 0:
+        notify(
+            "reMarkable Screen Share Error",
+            err or "Failed to stop reMarkable screen share.",
+            urgency="critical",
+            timeout_ms=8000,
+            sync_tag="remarkable-stream",
+        )
+        return rc
+    return 0
+
+
 def cmd_menu(cfg: RemarkableUIConfig) -> int:
     paired = has_rmapi_credentials()
+    stream_state = get_active_stream()
     browser_tab = get_live_browser_tab()
     clip_url = read_clipboard_url()
 
     options: List[str] = []
     actions: Dict[str, str] = {}
+
+    if stream_state:
+        t_lbl = _stream_transport_label(stream_state)
+        stream_stop_lbl = f"󰍺  Stop Screen Share ({t_lbl})"
+        options.append(stream_stop_lbl)
+        actions[stream_stop_lbl] = "stream_stop"
 
     if not paired:
         auth_top_lbl = "󰌋  Authenticate reMarkable Cloud (Pair Device)"
@@ -901,6 +1004,11 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
     options.append(browse_lbl)
     actions[browse_lbl] = "browse"
 
+    if not stream_state:
+        stream_start_lbl = "󰍹  Share Screen"
+        options.append(stream_start_lbl)
+        actions[stream_start_lbl] = "stream_start"
+
     open_dl_lbl = f"󰉋  Open Downloads Folder ({cfg.download_dir_display})"
     options.append(open_dl_lbl)
     actions[open_dl_lbl] = "open_downloads"
@@ -914,10 +1022,19 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
         options.append(auth_lbl)
         actions[auth_lbl] = "auth"
 
+    status_parts = [f"Cloud: {'Paired' if paired else 'Not paired'}"]
+    if stream_state:
+        t_lbl = _stream_transport_label(stream_state)
+        if str(stream_state.get("status") or "running") == "starting":
+            status_parts.append("Screen Share: Connecting...")
+        else:
+            status_parts.append(f"Screen Share: Active ({t_lbl})")
+    status_parts.append(f"Reading: {cfg.reading_dir}")
     if paired:
-        status_mesg = f"Cloud: Paired • Reading: {cfg.reading_dir} • Inbox: {cfg.inbox_dir}"
+        status_parts.append(f"Inbox: {cfg.inbox_dir}")
     else:
-        status_mesg = f"Cloud: Not paired • Reading: {cfg.reading_dir} • Select Authenticate to pair"
+        status_parts.append("Select Authenticate to pair")
+    status_mesg = " • ".join(status_parts)
 
     chosen = run_rofi(
         options,
@@ -930,6 +1047,10 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
         return 0
 
     action = actions.get(chosen)
+    if action == "stream_start":
+        return cmd_stream_start()
+    if action == "stream_stop":
+        return cmd_stream_stop()
     if action == "auth":
         launch_auth_terminal()
         return 0
@@ -984,6 +1105,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     sub.add_parser("browse")
     sub.add_parser("auth")
     sub.add_parser("refresh")
+    sub.add_parser("stream")
+    sub.add_parser("stop-stream")
 
     args = parser.parse_args(argv)
     cmd = args.cmd or "menu"
@@ -992,6 +1115,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if cmd == "auth":
         launch_auth_terminal()
         return 0
+    if cmd == "stream":
+        return cmd_stream_start()
+    if cmd == "stop-stream":
+        return _with_action_lock(cmd_stream_stop)
     if cmd == "send-web":
         return _with_action_lock(lambda: cmd_send_web(cfg, explicit_url=args.url))
     if cmd == "send-files":

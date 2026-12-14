@@ -40,11 +40,34 @@ in {
       default = "Reforma 2018";
       description = "Secondary sans-serif font family used for metadata, running headers, and page numbers.";
     };
+
+    sshUsbHost = lib.mkOption {
+      type = lib.types.str;
+      default = "10.11.99.1";
+      description = "IP address or hostname for the reMarkable USB-C interface (`Host remarkable-usb`).";
+    };
+
+    sshWifiHost = lib.mkOption {
+      type = lib.types.str;
+      default =
+        if host.isDev
+        then "192.168.0.212"
+        else "";
+      description = "IP address or hostname for the reMarkable Wi-Fi interface (`Host remarkable remarkable-wifi`). Leave empty to disable the Wi-Fi alias.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
     xdg.configFile."remarkable/config.json".text = builtins.toJSON {
-      inherit (cfg) readingDir inboxDir downloadDir fontFamily sansFontFamily;
+      inherit (cfg) readingDir inboxDir downloadDir fontFamily sansFontFamily sshUsbHost sshWifiHost;
+      sshUsbAlias =
+        if cfg.sshUsbHost != ""
+        then "remarkable-usb"
+        else "";
+      sshWifiAlias =
+        if cfg.sshWifiHost != ""
+        then "remarkable"
+        else "";
     };
 
     programs.configured.browser-integration.actions."remarkable.send-article" = lib.mkIf config.programs.configured.browser-integration.enable {
