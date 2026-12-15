@@ -514,9 +514,11 @@ in {
             };
 
             pulseaudio = {
-              format = "{icon}  {volume}";
+              format = "{icon}  {volume}%";
+              format-bluetooth = "󰂰  {volume}%";
               rotate = 0;
               format-muted = "";
+              format-bluetooth-muted = "󰂲";
               on-click = "${pkgs.pavucontrol}/bin/pavucontrol -t 3";
               on-click-right = "${pkgs.pamixer}/bin/pamixer -t";
               on-scroll-up = "${pkgs.pamixer}/bin/pamixer ${optionalString boost "--allow-boost --set-limit ${toString maxVolume} "}-i 1";
