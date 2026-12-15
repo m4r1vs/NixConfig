@@ -31,6 +31,7 @@ in {
       auto-power-management.enable = host.hasPowerProfiles;
       battery-notify.enable = lib.mkDefault host.hasPowerProfiles;
       auto-upgrade.enable = host.isDesktop;
+      sd-card-automount.enable = lib.mkDefault host.isDesktop;
     };
     awww.enable = host.windowManager == "hyprland";
     blueman-applet.enable = host.isDesktop && osConfig.services.blueman.enable;

@@ -306,6 +306,7 @@ in {
       */
       gnome.gnome-keyring.enable = true;
       gvfs.enable = true;
+      udisks2.enable = true;
       blueman.enable = true;
 
       /*
@@ -364,10 +365,48 @@ in {
         killHook = earlyoomKillHook;
       };
 
-      udev.extraRules = ''
-        # Use none scheduler on NVMe drives instead of linux-zen's kyber default
-        ACTION=="add|change", KERNEL=="nvme[0-9]n[0-9]", ATTR{queue/scheduler}="none"
-      '';
+      udev = {
+        extraRules = ''
+          # Use none scheduler on NVMe drives instead of linux-zen's kyber default
+          ACTION=="add|change", KERNEL=="nvme[0-9]n[0-9]", ATTR{queue/scheduler}="none"
+        '';
+        # Trigger per-user oneshot automount units on SD-tagged block devices
+        # (built-in SD/MMC readers and SD-tagged USB card readers) with zero idle
+        # processes. SYSTEMD_USER_WANTS is a soft dependency, so hosts that turn
+        # off services.configured.sd-card-automount ignore it silently.
+        packages = [
+          (pkgs.writeTextDir "lib/udev/rules.d/99-sd-card-automount.rules" ''
+            SUBSYSTEM!="block", GOTO="sd_automount_end"
+            # Only react to new device insertion (or actual media insertion in a card
+            # reader); ignore generic "change" uevents fired by udev's block watch rule
+            # when unmounting or closing a writable block device.
+            ACTION=="add", GOTO="sd_automount_check"
+            ACTION=="change", ENV{DISK_MEDIA_CHANGE}=="1", GOTO="sd_automount_check"
+            GOTO="sd_automount_end"
+
+            LABEL="sd_automount_check"
+            KERNEL=="mmcblk[0-9]*boot[0-9]*|mmcblk[0-9]*rpmb*", GOTO="sd_automount_end"
+
+            # Ensure partitions inherit SD drive tags from their parent disk
+            ENV{DEVTYPE}=="partition", ENV{ID_DRIVE_FLASH_SD}=="", IMPORT{parent}="ID_DRIVE_*"
+
+            # Match SD-tagged block devices only
+            ENV{ID_DRIVE_FLASH_SD}=="1", GOTO="sd_automount_match"
+            ENV{ID_DRIVE_MEDIA_FLASH_SD}=="1", GOTO="sd_automount_match"
+            ENV{ID_DRIVE_MEDIA_FLASH_SDHC}=="1", GOTO="sd_automount_match"
+            ENV{ID_DRIVE_MEDIA_FLASH_SDXC}=="1", GOTO="sd_automount_match"
+            ENV{ID_DRIVE_MEDIA_FLASH_SD_COMBO}=="1", GOTO="sd_automount_match"
+            ENV{ID_DRIVE_MEDIA_FLASH_SDIO}=="1", GOTO="sd_automount_match"
+            GOTO="sd_automount_end"
+
+            LABEL="sd_automount_match"
+            ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="sd-card-automount@%k.service", GOTO="sd_automount_end"
+            ENV{DEVTYPE}=="disk", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="sd-card-automount-disk@%k.service"
+
+            LABEL="sd_automount_end"
+          '')
+        ];
+      };
     };
 
     systemd = {
