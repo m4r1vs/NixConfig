@@ -170,6 +170,46 @@ in {
         wireplumber = {
           enable = true;
           extraConfig = {
+            /*
+            Output sink priority tiers (enforced together with 55-audio-sink-priority.conf):
+              1. Bluetooth audio (2000) — wins over USB DACs and internal speakers
+              2. USB audio DACs (1500)  — wins over internal speakers and HDMI/DP
+              3. Internal speakers      — WirePlumber's default PCI analog priority (1009)
+              4. HDMI / DisplayPort     — demoted to 600 so display audio never beats speakers
+            WirePlumber's built-in defaults assign USB ALSA 1109 and BlueZ 1010, which inverts
+            Bluetooth vs USB unless overridden here.
+            */
+            "50-audio-sink-priority" = {
+              "monitor.bluez.rules" = [
+                {
+                  matches = [{"node.name" = "~bluez_output\\..*";}];
+                  actions.update-props = {
+                    "priority.session" = 2000;
+                  };
+                }
+              ];
+              "monitor.alsa.rules" = [
+                {
+                  matches = [
+                    {"node.name" = "~alsa_output\\.usb-.*";}
+                    {
+                      "device.bus" = "usb";
+                      "media.class" = "Audio/Sink";
+                    }
+                  ];
+                  actions.update-props = {
+                    "priority.session" = 1500;
+                  };
+                }
+                {
+                  matches = [{"node.name" = "~alsa_output\\..*\\.hdmi-.*";}];
+                  actions.update-props = {
+                    "priority.session" = 600;
+                  };
+                }
+              ];
+            };
+
             # Local bluetooth roles: a2dp_source = send audio to speakers,
             # hfp_ag = use headset microphones, bap_sink/bap_source = LE Audio
             # unicast playback + mic (LC3). Deliberately omits a2dp_sink
@@ -242,8 +282,18 @@ in {
             feedback endpoint. Playback only: 24 bit in 32-bit slots (S32_LE, what PipeWire picks by default) or
             16 bit at 44.1 to 768 kHz, plus native DSD on a separate altset. No Feature Unit, so volume is software.
             The USB ID database calls it "DacMagic Plus" (shared product ID), hence the rename.
+
+            Over Bluetooth (v4.2 A2DP, 16-bit), the hardware advertises SBC (max bitpool 53, Dual Channel), classic
+            aptX (352/384 kbps), and aptX-LL — no LDAC, aptX HD, or AAC. Prefer SBC-XQ (~504 kbps at 48 kHz Dual
+            Channel, bitpool 39) over classic aptX for higher audio fidelity.
             */
             "53-desktop-stereo-dac" = {
+              "device.profile.priority.rules" = [
+                {
+                  matches = [{"device.name" = "bluez_card.7C_96_D2_A0_7D_13";}];
+                  actions.update-props.priorities = ["a2dp-sink-sbc_xq" "a2dp-sink"];
+                }
+              ];
               "monitor.alsa.rules" = [
                 {
                   matches = [{"device.name" = "alsa_card.usb-CA_CA_DacMagic_200M_2.0-00";}];
@@ -286,6 +336,158 @@ in {
               ];
             };
           };
+
+          /*
+          WirePlumber's state-default-nodes hook remembers every sink that was ever manually
+          selected in ~/.local/state/wireplumber/default-nodes and assigns historical entries
+          priority 20001-i (> 15000), which causes find-best-default-node to bail out early
+          and ignore priority.session whenever a new USB DAC or Bluetooth device connects.
+          Keep audio.source / video.source restoration intact, but drive audio.sink by
+          priority.session (Bluetooth > USB > Internal Speakers > HDMI), while still allowing
+          in-session manual overrides until a higher-priority sink connects.
+          */
+          extraScripts."default-nodes/audio-sink-priority.lua" = ''
+            local nutils = require ("node-utils")
+            local futils = require ("filter-utils")
+            local log = Log.open_topic ("s-default-nodes")
+
+            local seen_sinks = {}
+
+            local function isSmartFilter (node_props)
+              local link_group = node_props ["node.link-group"]
+              if link_group == nil then
+                return false
+              end
+              local media_class = node_props ["media.class"] or ""
+              local direction = media_class:find ("Source", 1, true) and "output" or "input"
+              return futils.is_filter_smart (direction, link_group)
+            end
+
+            SimpleEventHook {
+              name = "default-nodes/clear-stored-audio-sink-on-startup",
+              after = "default-nodes/metadata-added",
+              interests = {
+                EventInterest {
+                  Constraint { "event.type", "=", "metadata-added" },
+                  Constraint { "metadata.name", "=", "default" },
+                },
+              },
+              execute = function (event)
+                local source = event:get_source ()
+                local om = source:call ("get-object-manager", "metadata")
+                local metadata = om:lookup { Constraint { "metadata.name", "=", "default" } }
+                if metadata == nil then
+                  return
+                end
+                if metadata:find (0, "default.configured.audio.sink") then
+                  log:info ("clearing persisted default.configured.audio.sink on startup")
+                  metadata:set (0, "default.configured.audio.sink", nil, nil)
+                end
+              end
+            }:register ()
+
+            SimpleEventHook {
+              name = "default-nodes/enforce-audio-sink-priority",
+              after = {
+                "default-nodes/find-selected-default-node",
+                "default-nodes/find-stored-default-node",
+              },
+              before = "default-nodes/find-best-default-node",
+              interests = {
+                EventInterest {
+                  Constraint { "event.type", "=", "select-default-node" },
+                },
+              },
+              execute = function (event)
+                local props = event:get_properties ()
+                if props ["default-node.type"] ~= "audio.sink" then
+                  return
+                end
+
+                local available_nodes = event:get_data ("available-nodes")
+                available_nodes = available_nodes and available_nodes:parse ()
+                if not available_nodes then
+                  return
+                end
+
+                local current_sinks = {}
+                local smart_filters = {}
+                for _, node_props in ipairs (available_nodes) do
+                  local name = node_props ["node.name"]
+                  if name then
+                    if isSmartFilter (node_props) then
+                      smart_filters [name] = true
+                    else
+                      current_sinks [name] = nutils.get_session_priority (node_props)
+                    end
+                  end
+                end
+
+                local selected_node = event:get_data ("selected-node")
+                local selected_prio = event:get_data ("selected-node-priority") or 0
+                local clear_selection = false
+                local clear_configured_metadata = false
+
+                if selected_node and smart_filters [selected_node] then
+                  log:info ("rejecting smart filter as default audio.sink: " .. selected_node)
+                  clear_selection = true
+                  clear_configured_metadata = selected_prio >= 30000
+                elseif selected_prio > 15000 and selected_prio < 30000 then
+                  -- Historical entry from state-default-nodes; defer to priority.session.
+                  clear_selection = true
+                elseif selected_node and selected_prio >= 30000 then
+                  local cur_prio = current_sinks [selected_node] or 0
+                  for name, prio in pairs (current_sinks) do
+                    if seen_sinks [name] == nil and prio > cur_prio then
+                      log:info (string.format (
+                        "higher-priority audio.sink connected (%s, prio=%d > %s, prio=%d); clearing manual override",
+                        name, prio, selected_node, cur_prio
+                      ))
+                      clear_selection = true
+                      clear_configured_metadata = true
+                      break
+                    end
+                  end
+                end
+
+                seen_sinks = current_sinks
+
+                if clear_configured_metadata then
+                  local source = event:get_source ()
+                  local om = source:call ("get-object-manager", "metadata")
+                  local metadata = om:lookup { Constraint { "metadata.name", "=", "default" } }
+                  if metadata ~= nil then
+                    metadata:set (0, "default.configured.audio.sink", nil, nil)
+                  end
+                end
+
+                if clear_selection then
+                  event:set_data ("selected-node", nil)
+                  event:set_data ("selected-node-priority", 0)
+                end
+              end
+            }:register ()
+          '';
+
+          # Raw SPA-JSON instead of extraConfig: WirePlumber keeps quotes on JSON
+          # strings in a component's `requires` array and fails to resolve them.
+          configPackages = [
+            (pkgs.writeTextDir "share/wireplumber/wireplumber.conf.d/55-audio-sink-priority.conf" ''
+              wireplumber.components = [
+                {
+                  name = default-nodes/audio-sink-priority.lua, type = script/lua
+                  provides = custom.audio-sink-priority
+                  requires = [ metadata.default, metadata.filters ]
+                }
+              ]
+
+              wireplumber.profiles = {
+                main = {
+                  custom.audio-sink-priority = required
+                }
+              }
+            '')
+          ];
         };
       };
 
