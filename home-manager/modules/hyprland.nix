@@ -119,7 +119,12 @@ with lib; let
       local stray = {}
       local stray_on_active = false
       for _, w in ipairs(hl.get_windows()) do
-        if w.initial_class == "hey_computer.answer" or w.class == "hey_computer.answer" then
+        if
+          w.initial_class == "hey_computer.answer"
+          or w.class == "hey_computer.answer"
+          or w.initial_class == "hey_computer.editor"
+          or w.class == "hey_computer.editor"
+        then
           table.insert(viewers, w)
           if w.workspace == nil or w.workspace.name ~= special_ws then
             table.insert(stray, w)
@@ -505,7 +510,10 @@ in {
             disable_hyprland_logo = true;
             animate_manual_resizes = true;
             enable_swallow = true;
-            swallow_regex = "^ghostty\\.(.+)$";
+            swallow_regex =
+              if config.programs.configured.hey-computer.enable
+              then "^(ghostty\\..+|hey_computer\\.answer)$"
+              else "^ghostty\\.(.+)$";
             disable_splash_rendering = true;
             initial_workspace_tracking = 0;
             force_default_wallpaper = 0;
@@ -543,6 +551,12 @@ in {
           };
           dwindle = {
             preserve_split = true;
+          };
+          scrolling = {
+            column_width = 0.5;
+            fullscreen_on_one_column = false;
+            focus_fit_method = 0; # center active column
+            follow_focus = 1; # focus may move tape; clicks always move tape
           };
           decoration = {
             rounding = 6;
@@ -707,16 +721,13 @@ in {
             }
           ]
           # hey-computer's answer viewer (hey-computer-viewer, app_id =
-          # hey_computer.answer): a floating reading column on its own special
-          # workspace so SUPER+CTRL+a hides/reveals it without closing the
-          # process or interrupting ongoing thinking/streaming. Omitting
-          # `silent` lets newly opened answers reveal the workspace at once.
+          # hey_computer.answer): lives on its own special workspace using
+          # Hyprland's native `scrolling` layout (centered 50% columns,
+          # independently resizable) so SUPER+CTRL+a hides/reveals viewers
+          # without interrupting streaming.
           ++ optionals config.programs.configured.hey-computer.enable [
             {
               match.initial_class = "^(hey_computer\\.answer)$";
-              float = true;
-              size = "1000 1100";
-              center = true;
               workspace = "special:hey_computer";
             }
           ]
@@ -1205,26 +1216,32 @@ in {
             end
           end)
         ''
-        # Ensure newly opened hey-computer viewers always surface on
-        # special:hey_computer on the active monitor (even if another special
-        # workspace was open, or special:hey_computer was shown on another
-        # monitor, or Hyprland treated the special workspace rule silently).
+        # Native `scrolling` layout for hey-computer's viewer scratchpad.
+        # Newly opened viewers always surface on special:hey_computer on the
+        # active monitor (even if another special workspace was visible).
         + lib.optionalString config.programs.configured.hey-computer.enable
         # lua
         ''
 
+          hl.workspace_rule({
+            workspace = "special:hey_computer",
+            layout = "scrolling",
+          })
+
+          local hc_special = "special:hey_computer"
+          local function is_hc_viewer(w)
+            return w ~= nil and (w.initial_class == "hey_computer.answer" or w.class == "hey_computer.answer")
+          end
+
           hl.on("window.open", function(w)
-            if w == nil then
+            if not is_hc_viewer(w) then
               return
             end
-            if w.initial_class ~= "hey_computer.answer" and w.class ~= "hey_computer.answer" then
-              return
-            end
-            if w.workspace == nil or w.workspace.name ~= "special:hey_computer" then
-              hl.dispatch(hl.dsp.window.move({ window = w, workspace = "special:hey_computer", follow = false }))
+            if w.workspace == nil or w.workspace.name ~= hc_special then
+              hl.dispatch(hl.dsp.window.move({ window = w, workspace = hc_special, follow = false }))
             end
             local active_special = hl.get_active_special_workspace()
-            if active_special == nil or active_special.name ~= "special:hey_computer" then
+            if active_special == nil or active_special.name ~= hc_special then
               hl.dispatch(hl.dsp.workspace.toggle_special("hey_computer"))
             end
             hl.dispatch(hl.dsp.focus({ window = w }))
