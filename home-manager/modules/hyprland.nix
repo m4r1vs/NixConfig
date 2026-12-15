@@ -776,46 +776,44 @@ in {
             scale = 1;
           }
         ];
-        on =
-          [
-            {
-              _args = [
-                "hyprland.start"
-                (mkLuaInline ''
-                  function()
-                    ${optionalString has1Password "hl.exec_cmd(${toLua "${pkgs._1password-gui}/bin/1password --silent"})"}
-                    ${optionalString hasStartupApps "hl.exec_cmd(${toLua "${scripts.hyprland-startup-workspaces}"})"}
-                    hl.exec_cmd(${toLua "${scripts.firmware-update-check}"})
-                    ${optionalString host.hasPowerProfiles "hl.exec_cmd(${toLua "${scripts.powermode} apply"})"}
-                    ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --force --debounce"})"}
-                    hl.exec_cmd("hyprctl setcursor Bibata-Modern-Ice 20")
-                  end'')
-              ];
-            }
-          ]
-          ++ lib.optionals ((osConfig.hardware.i2c.enable or false) || config.services.configured.hyprsunset.enable) [
-            {
-              _args = [
-                "monitor.added"
-                (mkLuaInline ''
-                  function()
-                    ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --force --debounce"})"}
-                    ${optionalString config.services.configured.hyprsunset.enable "hl.exec_cmd(${toLua "${scripts.nightlight} sync"})"}
-                  end'')
-              ];
-            }
-          ]
-          ++ lib.optionals config.services.configured.hyprsunset.enable [
-            {
-              _args = [
-                "monitor.removed"
-                (mkLuaInline ''
-                  function()
-                    hl.exec_cmd(${toLua "${scripts.nightlight} sync"})
-                  end'')
-              ];
-            }
-          ];
+        on = [
+          {
+            _args = [
+              "hyprland.start"
+              (mkLuaInline ''
+                function()
+                  hl.exec_cmd(${toLua "${scripts.sync-xwayland-dpi}"})
+                  ${optionalString has1Password "hl.exec_cmd(${toLua "${pkgs._1password-gui}/bin/1password --silent"})"}
+                  ${optionalString hasStartupApps "hl.exec_cmd(${toLua "${scripts.hyprland-startup-workspaces}"})"}
+                  hl.exec_cmd(${toLua "${scripts.firmware-update-check}"})
+                  ${optionalString host.hasPowerProfiles "hl.exec_cmd(${toLua "${scripts.powermode} apply"})"}
+                  ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --force --debounce"})"}
+                  hl.exec_cmd("hyprctl setcursor Bibata-Modern-Ice 20")
+                end'')
+            ];
+          }
+          {
+            _args = [
+              "monitor.added"
+              (mkLuaInline ''
+                function()
+                  hl.exec_cmd(${toLua "${scripts.sync-xwayland-dpi}"})
+                  ${optionalString (osConfig.hardware.i2c.enable or false) "hl.exec_cmd(${toLua "${scripts.sync-external-brightness} --force --debounce"})"}
+                  ${optionalString config.services.configured.hyprsunset.enable "hl.exec_cmd(${toLua "${scripts.nightlight} sync"})"}
+                end'')
+            ];
+          }
+          {
+            _args = [
+              "monitor.removed"
+              (mkLuaInline ''
+                function()
+                  hl.exec_cmd(${toLua "${scripts.sync-xwayland-dpi}"})
+                  ${optionalString config.services.configured.hyprsunset.enable "hl.exec_cmd(${toLua "${scripts.nightlight} sync"})"}
+                end'')
+            ];
+          }
+        ];
         bind =
           [
             (bindd "SUPER + q" "Kill active window" "hl.dsp.window.close()")

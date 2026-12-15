@@ -339,6 +339,7 @@ in {
           ${lib.optionalString lgDualModeEnabled ''
           if enable_lg_dual_mode; then
             notify_body="$notify_body, 1440p@330Hz"
+            "${scripts.sync-xwayland-dpi}" || true
           fi
         ''}
           ${lib.optionalString fpsOverlayEnabled ''
@@ -408,6 +409,7 @@ in {
           hyprctl reload >/dev/null 2>&1 || true
           ${lib.optionalString lgDualModeEnabled ''
           restore_lg_native_settings
+          "${scripts.sync-xwayland-dpi}" || true
         ''}
 
           ${lib.optionalString host.hasPowerProfiles ''
