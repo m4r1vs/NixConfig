@@ -174,6 +174,9 @@ in {
             "gfx.webrender.all" = true;
             # Transparent window chrome so Hyprland blurs behind the sidebar (matching macOS vibrancy)
             "zen.widget.linux.transparency" = true;
+            # Zen repaints #zen-main-app-wrapper with the opaque GTK InactiveCaption
+            # color when the window loses focus, replacing the themed translucent tint.
+            "zen.view.grey-out-inactive-windows" = false;
           }
           // optionalAttrs useVaapi {
             "media.ffmpeg.vaapi.enabled" = true;
