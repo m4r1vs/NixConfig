@@ -224,6 +224,7 @@ in {
   };
 
   home-manager.users.${systemArgs.username} = {
+    services.configured.rclone-gdrive.enable = true;
     programs.configured = {
       npu-dictate.wake = {
         micNode = "alsa_input.pci-0000_65_00.6.analog-stereo";
