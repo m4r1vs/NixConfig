@@ -55,6 +55,7 @@
   };
 
   home-manager.users.${systemArgs.username} = {
+    services.configured.rclone-gdrive.enable = true;
     programs.configured = {
       # Keep hey-computer interactive-only on desknix (no gemini-key-proxy / automation API key).
       hey-computer.proactive.enable = false;
@@ -65,6 +66,13 @@
       # Auna Mic 900 USB (firmware reports "Anua Mic 900")
       npu-dictate.wake.micNode = "alsa_input.usb-Anua_Mic_900_Anua_Mic_900-00.mono-fallback";
     };
+  };
+
+  age.secrets.google-workspace-client-secret = {
+    file = ../../secrets/google-workspace-client-secret.age;
+    owner = systemArgs.username;
+    group = "users";
+    mode = "0400";
   };
 
   system = {

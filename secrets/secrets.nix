@@ -23,7 +23,11 @@ in {
   "hey-computer-whatsapp-allow.age".publicKeys = worknixKeys;
   "hey-computer-signal-allow.age".publicKeys = worknixKeys;
   "hey-computer-signal-account.age".publicKeys = worknixKeys;
-  "google-workspace-client-secret.age".publicKeys = worknixKeys;
+  "google-workspace-client-secret.age".publicKeys = [
+    marius
+    worknix
+    desknix
+  ];
   "slack-mcp-xoxc.age".publicKeys = worknixKeys;
   "slack-mcp-xoxd.age".publicKeys = worknixKeys;
   "gitlab-pat.age".publicKeys = gitlabKeys;
