@@ -102,11 +102,11 @@
         "treefmt-nix": "treefmt-nix_2"
       },
       "locked": {
-        "lastModified": 1796844014,
-        "narHash": "sha256-9Kn5yWoKtuKybBNxfS5LQLhlx28KvllsYul4XNUDMfo=",
+        "lastModified": 1797532384,
+        "narHash": "sha256-XL631owxrqgkzIeennHvGTb09NuDYOXJqvgSzUVr6w8=",
         "owner": "m4r1vs",
         "repo": "comin",
-        "rev": "c289ec85ab088542207f19ee9613355a5c7abba9",
+        "rev": "bb0a9ea1355f109a2ebb256715da6e8d76023edf",
         "type": "github"
       },
       "original": {
@@ -118,11 +118,11 @@
     "dark-yazi": {
       "flake": false,
       "locked": {
-        "lastModified": 1763120533,
-        "narHash": "sha256-82yH6PGOHEmtRSAb/xIsb904jrLuUTlMTMSJe5O0vEI=",
+        "lastModified": 1797532465,
+        "narHash": "sha256-K16jQ433yMDFAeDS2ETXxprbvje+EAlFK3HBtXRhAts=",
         "owner": "m4r1vs",
         "repo": "dark.yazi",
-        "rev": "018517cbfb5e2437f801b23e1b72b880fa1f344c",
+        "rev": "ed75e2b83ee7645f25c772152de7458cca5754a8",
         "type": "github"
       },
       "original": {
@@ -523,11 +523,11 @@
     "light-yazi": {
       "flake": false,
       "locked": {
-        "lastModified": 1763120546,
-        "narHash": "sha256-p+aymwObO2Q6q4uOvz1H3HUyogkksh+3xJpz3fX23hI=",
+        "lastModified": 1797532465,
+        "narHash": "sha256-b46le38ZAhETXt1ZtCjONizKrKMGiEG9cWotFSnPGY0=",
         "owner": "m4r1vs",
         "repo": "light.yazi",
-        "rev": "48a86c228bf03c981abf0a692ce7318397f74e8b",
+        "rev": "21fcbe82bc53b063e553b960fd341e60595f31c6",
         "type": "github"
       },
       "original": {
