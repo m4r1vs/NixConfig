@@ -11,13 +11,9 @@
     text =
       # bash
       ''
-        # On NixOS, the system wrapper from services.netbird knows the daemon
-        # socket and management URL; on macOS, Homebrew provides the CLI.
-        netbird=${
-          if host.isDarwin
-          then "/opt/homebrew/bin/netbird"
-          else "/run/current-system/sw/bin/netbird"
-        }
+        # The system CLI from services.netbird (NixOS and nix-darwin) knows the
+        # daemon socket and management URL
+        netbird=/run/current-system/sw/bin/netbird
 
         # Waybar's custom/netbird module refreshes on SIGRTMIN+10; on macOS,
         # MenubarCompat refreshes via its socket CLI.

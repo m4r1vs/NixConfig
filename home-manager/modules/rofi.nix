@@ -29,9 +29,7 @@ in {
       '';
     }
     (mkIf host.isDarwin (let
-      hasNetbird =
-        (osConfig.services.netbird.enable or false)
-        || any (b: (b.name or b) == "netbirdio/tap/netbird") (osConfig.homebrew.brews or []);
+      hasNetbird = osConfig.services.netbird.enable or false;
       hasRemarkable = config.programs.configured.remarkable.enable;
       hasOpenhue = config.programs.configured.openhue.enable;
       hasGitlab = systemArgs ? gitlab;

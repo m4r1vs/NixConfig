@@ -13,9 +13,7 @@ with lib; let
   inherit (config.programs.configured.hyprland) maxVolume;
   boost = maxVolume > 100;
   inherit (systemArgs) theme;
-  hasNetbird =
-    (osConfig.services.netbird.enable or false)
-    || (host.isDarwin && any (b: (b.name or b) == "netbirdio/tap/netbird") (osConfig.homebrew.brews or []));
+  hasNetbird = osConfig.services.netbird.enable or false;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
   hasGameMode = config.programs.configured.hyprland.gameMode.enable;
   sharedModules = optionalAttrs hasNetbird {

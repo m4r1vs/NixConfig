@@ -10,9 +10,7 @@ with lib; let
   cfg = config.programs.configured.mcp;
   inherit (cfg) gitlab slack context7 grafana linear;
   ageSecrets = osConfig.age.secrets or {};
-  hasNetbird =
-    (osConfig.services.netbird.enable or false)
-    || any (b: (b.name or b) == "netbirdio/tap/netbird") (osConfig.homebrew.brews or []);
+  hasNetbird = osConfig.services.netbird.enable or false;
 
   slackReadonlyTools = [
     "channels_list"
