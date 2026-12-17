@@ -93,6 +93,9 @@
       # its own pin and served from nix-amd-ai.cachix.org; following would
       # rebuild XRT and friends from source.
       url = "github:noamsto/nix-amd-ai";
+      # Its nix-darwin only feeds its own darwin-module check; share ours
+      # instead of locking a second copy.
+      inputs.nix-darwin.follows = "nix-darwin";
     };
     npu-dictate = {
       # Push-to-talk & wakeword dictation; needs configured.npu.server.enable
