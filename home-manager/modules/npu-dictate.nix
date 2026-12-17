@@ -362,7 +362,7 @@ in {
                 };
               }
               // optionalAttrs (apps ? obsidian) {
-                # The app on workspace 3, not the notes in Neovim on F11
+                # The app on workspace 3
                 obsidian = {
                   phrases = ["Obsidian" "Obsidien" "Opsidian" "Open Obsidian" "Öffne Obsidian" "Obsidian öffnen"];
                   run = run ["obsidian"];

@@ -760,12 +760,6 @@ in {
               size = "1600 1160";
               workspace = "special:spotify_player silent";
             }
-            {
-              match.initial_class = "^(ghostty.obsidian)$";
-              float = true;
-              size = "1600 900";
-              workspace = "special:obsidian_nvim silent";
-            }
           ]
           # hey-computer's answer viewer (hey-computer-viewer, app_id =
           # hey_computer.answer): lives on its own special workspace using
@@ -907,13 +901,6 @@ in {
 
             (bindd "SUPER + F8" "Like current track on Spotify" (exec "${scripts.spotify-like}"))
             (bindd "SHIFT + F8" "Play a random album of the day" (exec "${scripts.random-album-of-the-day}"))
-          ]
-          ++ lib.optionals (host.isDev && systemArgs ? obsidianVault && systemArgs.obsidianVault != null) [
-            (bindd "F11" "Toggle Obsidian Neovim Workspace" ''hl.dsp.workspace.toggle_special("obsidian_nvim")'')
-            (bindd "F11" "Launch Neovim in Obsidian Vault" (exec "${scripts.launch-once {
-              command = "${lib.getExe pkgs.ghostty} --class=ghostty.obsidian -e ${config.programs.neovim.finalPackage}/bin/nvim ${lib.escapeShellArg "${config.home.homeDirectory}/Documents/${systemArgs.obsidianVault}"}";
-              grep = "ghostty.obsidian";
-            }}"))
           ]
           ++ lib.optionals (sideBrowser != null) [
             (bindd "F12" "Toggle ${sideBrowser.title} Workspace" ''hl.dsp.workspace.toggle_special("${sideBrowser.name}")'')
