@@ -32,7 +32,7 @@
     };
     gitlab-mcp = {
       # GitLab MCP server
-      url = "github:m4r1vs/gitlab-mcp";
+      url = "github:zereight/gitlab-mcp";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     hyprland-which-key = {

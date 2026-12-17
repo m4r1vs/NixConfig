@@ -22,7 +22,20 @@ in {
         Own packages / not in nixpkgs
         */
 
-        gitlab-mcp = inputs.gitlab-mcp.packages.${system}.default;
+        # Upstream's flake keeps a stale npmDepsHash (last bumped 2026-10-25, package-lock.json
+        # changed since). Only swap in the right hash while upstream still ships the stale one,
+        # so a fixed upstream flake takes over on its own.
+        gitlab-mcp = let
+          pkg = inputs.gitlab-mcp.packages.${system}.default;
+        in
+          if pkg.npmDeps.outputHash == "sha256-rxVqWV00i85MVaiRrNZ3PANu0htwv1N2h2KRdNLBh3M="
+          then
+            pkg.overrideAttrs (oldAttrs: {
+              npmDeps = oldAttrs.npmDeps.overrideAttrs {
+                outputHash = "sha256-dZuU/OtwNQ40d+Zgu4UEbfVzsigfZ6zh5+RJR/YLR4s=";
+              };
+            })
+          else pkg;
         golazo = inputs.golazo.packages.${system}.default;
         hyprland-which-key = inputs.hyprland-which-key.packages.${system}.default;
         nixos-browser-extension = inputs.browser-extension.packages.${system};

@@ -316,15 +316,15 @@
         ]
       },
       "locked": {
-        "lastModified": 1788454231,
-        "narHash": "sha256-QwpDTUA5/IL74GfbbTl/2nAtS2wEngGWCjIrtNs1mbI=",
-        "owner": "m4r1vs",
+        "lastModified": 1797530749,
+        "narHash": "sha256-9qkoY7QqzWHRoJ/K884FcOvjA5KYX96tMEQRIRPNZHk=",
+        "owner": "zereight",
         "repo": "gitlab-mcp",
-        "rev": "036553c1ae8ced9c3e53dbd315758b5aa1a6094f",
+        "rev": "09a5059ae97c2a5b4544341d2e050830633e9be6",
         "type": "github"
       },
       "original": {
-        "owner": "m4r1vs",
+        "owner": "zereight",
         "repo": "gitlab-mcp",
         "type": "github"
       }
