@@ -418,7 +418,7 @@ in {
           home = "/Users/${systemArgs.username}";
         in {
           enable = true;
-          # Code, VMs, games and caches: large, constantly changing, never searched
+          # Code, VMs, games, app data and caches: large, constantly changing, never searched
           exclusions =
             map (dir: "${home}/${dir}") [
               "Projects"
@@ -429,7 +429,8 @@ in {
               ".lima"
               "Virtual Machines.localized"
               "Documents/UTMs"
-              "Library/Application Support/Steam"
+              # App internals (Notion's cache alone was ~52k indexed files); includes Steam
+              "Library/Application Support"
               "Library/Caches"
               ".cache"
               ".npm"
