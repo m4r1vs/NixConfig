@@ -47,7 +47,9 @@ in {
         "discord" # Team chat
         "finetune" # Music Mixer
         "google-drive" # Cloud storage
+        "google-gemini" # Gemini desktop app
         "helium-browser" # Web browser
+        "kde-connect" # Sync phone with Mac
         "keycastr" # Show keystrokes on screen
         "linearmouse" # Smooth mouse acceleration
         "macs-fan-control" # View and control fan speeds
