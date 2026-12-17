@@ -115,9 +115,27 @@ in {
       };
     };
 
-    environment.systemPackages = [pkgs.skhd-zig];
+    # skhdConfig stays empty, so skhd reads the home-manager skhdrc below.
+    # Never run `skhd --install-service`/`--start-service`: they register a
+    # second (SMAppService) instance and every hotkey would fire twice.
+    services.skhd = {
+      enable = true;
+      package = pkgs.skhd-zig;
+    };
+    # Start the binary inside the signed bundle (not the bin/ symlink), so
+    # the Accessibility grant for com.jackielii.skhd applies.
+    launchd.user.agents.skhd.serviceConfig.ProgramArguments = mkForce [
+      "${pkgs.skhd-zig}/Applications/skhd.app/Contents/MacOS/skhd"
+    ];
+
     home-manager.users.${systemArgs.username}.home.file = {
       ".config/skhd/skhdrc".text = ''
+        # dash skips zsh startup on every hotkey; all bindings are POSIX sh.
+        .shell "/bin/dash"
+        # skhd imports PATH from the login shell; keep home-manager scripts
+        # (rofi-launch, toggle-darkmode, ...) reachable if that ever fails.
+        .path "/etc/profiles/per-user/${systemArgs.username}/bin"
+
         .blacklist [
           "digital color meter"
         ]
