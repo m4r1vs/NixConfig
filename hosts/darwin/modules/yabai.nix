@@ -14,13 +14,15 @@ with lib; let
     fi
   '';
   # Hyprland's SUPER+G ("zoomed out": large outer gaps) per Space: on a tiled
-  # Space, padding shrinks the tiled area to a fixed rectangle (70,90 from the
-  # display's corner, 1200x1020 on small displays, Slack's 1907x1236 on
-  # 2560x1440 scaled on larger ones); pressing again restores the default
-  # padding. On a floating Space the focused window is put into that rectangle.
-  toggleZoomedOut = pkgs.writeShellScript "toggle_zoomed_out" ''
+  # Space, padding shrinks the tiled area to a fixed rectangle, 70,90 from the
+  # display's corner: 1200x1020 on displays up to 1800 wide, and on larger
+  # ones 1907x1236 per 2560x1440, scaled with the display. Pressing again
+  # restores the default padding. On a floating Space the focused window is
+  # put into that rectangle. `zoomed_out on <space>` only zooms out (startup).
+  zoomedOut = pkgs.writeShellScript "zoomed_out" ''
     jq=${pkgs.jq}/bin/jq
-    space=$(yabai -m query --spaces --space) || exit 1
+    mode=''${1:-toggle}
+    space=$(yabai -m query --spaces --space ''${2:-}) || exit 1
     index=$(printf '%s' "$space" | "$jq" -r .index)
     type=$(printf '%s' "$space" | "$jq" -r .type)
     set -- $(
@@ -40,12 +42,12 @@ with lib; let
       h=$(((dh * 1236 + 720) / 1440))
     fi
 
-    if [ "$type" != bsp ]; then
+    if [ "$mode" = toggle ] && [ "$type" != bsp ]; then
       yabai -m window --move "abs:$((dx + x)):$((dy + y))" && exec yabai -m window --resize "abs:$w:$h"
     fi
 
     left_default=$(yabai -m config left_padding)
-    if [ "$(yabai -m config --space "$index" left_padding)" != "$left_default" ]; then
+    if [ "$mode" = toggle ] && [ "$(yabai -m config --space "$index" left_padding)" != "$left_default" ]; then
       exec yabai -m space "$index" --padding \
         "abs:$(yabai -m config top_padding):$(yabai -m config bottom_padding):$left_default:$(yabai -m config right_padding)"
     fi
@@ -189,6 +191,10 @@ in {
             fi
 
             ${applySpaceRules}
+            # The scratch Spaces start zoomed out (cmd-g toggles)
+            for space in 4 5 6 7 8; do
+              ${zoomedOut} on "$space"
+            done
             while true; do
               yabai -m config focus_follows_mouse autofocus
               sleep 60
@@ -332,7 +338,7 @@ in {
         lcmd + ctrl - k : yabai -m window --resize top:0:-20 || yabai -m window --resize bottom:0:-20
         lcmd + ctrl - l : yabai -m window --resize right:20:0 || yabai -m window --resize left:20:0
 
-        lcmd - g : ${toggleZoomedOut}
+        lcmd - g : ${zoomedOut}
 
         lcmd + shift - h : yabai -m window --warp west \
           || yabai -m window --display west && yabai -m display --focus west
