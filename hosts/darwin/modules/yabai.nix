@@ -13,27 +13,64 @@ with lib; let
       yabai -m window --focus mouse 2>/dev/null || true
     fi
   '';
-  resetWindowSize = pkgs.writeShellScript "reset_window_size" ''
+  # Hyprland's SUPER+G ("zoomed out": large outer gaps) per Space: on a tiled
+  # Space, padding shrinks the tiled area to a fixed rectangle (70,90 from the
+  # display's corner, 1200x1020 on small displays, Slack's 1907x1236 on
+  # 2560x1440 scaled on larger ones); pressing again restores the default
+  # padding. On a floating Space the focused window is put into that rectangle.
+  toggleZoomedOut = pkgs.writeShellScript "toggle_zoomed_out" ''
+    jq=${pkgs.jq}/bin/jq
+    space=$(yabai -m query --spaces --space) || exit 1
+    index=$(printf '%s' "$space" | "$jq" -r .index)
+    type=$(printf '%s' "$space" | "$jq" -r .type)
     set -- $(
-      yabai -m query --displays --window |
-        ${pkgs.jq}/bin/jq -r '.frame | "\(.x | round) \(.y | round) \(.w | round) \(.h | round)"'
+      yabai -m query --displays --space "$index" |
+        "$jq" -r '.frame | "\(.x | round) \(.y | round) \(.w | round) \(.h | round)"'
     )
     [ "$#" -eq 4 ] || exit 1
     dx=$1 dy=$2 dw=$3 dh=$4
 
-    x=$((dx + 70))
-    y=$((dy + 90))
-
+    x=70
+    y=90
     if [ "$dw" -le 1800 ]; then
       w=1200
       h=1020
     else
-      # Match Slack's 1907x1236 on 2560x1440, scaling proportionally on other larger monitors
       w=$(((dw * 1907 + 1280) / 2560))
       h=$(((dh * 1236 + 720) / 1440))
     fi
 
-    yabai -m window --move "abs:$x:$y" && yabai -m window --resize "abs:$w:$h"
+    if [ "$type" != bsp ]; then
+      yabai -m window --move "abs:$((dx + x)):$((dy + y))" && exec yabai -m window --resize "abs:$w:$h"
+    fi
+
+    left_default=$(yabai -m config left_padding)
+    if [ "$(yabai -m config --space "$index" left_padding)" != "$left_default" ]; then
+      exec yabai -m space "$index" --padding \
+        "abs:$(yabai -m config top_padding):$(yabai -m config bottom_padding):$left_default:$(yabai -m config right_padding)"
+    fi
+
+    # yabai pads from the visible frame (below the menu bar, beside a shown
+    # Dock); read its insets from AppKit for the screen of this Space
+    set -- $(
+      /usr/bin/osascript -l JavaScript -e '
+        ObjC.import("AppKit");
+        function run(argv) {
+          const screens = $.NSScreen.screens;
+          for (let i = 0; i < screens.count; i++) {
+            const f = screens.objectAtIndex(i).frame, v = screens.objectAtIndex(i).visibleFrame;
+            if (Math.round(f.origin.x) == argv[0] && Math.round(f.size.width) == argv[1])
+              return [f.origin.y + f.size.height - v.origin.y - v.size.height, v.origin.y - f.origin.y,
+                      v.origin.x - f.origin.x, f.origin.x + f.size.width - v.origin.x - v.size.width]
+                .map(Math.ceil).join(" ");
+          }
+          return "0 0 0 0";
+        }' "$dx" "$dw" 2>/dev/null
+    )
+    [ "$#" -eq 4 ] || set -- 0 0 0 0
+    clamp() { [ "$1" -gt 0 ] && echo "$1" || echo 0; }
+    exec yabai -m space "$index" --padding \
+      "abs:$(clamp $((y - $1))):$(clamp $((dh - y - h - $2))):$(clamp $((x - $3))):$(clamp $((dw - x - w - $4)))"
   '';
   # The apps Hyprland keeps on a numbered workspace open on the same Space
   # here. Scratchpads are Ghostty windows too, so they are left out.
@@ -98,7 +135,6 @@ in {
         config = {
           focus_follows_mouse = "autofocus";
           mouse_modifier = "fn";
-          # Every Space tiles except Space 7 (set below)
           layout = "bsp";
           mouse_follows_focus = "off";
           window_placement = "second_child";
@@ -151,8 +187,6 @@ in {
                 yabai -m space --create
               done
             fi
-
-            yabai -m space 7 --layout float
 
             ${applySpaceRules}
             while true; do
@@ -298,7 +332,7 @@ in {
         lcmd + ctrl - k : yabai -m window --resize top:0:-20 || yabai -m window --resize bottom:0:-20
         lcmd + ctrl - l : yabai -m window --resize right:20:0 || yabai -m window --resize left:20:0
 
-        lcmd + ctrl - w : ${resetWindowSize}
+        lcmd - g : ${toggleZoomedOut}
 
         lcmd + shift - h : yabai -m window --warp west \
           || yabai -m window --display west && yabai -m display --focus west
