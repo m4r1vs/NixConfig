@@ -872,7 +872,7 @@ in {
             (bindd "SUPER + k" "Bring active to top up" "hl.dsp.window.bring_to_top()")
             (bindd "SUPER + j" "Bring active to top down" "hl.dsp.window.bring_to_top()")
 
-            (bindd "SUPER + t" "Toggle split vertical/horizontal" ''hl.dsp.layout("togglesplit")'')
+            (bindd "SUPER + CTRL + t" "Toggle split vertical/horizontal" ''hl.dsp.layout("togglesplit")'')
 
             (bindd "SUPER + Return" "Open Ghostty Terminal Emulator" (exec (lib.getExe pkgs.ghostty)))
             (bindd "SUPER + F" "Toggle fullscreen" "hl.dsp.window.fullscreen()")

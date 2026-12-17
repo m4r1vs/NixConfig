@@ -354,7 +354,7 @@ in {
 
         lcmd + lshift - space: yabai -m window --toggle float
         lcmd + alt - space : yabai -m space --layout "$(yabai -m query --spaces --space | jq -r 'if .type == "bsp" then "float" else "bsp" end')"
-        lcmd - t : yabai -m window --toggle split
+        lcmd + ctrl - t : yabai -m window --toggle split
         lcmd + shift - n : yabai -m space --display next || yabai -m space --display first
 
         lcmd + lshift - f: yabai -m window --toggle zoom-fullscreen
