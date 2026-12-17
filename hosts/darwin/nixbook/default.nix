@@ -25,5 +25,6 @@ in {
     # Bonjour name, so the laptops reach it as nixbook.local (otherwise
     # macOS derives it from computerName: Marius-NixBook.local)
     localHostName = "nixbook";
+    hostName = "nixbook";
   };
 }
