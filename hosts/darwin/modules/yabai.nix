@@ -56,6 +56,35 @@ with lib; let
 
   hmCfg = config.home-manager.users.${systemArgs.username};
   ghosttyApp = "${hmCfg.programs.ghostty.package}/Applications/Ghostty.app";
+
+  # The side browser (Linux: special workspace on F12) as a yabai scratchpad on F3
+  sideBrowser = hmCfg.programs.configured.browser.resolved.side;
+  sideBrowserBundle = let
+    inherit (sideBrowser.darwin) bundle;
+  in
+    if hasPrefix "/" bundle
+    then bundle
+    else "${hmCfg.home.homeDirectory}/${hmCfg.targets.darwin.copyApps.directory}/${bundle}";
+  sideBrowserGrid = "11:11:1:1:9:9";
+  # Runs when no window holds the scratchpad: the yabai rule below only tags a
+  # window the browser opens later, so adopt one that is already open, and
+  # start the browser (or have it reopen a window) when there is none.
+  showSideBrowser = pkgs.writeShellScript "show_side_browser" ''
+    yabai=${config.services.yabai.package}/bin/yabai
+    wid=$(
+      "$yabai" -m query --windows |
+        ${pkgs.jq}/bin/jq -r --arg app ${escapeShellArg sideBrowser.darwin.app} \
+          'map(select((.app | test($app)) and .subrole == "AXStandardWindow" and (."is-minimized" | not) and (."is-hidden" | not))) | first | .id // empty'
+    )
+    if [ -z "$wid" ]; then
+      exec open -a ${escapeShellArg sideBrowserBundle}
+    fi
+    "$yabai" -m window "$wid" --scratchpad ${sideBrowser.name} || exit 1
+    space=$("$yabai" -m query --spaces --space | ${pkgs.jq}/bin/jq -r .index)
+    "$yabai" -m window "$wid" --space "$space" 2>/dev/null || true
+    "$yabai" -m window "$wid" --grid ${sideBrowserGrid}
+    exec "$yabai" -m window --focus "$wid"
+  '';
 in {
   options.services.configured.yabai = {
     enable = mkEnableOption "Enable the Yabai tiling WM for MacOS";
@@ -96,6 +125,7 @@ in {
 
             yabai -m rule --add title="^scratchpad_yazi$" scratchpad=yazi grid=11:11:1:1:9:9
             yabai -m rule --add title="^scratchpad_spotify$" scratchpad=spotify grid=11:11:2:1:7:9
+            ${optionalString (sideBrowser != null) ''yabai -m rule --add app=${escapeShellArg sideBrowser.darwin.app} subrole="^AXStandardWindow$" scratchpad=${sideBrowser.name} grid=${sideBrowserGrid}''}
 
             ${spaceRules}
             yabai -m space 1 --label Internet
@@ -225,6 +255,7 @@ in {
         shift - f1 | illumination_down
         shift - f2 | illumination_up
 
+        ${optionalString (sideBrowser != null) ''f3 : @toggle_scratchpad("${sideBrowser.name}", "${showSideBrowser}")''}
         f8 : @toggle_scratchpad("spotify", "${pkgs.ghostty}/bin/ghostty --keybind='global:super+enter=unbind' --custom-shader=${../../../home-manager/modules/ghostty/retro-terminal-shader.glsl} --font-size=12 --background-opacity=0.85 --title=scratchpad_spotify -e spotify_player")
         lcmd - f8 : spotify-like
         shift - f8 : random-album-of-the-day

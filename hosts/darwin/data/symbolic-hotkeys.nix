@@ -101,12 +101,12 @@
     };
   }; # copy picture of selected area
   "33" = {
-    enabled = true;
+    enabled = false;
     value = {
       type = "standard";
       parameters = [65535 99 8388608];
     };
-  }; # application windows
+  }; # application windows (F3, skhd toggles the side browser)
   "34" = {
     enabled = true;
     value = {
@@ -115,12 +115,12 @@
     };
   }; # Mission Control (slow)
   "35" = {
-    enabled = true;
+    enabled = false;
     value = {
       type = "standard";
       parameters = [65535 99 8519680];
     };
-  }; # application windows (slow)
+  }; # application windows (slow) (⇧F3)
   "36" = {
     enabled = false;
     value = {

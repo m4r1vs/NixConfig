@@ -3,7 +3,8 @@ Which browser a host uses, by role rather than by name:
 
 - default: opens links, gets the launcher entries and lives on workspace 1
   (its secondary profile, when enabled, lives on workspace 5)
-- side: installed next to the default one and kept on a special workspace (F12)
+- side: installed next to the default one and kept on a special workspace (F12),
+  or a yabai scratchpad (F3) on macOS
 
 Desktop entries, window rules and scripts read the `resolved` values below
 instead of naming a browser, so a host switches with one option.
@@ -109,7 +110,7 @@ in {
         if cfg.default == "zen"
         then "helium"
         else null;
-      description = "A second browser kept on a special workspace (F12), or null for none.";
+      description = "A second browser kept on a special workspace (F12; a yabai scratchpad on F3 on macOS), or null for none.";
     };
     secondaryProfile = mkOption {
       type = types.bool;
