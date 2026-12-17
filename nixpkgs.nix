@@ -313,14 +313,15 @@ in {
           )
         );
 
-        # Add fn-X and fn-Y shortcuts to resize/move windows
+        # Upstream master plus macOS 27 scripting addition support (AhsanFazal/yabai)
+        # and fn-X/fn-Z held with the mouse modifier to resize/move windows
         yabai = prev.yabai.overrideAttrs {
           version = "7.1.25";
           src = prev.fetchFromGitHub {
             owner = "m4r1vs";
             repo = "yabai";
-            rev = "6ec767d29d37072c95df942cc1a3da609ffd5f8a";
-            hash = "sha256-iR8rhrTSWzT4hRomP4vj3w/TGDQdYOM749V0zZf3Q7k=";
+            rev = "93ac4a403155fc11496e7030f44efd6e1bbcc6ea";
+            hash = "sha256-i7MNSg4qKb4dChIr1qgGaoxTH95K6W9AbZX8dw62CtU=";
           };
         };
       })
