@@ -87,12 +87,12 @@
     };
   }; # copy picture of screen
   "30" = {
-    enabled = true;
+    enabled = false;
     value = {
       type = "standard";
       parameters = [115 1 1310720];
     };
-  }; # save picture of selected area as file
+  }; # save picture of selected area as file (⌃⌘S, skhd runs OCR on it)
   "31" = {
     enabled = true;
     value = {
@@ -277,6 +277,13 @@
       parameters = [65535 36 262144];
     };
   };
+  "163" = {
+    enabled = true;
+    value = {
+      type = "standard";
+      parameters = [99 8 1179648];
+    };
+  }; # show Notification Center (⇧⌘C, like SUPER+SHIFT+C on Hyprland)
   "164" = {
     enabled = false;
     value = {

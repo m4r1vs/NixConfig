@@ -53,6 +53,9 @@ with lib; let
       yabai -m rule --apply ${app.label}
     '')
     spaceApps;
+
+  hmCfg = config.home-manager.users.${systemArgs.username};
+  ghosttyApp = "${hmCfg.programs.ghostty.package}/Applications/Ghostty.app";
 in {
   options.services.configured.yabai = {
     enable = mkEnableOption "Enable the Yabai tiling WM for MacOS";
@@ -158,6 +161,7 @@ in {
 
         .define toggle_scratchpad : yabai -m window --toggle {{1}} || {{2}}
 
+        lcmd - return : open -na "${ghosttyApp}" --args --window-save-state=never
         lcmd - e : @toggle_scratchpad("yazi", "${pkgs.ghostty}/bin/ghostty --keybind='global:super+enter=unbind' --font-size=14 --title=scratchpad_yazi -e yazi")
         lcmd + shift - e : open ~/Desktop
 
@@ -177,7 +181,9 @@ in {
         lcmd + shift - q : rofi-launch power
         lcmd + ctrl - q : kill $(osascript -e 'tell application "System Events" to get unix id of first application process whose frontmost is true')
 
-        lcmd + shift - c : open -a "Digital Color Meter"
+        # lcmd + shift - c opens Notification Center (native hotkey 163)
+        lcmd + shift - p : open -a "Digital Color Meter"
+        lcmd + ctrl - s : rofi-launch ocr
 
         lcmd - 0x2C | sound_down
         lcmd - 0x1E | sound_up
@@ -224,6 +230,8 @@ in {
         shift - f8 : random-album-of-the-day
 
         f10 | mute
+        lcmd - p | play
+        lcmd - 0x2A | mute
         f11 | sound_down
         f12 | sound_up
 
@@ -267,6 +275,9 @@ in {
           || yabai -m window --display east && yabai -m display --focus east
 
         lcmd + lshift - space: yabai -m window --toggle float
+        lcmd + alt - space : yabai -m space --layout "$(yabai -m query --spaces --space | jq -r 'if .type == "bsp" then "float" else "bsp" end')"
+        lcmd - t : yabai -m window --toggle split
+        lcmd + shift - n : yabai -m space --display next || yabai -m space --display first
 
         lcmd + lshift - f: yabai -m window --toggle zoom-fullscreen
         lcmd + ctrl - f: yabai -m window --toggle native-fullscreen
