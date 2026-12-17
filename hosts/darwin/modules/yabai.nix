@@ -191,7 +191,7 @@ in {
 
         .define toggle_scratchpad : yabai -m window --toggle {{1}} || {{2}}
 
-        lcmd - return : open -na "${ghosttyApp}" --args --window-save-state=never
+        lcmd - return : open -na "${ghosttyApp}" --args --window-save-state=never --quit-after-last-window-closed=true
         lcmd - e : @toggle_scratchpad("yazi", "${pkgs.ghostty}/bin/ghostty --keybind='global:super+enter=unbind' --font-size=14 --title=scratchpad_yazi -e yazi")
         lcmd + shift - e : open ~/Desktop
 
@@ -211,7 +211,9 @@ in {
         lcmd + shift - q : rofi-launch power
         lcmd + ctrl - q : kill $(osascript -e 'tell application "System Events" to get unix id of first application process whose frontmost is true')
 
-        # lcmd + shift - c opens Notification Center (native hotkey 163)
+        # Notification Center: native hotkey 163 sits on ctrl+alt+shift+cmd+C, so
+        # right command and Digital Color Meter (blacklisted) keep shift+cmd+C
+        lcmd + shift - c | ctrl + alt + shift + cmd - c
         lcmd + shift - p : open -a "Digital Color Meter"
         lcmd + ctrl - s : rofi-launch ocr
 

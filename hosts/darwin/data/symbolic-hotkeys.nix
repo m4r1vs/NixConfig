@@ -281,9 +281,9 @@
     enabled = true;
     value = {
       type = "standard";
-      parameters = [99 8 1179648];
+      parameters = [99 8 1966080];
     };
-  }; # show Notification Center (⇧⌘C, like SUPER+SHIFT+C on Hyprland)
+  }; # show Notification Center (⌃⌥⇧⌘C; skhd forwards lcmd+shift-c like SUPER+SHIFT+C on Hyprland)
   "164" = {
     enabled = false;
     value = {
