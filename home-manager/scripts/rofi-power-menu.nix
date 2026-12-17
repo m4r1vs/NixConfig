@@ -16,6 +16,39 @@
 
     texts[hyprland]="restart hyprland"
     icons[hyprland]="\Uf0343"'';
+
+  # Locks the macOS session at once, like ⌃⌘Q, whatever the "require password
+  # after sleep" delay is. `pmset displaysleepnow` only blanks the display,
+  # the CGSession binary is gone, and sending ⌃⌘Q through System Events needs
+  # Accessibility for the caller (RofiDarwin runs as a launchd agent). So call
+  # SACLockScreenImmediate() from the private login.framework, which is what
+  # ⌃⌘Q itself uses and needs no privacy permission. The framework only lives
+  # in the dyld shared cache and the SDK has no stub for it, so it is resolved
+  # with dlopen/dlsym at runtime; `--check` resolves without locking.
+  lockScreen = pkgs.runCommandCC "sac-lock-screen" {} ''
+    mkdir -p $out/bin
+    cat >lock.c <<'EOF'
+    #include <dlfcn.h>
+    #include <stdio.h>
+    #include <string.h>
+
+    int main(int argc, char **argv) {
+      void *login = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY);
+      if (!login) {
+        fprintf(stderr, "sac-lock-screen: %s\n", dlerror());
+        return 1;
+      }
+      int (*lock)(void) = (int (*)(void))dlsym(login, "SACLockScreenImmediate");
+      if (!lock) {
+        fprintf(stderr, "sac-lock-screen: %s\n", dlerror());
+        return 1;
+      }
+      if (argc > 1 && strcmp(argv[1], "--check") == 0) return 0;
+      return lock() == 0 ? 0 : 1;
+    }
+    EOF
+    $CC -O2 -Wall -Werror -o $out/bin/sac-lock-screen lock.c
+  '';
 in {
   rofi-power-menu = helpers.mkScript {
     name = "rofi-power-menu";
@@ -69,7 +102,8 @@ in {
             ${
         if host.isDarwin
         then ''
-          lockscreen) /usr/bin/pmset displaysleepnow ;;
+          # Blank the display if the private API is missing or fails
+          lockscreen) ${lockScreen}/bin/sac-lock-screen || /usr/bin/pmset displaysleepnow ;;
           suspend) /usr/bin/pmset sleepnow ;;
           screensaver) /usr/bin/open -a ScreenSaverEngine ;;
           reboot) /usr/bin/osascript -e 'tell application "System Events" to restart' ;;
