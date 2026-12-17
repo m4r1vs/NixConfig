@@ -35,10 +35,12 @@ in {
       });
       # Apple does not document which colour temperature a strength maps to, so
       # these were matched by eye side by side against worknix's built-in panel
-      # (both with an equal white at identity, True Tone off). The result is
-      # linear, strength = (5800 - K) / 40; Night Shift at strength 0 is already
-      # ~5800 K. The linear 6000-3500 K guess from nightlight's GNOME backend
-      # (88 for 3800 K) came out far too warm and red.
+      # (both with an equal white at identity, True Tone off). Each strength is
+      # the middle of the range that looked equal, bracketed by visibly cooler
+      # and warmer values: 5100 K 11 < 18 < 25, 4400 K 21 < 28-35 < 42,
+      # 3800 K 42 < 50 < 60. Night Shift at strength 0 already looks like
+      # ~5800 K (a single comparison). The linear 6000-3500 K guess from
+      # nightlight's GNOME backend (88 for 3800 K) came out far too warm and red.
       default = [
         {
           kelvin = 5800;
@@ -50,7 +52,7 @@ in {
         }
         {
           kelvin = 4400;
-          strength = 35;
+          strength = 32;
         }
         {
           kelvin = 3800;
@@ -94,8 +96,9 @@ in {
         enable = true;
         config = {
           ProgramArguments = ["${scripts.night-shift-sync}"];
-          # launchd runs a missed interval on wake
-          StartInterval = 300;
+          # Every 5 minutes in step with worknix's *:0/5 timer. Unlike
+          # StartInterval, calendar firings missed during sleep run on wake
+          StartCalendarInterval = genList (i: {Minute = i * 5;}) 12;
           RunAtLoad = true;
           ProcessType = "Background";
           StandardOutPath = "${config.home.homeDirectory}/Library/Logs/night-shift-sync.log";
