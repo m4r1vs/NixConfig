@@ -98,8 +98,8 @@ in {
         config = {
           focus_follows_mouse = "autofocus";
           mouse_modifier = "fn";
-          # Only Space 7 tiles (set below)
-          layout = "float";
+          # Every Space tiles except Space 7 (set below)
+          layout = "bsp";
           mouse_follows_focus = "off";
           window_placement = "second_child";
           window_opacity = "on";
@@ -128,15 +128,15 @@ in {
             ${optionalString (sideBrowser != null) ''yabai -m rule --add app=${escapeShellArg sideBrowser.darwin.app} subrole="^AXStandardWindow$" scratchpad=${sideBrowser.name} grid=${sideBrowserGrid}''}
 
             ${spaceRules}
-            yabai -m space 1 --label Internet
+            yabai -m space 1 --label Browser
             yabai -m space 2 --label Terminal
             yabai -m space 3 --label Obsidian
-            yabai -m space 4 --label "Scratchpad I"
-            yabai -m space 5 --label "Scratchpad II"
-            yabai -m space 6 --label Music
-            yabai -m space 7 --label Calendar
-            yabai -m space 8 --label E-Mail
-            yabai -m space 9 --label Messaging
+            yabai -m space 4 --label "Scratch 1"
+            yabai -m space 5 --label "Scratch 2"
+            yabai -m space 6 --label "Scratch 3"
+            yabai -m space 7 --label "Scratch 4"
+            yabai -m space 8 --label "Scratch 5"
+            yabai -m space 9 --label Messages
 
             # Try to focus the windows instead of finder ghost window:
             yabai -m signal --add event=window_destroyed action="${focusUnderCursor}"
@@ -152,7 +152,7 @@ in {
               done
             fi
 
-            yabai -m space 7 --layout bsp
+            yabai -m space 7 --layout float
 
             ${applySpaceRules}
             while true; do
