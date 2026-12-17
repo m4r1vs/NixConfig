@@ -178,6 +178,11 @@ in {
     ];
 
     home-manager.users.${systemArgs.username}.home.file = {
+      # skhd watches the file it read, but a switch only repoints the symlink
+      # to a new store path, so tell the running instance to re-read it
+      ".config/skhd/skhdrc".onChange = ''
+        run ${pkgs.skhd-zig}/bin/skhd --reload || warnEcho "skhd did not reload its config; run skhd --reload"
+      '';
       ".config/skhd/skhdrc".text = ''
         # dash skips zsh startup on every hotkey; all bindings are POSIX sh.
         .shell "/bin/dash"
