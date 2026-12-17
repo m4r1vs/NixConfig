@@ -8,7 +8,7 @@
 }: let
   inherit (host) isDarwin isDesktop isGraphical isWSL isX86;
 in {
-  # Drop packages not built for this platform (e.g. slack/postman on aarch64 virtnix)
+  # Drop packages not built for this platform (e.g. slack on aarch64 virtnix)
   home.packages = with pkgs;
     lib.filter (lib.meta.availableOn stdenv.hostPlatform) ([
         # Install on every system:
@@ -40,7 +40,6 @@ in {
       ++ lib.optionals (host.isDev && isDesktop) [
         # Install on NixOS dev desktops only:
         gaphor # UML and SysML Editor
-        postman # API Inspection
         slack # Work Communications
       ]
       ++ lib.optionals isGraphical [

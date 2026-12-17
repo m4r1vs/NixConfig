@@ -33,7 +33,6 @@ hmApps: [
   "/Applications/Gallery.app"
   "/System/Applications/Utilities/Activity Monitor.app"
   "/Applications/Spotify.app"
-  "/Applications/Affinity.app"
   "/Applications/WhatsApp.app"
   "/System/Applications/FaceTime.app"
   "/System/Applications/Messages.app"

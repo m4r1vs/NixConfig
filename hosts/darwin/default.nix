@@ -41,9 +41,7 @@ in {
         GUI apps to install using brew
         */
         "1password" # Password manager
-        "affinity" # Photoshot alternative
         "blender" # 3D Modelling
-        "calibre" # EBook Management
         "discord" # Team chat
         "finetune" # Music Mixer
         "google-drive" # Cloud storage
@@ -53,10 +51,7 @@ in {
         "keycastr" # Show keystrokes on screen
         "linearmouse" # Smooth mouse acceleration
         "macs-fan-control" # View and control fan speeds
-        "nx-studio" # Nikon RAW Editor
         "obs" # Screen recording and streaming
-        "postman" # API Explorer
-        "remanager" # reMarkable Modding Frontend
         "signal" # Encrypted messaging
         "slack" # Work Messages
         "spotify" # Music streaming
@@ -68,7 +63,6 @@ in {
         App Store apps to install by their numeric ID.
         Find apps by sharing them from the App Store and looking at the URL.
         */
-        GarageBand = 682658836; # Music creation software
         Remarkable = 1276493162; # reMarkable tablet companion app
         WhatsApp = 310633997; # WhatsApp
         Xcode = 497799835; # Apple IDE
