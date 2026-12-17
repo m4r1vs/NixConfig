@@ -443,6 +443,7 @@ in {
             ]
             ++ ["/opt/homebrew"];
         };
+        night-shift.enable = true;
       };
     };
 
