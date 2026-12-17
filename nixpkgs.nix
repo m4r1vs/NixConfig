@@ -314,7 +314,7 @@ in {
         );
 
         # Upstream master plus macOS 27 scripting addition support (AhsanFazal/yabai)
-        # and fn-X/fn-Z held with the mouse modifier to resize/move windows
+        # and resizing/moving windows by holding X or Z with the mouse modifier
         yabai = prev.yabai.overrideAttrs {
           version = "7.1.25";
           src = prev.fetchFromGitHub {
