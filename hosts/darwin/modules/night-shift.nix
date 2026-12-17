@@ -12,49 +12,96 @@ in {
   /*
   macOS counterpart of the Linux night light (home-manager/modules/hyprsunset.nix:
   6500 K by day, 3800 K at night, ramping between solar elevation -6° and +6°).
-  Night Shift has no defaults key; it lives in CoreBrightness per user, so the
-  `nightlight` CLI sets it from a home-manager activation step. macOS computes
-  sunset/sunrise from Location Services, the closest match to the solar ramp
-  (it fades in over a few minutes instead of the 12° elevation window).
+  A launchd agent runs night-shift-sync every 5 minutes, which computes the
+  same curve (helpers.solarTarget) and sets Night Shift through the
+  `nightlight` CLI (Night Shift has no defaults key; it lives in
+  CoreBrightness per user). macOS's own sunset schedule stays off so it does
+  not toggle on its own.
   */
   options.services.configured.night-shift = {
-    enable = mkEnableOption "Night Shift from sunset to sunrise";
-    strength = mkOption {
-      type = types.ints.between 0 100;
+    enable = mkEnableOption "Night Shift following the hyprsunset solar curve";
+    calibration = mkOption {
+      type = types.listOf (types.submodule {
+        options = {
+          kelvin = mkOption {
+            type = types.ints.between 1000 6500;
+            description = "Colour temperature hyprsunset applies on Linux.";
+          };
+          strength = mkOption {
+            type = types.ints.between 0 100;
+            description = "Night Shift strength that looks the same (0 = less warm, 100 = more warm).";
+          };
+        };
+      });
       # Apple does not document which colour temperature a strength maps to, so
-      # this was matched by eye side by side against worknix's built-in panel at
-      # hyprsunset's 3800 K night target (both with an equal white at identity,
-      # True Tone off). The linear 6000-3500 K guess from nightlight's GNOME
-      # backend (88) came out far too warm and red.
-      # Passed as a number: `nightlight temp 3800K` maps Kelvin the wrong way
-      # round on macOS (3500K -> 0, the coolest setting).
-      default = 50;
-      description = "Night Shift warmth (System Settings > Displays > Night Shift slider, 0 = less warm, 100 = more warm).";
+      # these were matched by eye side by side against worknix's built-in panel
+      # (both with an equal white at identity, True Tone off). The result is
+      # linear, strength = (5800 - K) / 40; Night Shift at strength 0 is already
+      # ~5800 K. The linear 6000-3500 K guess from nightlight's GNOME backend
+      # (88 for 3800 K) came out far too warm and red.
+      default = [
+        {
+          kelvin = 5800;
+          strength = 0;
+        }
+        {
+          kelvin = 5100;
+          strength = 18;
+        }
+        {
+          kelvin = 4400;
+          strength = 35;
+        }
+        {
+          kelvin = 3800;
+          strength = 50;
+        }
+      ];
+      description = ''
+        Night Shift strengths that match hyprsunset colour temperatures,
+        interpolated linearly (and extrapolated past the warmest point).
+        Above halfway between the day temperature and the coolest point,
+        Night Shift is off.
+      '';
     };
   };
 
   config = mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = length cfg.calibration >= 2;
+        message = "services.configured.night-shift.calibration needs at least two points.";
+      }
+    ];
+
     # lib.hm only exists inside home-manager modules
-    home-manager.users.${systemArgs.username} = {lib, ...}: {
+    home-manager.users.${systemArgs.username} = {
+      config,
+      lib,
+      scripts,
+      ...
+    }: {
+      # night-shift-sync drives Night Shift; a running macOS schedule would
+      # switch it on and off at sunset and sunrise on its own. Warn instead of
+      # failing activation (e.g. on a fresh Mac)
       home.activation.nightShift = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        # Only write what differs; warn instead of failing activation (e.g. on a fresh Mac)
-        if [ "$(${nightlight} schedule 2>/dev/null || true)" != "sunset to sunrise" ]; then
-          if run ${nightlight} schedule start; then
-            # Starting the schedule after sunset leaves Night Shift off until the
-            # next sunset; "until sunrise" means it is night now, so switch it on
-            if [ "$(${nightlight} status 2>/dev/null || true)" = "off until sunrise" ]; then
-              run ${nightlight} on || true
-            fi
-          else
-            warnEcho "nightlight could not set the Night Shift schedule"
-          fi
-        fi
-        # The read-back goes through a float, so accept an off-by-one
-        nightShiftStrength=$(${nightlight} temp 2>/dev/null || true)
-        if ! [[ "$nightShiftStrength" =~ ^[0-9]+$ ]] || (( nightShiftStrength < ${toString cfg.strength} - 1 || nightShiftStrength > ${toString cfg.strength} + 1 )); then
-          run ${nightlight} temp ${toString cfg.strength} || warnEcho "nightlight could not set the Night Shift strength"
+        if [ "$(${nightlight} schedule 2>/dev/null || true)" != "off" ]; then
+          run ${nightlight} schedule stop || warnEcho "nightlight could not stop the Night Shift schedule"
         fi
       '';
+
+      launchd.agents.night-shift-sync = {
+        enable = true;
+        config = {
+          ProgramArguments = ["${scripts.night-shift-sync}"];
+          # launchd runs a missed interval on wake
+          StartInterval = 300;
+          RunAtLoad = true;
+          ProcessType = "Background";
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/night-shift-sync.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/night-shift-sync.log";
+        };
+      };
     };
   };
 }

@@ -21,13 +21,8 @@ in {
       ''
         STATE_FILE="''${XDG_RUNTIME_DIR:-/tmp}/nightlight-state"
 
-        LAT="${toString cfg.latitude}"
-        LNG="${toString cfg.longitude}"
         DAY_TEMP="${toString cfg.dayTemperature}"
         NIGHT_TEMP="${toString cfg.nightTemperature}"
-        MIN_ELEV="${toString cfg.minElevation}"
-        MAX_ELEV="${toString cfg.maxElevation}"
-        NIGHT_GAMMA="${toString cfg.nightGamma}"
         HDR_SCALE="${toString cfg.hdrScale}"
 
         # ensure_hypr_env lets hyprctl find the compositor when invoked from a
@@ -47,73 +42,8 @@ in {
           return 1
         }
 
-        # Prints: "<target_temp> <target_gamma> <elevation_deg> <phase>"
-        solar_target() {
-          python3 - "$LAT" "$LNG" "$DAY_TEMP" "$NIGHT_TEMP" "$MIN_ELEV" "$MAX_ELEV" "$NIGHT_GAMMA" <<'PY'
-        import datetime, math, sys
-
-        lat = float(sys.argv[1])
-        lng = float(sys.argv[2])
-        day_temp = int(sys.argv[3])
-        night_temp = int(sys.argv[4])
-        min_elev = float(sys.argv[5])
-        max_elev = float(sys.argv[6])
-        night_gamma = int(sys.argv[7])
-
-        now = datetime.datetime.now(datetime.timezone.utc)
-        # Julian day since J2000.0 (NOAA solar position approximation, <0.5 deg error)
-        doy = now.timetuple().tm_yday
-        frac_hour = now.hour + now.minute / 60.0 + now.second / 3600.0
-        gamma_yr = 2.0 * math.pi / 365.0 * (doy - 1 + (frac_hour - 12.0) / 24.0)
-
-        eqtime = 229.18 * (
-            0.000075
-            + 0.001868 * math.cos(gamma_yr)
-            - 0.032077 * math.sin(gamma_yr)
-            - 0.014615 * math.cos(2 * gamma_yr)
-            - 0.040849 * math.sin(2 * gamma_yr)
-        )
-        decl = (
-            0.006918
-            - 0.399912 * math.cos(gamma_yr)
-            + 0.070257 * math.sin(gamma_yr)
-            - 0.006758 * math.cos(2 * gamma_yr)
-            + 0.000907 * math.sin(2 * gamma_yr)
-            - 0.002697 * math.cos(3 * gamma_yr)
-            + 0.00148 * math.sin(3 * gamma_yr)
-        )
-
-        tst = (frac_hour * 60.0 + eqtime + 4.0 * lng) % 1440.0
-        ha_deg = tst / 4.0 - 180.0
-        ha = math.radians(ha_deg)
-        lat_r = math.radians(lat)
-
-        sin_elev = math.sin(lat_r) * math.sin(decl) + math.cos(lat_r) * math.cos(decl) * math.cos(ha)
-        elev = math.degrees(math.asin(max(-1.0, min(1.0, sin_elev))))
-
-        if elev >= max_elev:
-            t = 0.0
-            phase = "Day"
-        elif elev <= min_elev:
-            t = 1.0
-            phase = "Night"
-        else:
-            linear = (max_elev - elev) / (max_elev - min_elev)
-            # Raised-cosine ease for a smooth twilight ramp
-            t = 0.5 * (1.0 - math.cos(math.pi * linear))
-            phase = "Twilight"
-
-        raw_temp = day_temp - t * (day_temp - night_temp)
-        temp = int(round(raw_temp / 50.0) * 50)
-        temp = max(2000, min(day_temp, temp))
-
-        raw_gamma = 100.0 - t * (100.0 - night_gamma)
-        gamma_pct = int(round(raw_gamma))
-        gamma_pct = max(50, min(100, gamma_pct))
-
-        print(f"{temp} {gamma_pct} {elev:.1f} {phase}")
-        PY
-        }
+        # Defines solar_target (the curve is shared with the macOS night-shift-sync)
+        ${helpers.solarTarget}
 
         read_state() {
           if [ -r "$STATE_FILE" ]; then
