@@ -259,7 +259,7 @@ in {
         # Notification Center: native hotkey 163 sits on ctrl+alt+shift+cmd+C, so
         # right command and Digital Color Meter (blacklisted) keep shift+cmd+C
         lcmd + shift - c | ctrl + alt + shift + cmd - c
-        lcmd + shift - p : open -a "Digital Color Meter"
+        lcmd + shift - p : pick-color
         lcmd + ctrl - s : rofi-launch ocr
 
         lcmd - 0x2C | sound_down
