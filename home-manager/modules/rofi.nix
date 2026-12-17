@@ -110,6 +110,22 @@ in {
             icon = "face.smiling";
             exec = ["${scripts.rofi-launch}" "emoji"];
           }
+          {
+            id = "rofi-calc";
+            name = "Wolfram|Alpha Query";
+            subtitle = "Calculator with ChatGPT Fallback";
+            keywords = ["calc" "calculator" "math" "wolfram" "alpha" "convert" "units" "question" "ask" "chatgpt"];
+            icon = "function";
+            exec = ["${scripts.rofi-launch}" "calc"];
+          }
+          {
+            id = "rofi-translate";
+            name = "Translator";
+            subtitle = "Translate Clipboard or Typed Text";
+            keywords = ["translate" "translation" "translator" "language" "english" "german" "deutsch" "clipboard"];
+            icon = "translate";
+            exec = ["${scripts.rofi-launch}" "translate"];
+          }
         ]
         ++ optional hasObsidian {
           id = "rofi-obsidian";
