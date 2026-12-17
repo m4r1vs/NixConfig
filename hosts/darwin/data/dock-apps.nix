@@ -23,7 +23,6 @@ hmApps: [
   "/System/Applications/Calendar.app"
   "/System/Applications/Music.app"
   "/System/Applications/Clock.app"
-  "/Applications/Notion.app"
   "${hmApps}/Zen Browser (Beta).app"
   "/System/Applications/System Settings.app"
   "/System/Applications/TV.app"

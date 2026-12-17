@@ -53,8 +53,6 @@ in {
         "keycastr" # Show keystrokes on screen
         "linearmouse" # Smooth mouse acceleration
         "macs-fan-control" # View and control fan speeds
-        "mediamate" # Better volume UI
-        "notion" # Knowledge base
         "nx-studio" # Nikon RAW Editor
         "obs" # Screen recording and streaming
         "postman" # API Explorer
@@ -430,7 +428,7 @@ in {
               ".lima"
               "Virtual Machines.localized"
               "Documents/UTMs"
-              # App internals (Notion's cache alone was ~52k indexed files); includes Steam
+              # App internals (caches alone hold tens of thousands of indexed files); includes Steam
               "Library/Application Support"
               "Library/Caches"
               ".cache"
@@ -495,28 +493,6 @@ in {
             SUEnableAutomaticChecks = false;
           };
           "art.ginzburg.MiddleClick".tapToClick = false;
-          "com.tweety.MediaMate" = {
-            hideNativeHUDsForAudio = ''{"name":"MediaMate"}'';
-            hideNativeHUDsForBrightness = ''{"name":"MediaMate"}'';
-            liquidGlass = true;
-            listenToExternalChanges = true;
-            notchShowOnHover = false;
-            nowPlayingDisplayPosition = "Top Right";
-            nowPlayingHideDelay = 3.0;
-            nowPlayingShape = ''{"rectangle":{}}'';
-            nowPlayingShowControls = true;
-            nowPlayingShowOnClickInNotch = false;
-            nowPlayingShowOnLockscreen = 1;
-            nowPlayingShowOnPlay = true;
-            nowPlayingShowPlayingApplicationShortcut = false;
-            nowPlayingTheme = ''{"all":{"_0":{"classic":{}}}}'';
-            nowPlayingUseArtworkAccentColor = 1;
-            nowPlayingUseScriptingBridge = false;
-            showMenuBarIcon = false;
-            syncedDisplayPosition = "Center";
-            theme = ''{"all":{"_0":"classic"}}'';
-            SUEnableAutomaticChecks = true;
-          };
           "io.github.keycastr" = {
             selectedVisualizer = "Svelte";
             "default.allKeys" = true;
