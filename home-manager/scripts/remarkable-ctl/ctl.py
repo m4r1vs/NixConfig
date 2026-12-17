@@ -38,6 +38,9 @@ PAIRING_URL = "https://my.remarkable.com/device/browser/connect"
 IMAGE_MAX_BYTES = 8 * 1024 * 1024
 IMAGE_TIMEOUT_SECS = 8.0
 SUPPORTED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
+RMAPI_MAX_RETRIES = 4
+RMAPI_RETRY_BASE_DELAY_SECS = 2.0
+BATCH_UPLOAD_DELAY_SECS = 1.5
 
 
 def _env_bin(env_key: str, fallback: str) -> str:
@@ -182,31 +185,61 @@ def require_auth() -> Path:
     return cfg_path
 
 
+def _is_rmapi_rate_limited(res: subprocess.CompletedProcess) -> bool:
+    if res.returncode == 0:
+        return False
+    combined = ((res.stderr or "") + "\n" + (res.stdout or "")).lower()
+    return "status 429" in combined or "429 too many requests" in combined
+
+
+def _is_rmapi_missing_dir(err_text: str) -> bool:
+    low = err_text.lower()
+    return (
+        "directory doesn't exist" in low
+        or "directory does not exist" in low
+        or "missing destination dir" in low
+        or "parent directory" in low
+        or ("doesn't exist" in low and "file doesn't exist" not in low)
+        or ("does not exist" in low and "file does not exist" not in low)
+    )
+
+
 def run_rmapi(
     args: Sequence[str],
     *,
     json_output: bool = False,
     cwd: Optional[Path] = None,
     timeout: float = 60.0,
+    max_retries: int = RMAPI_MAX_RETRIES,
+    retry_base_delay: float = RMAPI_RETRY_BASE_DELAY_SECS,
 ) -> subprocess.CompletedProcess:
     bins = get_bins()
     cmd = [bins["rmapi"], "-ni"]
     if json_output:
         cmd.append("-json")
     cmd.extend(args)
-    try:
-        return subprocess.run(
-            cmd,
-            cwd=str(cwd) if cwd else None,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except FileNotFoundError as exc:
-        raise RemarkableError(f"rmapi binary not found: {bins['rmapi']}") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise RemarkableError(f"rmapi timed out after {int(timeout)}s") from exc
+    attempts = max(0, max_retries) + 1
+    res: Optional[subprocess.CompletedProcess] = None
+    for attempt in range(attempts):
+        try:
+            res = subprocess.run(
+                cmd,
+                cwd=str(cwd) if cwd else None,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise RemarkableError(f"rmapi binary not found: {bins['rmapi']}") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise RemarkableError(f"rmapi timed out after {int(timeout)}s") from exc
+
+        if not _is_rmapi_rate_limited(res) or attempt + 1 >= attempts:
+            return res
+        time.sleep(retry_base_delay * (2 ** attempt))
+    assert res is not None
+    return res
 
 
 def _extract_rmapi_error(res: subprocess.CompletedProcess) -> str:
@@ -286,6 +319,15 @@ def ensure_remote_dir(remote_dir: str) -> str:
         return "/"
     require_auth()
     parts = [p for p in norm.split("/") if p]
+    if len(parts) > 1:
+        res = run_rmapi(["mkdir", norm])
+        if res.returncode == 0:
+            return norm
+        err_text = _extract_rmapi_error(res)
+        if "already exists" in err_text.lower():
+            return norm
+        if not _is_rmapi_missing_dir(err_text):
+            raise RemarkableError(f"Failed to create remote directory {norm}: {err_text}")
     current = ""
     for part in parts:
         current = f"{current}/{part}"
@@ -1184,6 +1226,33 @@ def build_typst_document(
     return preamble + typst_body + "\n"
 
 
+_TYPST_RAW_SPLIT_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]*`)")
+_TYPST_EMPTY_LINK_RE = re.compile(r'#link\(\s*(?:"\s*")?\s*\)(?=\[)')
+_TYPST_LABEL_LINK_RE = re.compile(r"#link\(\s*<([A-Za-z0-9_.:-]+)>\s*\)(?=\[)")
+_TYPST_LABEL_DEF_RE = re.compile(r"(?<!link\()<([A-Za-z0-9_.:-]+)>")
+
+
+def sanitize_typst_body(typst_body: str) -> str:
+    """Strip empty `#link()`/`#link("")` and dangling `#link(<missing>)` wrappers
+    that Pandoc can emit from scraped web Markdown and that Typst rejects."""
+    parts = _TYPST_RAW_SPLIT_RE.split(typst_body)
+    defined_labels = set()
+    for idx in range(0, len(parts), 2):
+        for match in _TYPST_LABEL_DEF_RE.finditer(parts[idx]):
+            defined_labels.add(match.group(1))
+
+    def replace_label_link(match: re.Match) -> str:
+        if match.group(1) in defined_labels:
+            return match.group(0)
+        return "#"
+
+    for idx in range(0, len(parts), 2):
+        seg = _TYPST_EMPTY_LINK_RE.sub("#", parts[idx])
+        seg = _TYPST_LABEL_LINK_RE.sub(replace_label_link, seg)
+        parts[idx] = seg
+    return "".join(parts)
+
+
 def render_article_to_pdf(
     doc: ArticleDocument,
     out_pdf: Path,
@@ -1242,9 +1311,10 @@ def render_article_to_pdf(
             err = (p_res.stderr or p_res.stdout or f"exit status {p_res.returncode}").strip()
             raise RemarkableError(f"pandoc Markdown->Typst conversion failed: {err}")
 
+        typst_body = sanitize_typst_body(p_res.stdout)
         typst_source = build_typst_document(
             doc,
-            p_res.stdout,
+            typst_body,
             font_family=cfg.font_family,
             sans_font_family=cfg.sans_font_family,
             cover_image_filename=cover_image_filename,
@@ -1287,6 +1357,7 @@ def upload_local_file(
     content_only: bool = False,
     coverpage: Optional[str] = None,
     contrast: Optional[str] = None,
+    ensure_dir: bool = True,
 ) -> Dict[str, Any]:
     if not local_file.is_file():
         raise RemarkableError(f"Local file not found: {local_file}")
@@ -1302,7 +1373,8 @@ def upload_local_file(
     if force and content_only:
         raise RemarkableError("--force and --content-only cannot be used together.")
 
-    target_dir = ensure_remote_dir(remote_dir)
+    require_auth()
+    target_dir = normalize_remote_dir(remote_dir)
     rmapi_args: List[str] = ["put"]
     if force:
         rmapi_args.append("--force")
@@ -1319,7 +1391,14 @@ def upload_local_file(
     res = run_rmapi(rmapi_args, timeout=120.0)
     if res.returncode != 0:
         err = _extract_rmapi_error(res)
-        raise RemarkableError(f"Upload failed: {err}")
+        if ensure_dir and target_dir != "/" and _is_rmapi_missing_dir(err):
+            ensure_remote_dir(target_dir)
+            res = run_rmapi(rmapi_args, timeout=120.0)
+            if res.returncode != 0:
+                err = _extract_rmapi_error(res)
+                raise RemarkableError(f"Upload failed: {err}")
+        else:
+            raise RemarkableError(f"Upload failed: {err}")
 
     doc_name = local_file.stem
     remote_path = posixpath.join(target_dir, doc_name)
@@ -1706,7 +1785,7 @@ def cmd_get(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
     return 0
 
 
-def _render_and_upload_article(
+def _render_and_upload_article_result(
     doc: ArticleDocument,
     *,
     cfg: RemarkableConfig,
@@ -1715,8 +1794,8 @@ def _render_and_upload_article(
     force: bool,
     content_only: bool,
     base_dir: Optional[Path] = None,
-    as_json: bool = False,
-) -> int:
+    ensure_dir: bool = True,
+) -> Dict[str, Any]:
     target_dir = normalize_remote_dir(remote_dir or cfg.reading_dir)
     filename = sanitize_filename(doc.title) + ".pdf"
 
@@ -1740,9 +1819,10 @@ def _render_and_upload_article(
             target_dir,
             force=force,
             content_only=content_only,
+            ensure_dir=ensure_dir,
         )
 
-    payload = {
+    return {
         "ok": True,
         "title": doc.title,
         "author": doc.author,
@@ -1752,13 +1832,37 @@ def _render_and_upload_article(
         "remote_path": upload_info["remote_path"],
         "kept_pdf": kept_path,
     }
+
+
+def _render_and_upload_article(
+    doc: ArticleDocument,
+    *,
+    cfg: RemarkableConfig,
+    remote_dir: Optional[str],
+    keep_pdf: Optional[str],
+    force: bool,
+    content_only: bool,
+    base_dir: Optional[Path] = None,
+    as_json: bool = False,
+    ensure_dir: bool = True,
+) -> int:
+    payload = _render_and_upload_article_result(
+        doc,
+        cfg=cfg,
+        remote_dir=remote_dir,
+        keep_pdf=keep_pdf,
+        force=force,
+        content_only=content_only,
+        base_dir=base_dir,
+        ensure_dir=ensure_dir,
+    )
     human_lines = [
-        f"Sent '{doc.title}' -> {upload_info['remote_path']}",
+        f"Sent '{doc.title}' -> {payload['remote_path']}",
     ]
     if doc.source_url:
         human_lines.append(f"Source: {doc.source_url}")
-    if kept_path:
-        human_lines.append(f"Saved PDF: {kept_path}")
+    if payload["kept_pdf"]:
+        human_lines.append(f"Saved PDF: {payload['kept_pdf']}")
     _emit(payload, "\n".join(human_lines), as_json)
     return 0
 
@@ -1781,6 +1885,69 @@ def cmd_send_url(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
         content_only=args.content_only,
         as_json=args.json,
     )
+
+
+def cmd_send_urls(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
+    target_dir = normalize_remote_dir(args.dir or cfg.reading_dir)
+    if target_dir != "/":
+        ensure_remote_dir(target_dir)
+    else:
+        require_auth()
+
+    delay = max(0.0, float(args.delay))
+    results: List[Dict[str, Any]] = []
+    succeeded = 0
+    failed = 0
+    uploaded_any = False
+
+    for url in args.urls:
+        if uploaded_any and delay > 0:
+            time.sleep(delay)
+        try:
+            doc = extract_url_with_fallback(
+                url,
+                via_browser=bool(args.via_browser),
+                allow_browser_fallback=not bool(args.no_browser),
+                browser=args.browser,
+            )
+            item = _render_and_upload_article_result(
+                doc,
+                cfg=cfg,
+                remote_dir=target_dir,
+                keep_pdf=args.keep_pdf,
+                force=args.force,
+                content_only=args.content_only,
+                ensure_dir=False,
+            )
+            item["url"] = url
+            results.append(item)
+            succeeded += 1
+            uploaded_any = True
+        except RemarkableError as exc:
+            results.append({
+                "ok": False,
+                "url": url,
+                "error": str(exc),
+                "hint": exc.hint,
+            })
+            failed += 1
+
+    payload = {
+        "ok": failed == 0,
+        "remote_dir": target_dir,
+        "total": len(results),
+        "succeeded": succeeded,
+        "failed": failed,
+        "results": results,
+    }
+    human_lines = [f"Sent {succeeded}/{len(results)} URLs to {target_dir}"]
+    for item in results:
+        if item["ok"]:
+            human_lines.append(f"  OK: {item['title']} -> {item['remote_path']}")
+        else:
+            human_lines.append(f"  FAIL: {item['url']} ({item['error']})")
+    _emit(payload, "\n".join(human_lines), args.json)
+    return 0 if failed == 0 else 1
 
 
 def cmd_send_md(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
@@ -2934,6 +3101,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_url.add_argument("--browser", default=None, help="Target a specific browser (zen, firefox, helium, chromium).")
     p_url.add_argument("--json", action="store_true", help="Output structured JSON.")
 
+    p_urls = sub.add_parser("send-urls", help="Sequentially extract, render, and upload multiple article URLs with rate-limit pacing.")
+    p_urls.add_argument("urls", nargs="+", help="One or more article URLs (http:// or https://).")
+    p_urls.add_argument("--dir", default=None, help="Remote destination directory (default: readingDir).")
+    p_urls.add_argument("--keep-pdf", default=None, help="Also save generated PDFs into this local directory.")
+    p_urls.add_argument("--force", action="store_true", help="Overwrite if a document with the same title already exists.")
+    p_urls.add_argument("--content-only", action="store_true", help="Replace PDF content while keeping annotations.")
+    p_urls.add_argument("--via-browser", action="store_true", help="Extract directly via the live browser extension instead of trying bare defuddle first.")
+    p_urls.add_argument("--no-browser", action="store_true", help="Disable automatic browser background-tab fallback when bare defuddle fails.")
+    p_urls.add_argument("--browser", default=None, help="Target a specific browser (zen, firefox, helium, chromium).")
+    p_urls.add_argument("--delay", type=float, default=BATCH_UPLOAD_DELAY_SECS, help="Seconds to wait between uploads (default: 1.5).")
+    p_urls.add_argument("--json", action="store_true", help="Output structured JSON.")
+
     p_md = sub.add_parser("send-md", help="Render a local Markdown file to Reforma 1969 PDF and upload.")
     p_md.add_argument("file", help="Local Markdown file path.")
     p_md.add_argument("--dir", default=None, help="Remote destination directory (default: readingDir).")
@@ -3013,6 +3192,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "put": cmd_put,
         "get": cmd_get,
         "send-url": cmd_send_url,
+        "send-urls": cmd_send_urls,
         "send-md": cmd_send_md,
         "send-browser": cmd_send_browser,
         "browser-tab": cmd_browser_tab,

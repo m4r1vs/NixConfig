@@ -699,5 +699,203 @@ class TestCmdGet(unittest.TestCase):
             self.assertEqual(data["saved_path"], str(out_dir / "Notes-annotations.pdf"))
 
 
+class TestRateLimitAndTypstSanitization(unittest.TestCase):
+    def test_run_rmapi_retries_on_429_with_exponential_backoff(self) -> None:
+        responses = [
+            subprocess.CompletedProcess(
+                ["rmapi", "-ni", "ls", "/"],
+                1,
+                stdout="",
+                stderr="ERROR: auth.go:53: failed to create user token from device token request failed with status 429\n",
+            ),
+            subprocess.CompletedProcess(
+                ["rmapi", "-ni", "ls", "/"],
+                1,
+                stdout="",
+                stderr="ERROR: main.go:80: failed to mirror request failed with status 429\n",
+            ),
+            subprocess.CompletedProcess(["rmapi", "-ni", "ls", "/"], 0, stdout="[]", stderr=""),
+        ]
+        sleeps = []
+        with mock.patch.object(ctl.subprocess, "run", side_effect=responses) as mock_run:
+            with mock.patch.object(ctl.time, "sleep", side_effect=sleeps.append):
+                res = ctl.run_rmapi(["ls", "/"], max_retries=3, retry_base_delay=1.5)
+        self.assertEqual(res.returncode, 0)
+        self.assertEqual(mock_run.call_count, 3)
+        self.assertEqual(sleeps, [1.5, 3.0])
+
+    def test_run_rmapi_does_not_retry_non_429_errors(self) -> None:
+        fail = subprocess.CompletedProcess(
+            ["rmapi", "-ni", "put", "a.pdf", "/Reading"],
+            1,
+            stdout="",
+            stderr="entry already exists\n",
+        )
+        with mock.patch.object(ctl.subprocess, "run", return_value=fail) as mock_run:
+            with mock.patch.object(ctl.time, "sleep") as mock_sleep:
+                res = ctl.run_rmapi(["put", "a.pdf", "/Reading"], max_retries=3, retry_base_delay=1.0)
+        self.assertEqual(res.returncode, 1)
+        mock_run.assert_called_once()
+        mock_sleep.assert_not_called()
+
+    def test_upload_local_file_skips_mkdir_when_dir_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            pdf = Path(td) / "Article.pdf"
+            pdf.write_bytes(b"%PDF-1.7\n")
+            calls = []
+
+            def fake_rmapi(args, **_kwargs):
+                calls.append(list(args))
+                return subprocess.CompletedProcess(["rmapi", *args], 0, stdout="", stderr="")
+
+            with mock.patch.object(ctl, "require_auth"):
+                with mock.patch.object(ctl, "run_rmapi", side_effect=fake_rmapi):
+                    info = ctl.upload_local_file(pdf, "/Meetovo/MCP Blogs")
+
+        self.assertEqual(info["remote_path"], "/Meetovo/MCP Blogs/Article")
+        self.assertEqual(calls, [["put", str(pdf), "/Meetovo/MCP Blogs"]])
+
+    def test_upload_local_file_creates_missing_dir_on_demand(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            pdf = Path(td) / "Article.pdf"
+            pdf.write_bytes(b"%PDF-1.7\n")
+            calls = []
+
+            def fake_rmapi(args, **_kwargs):
+                calls.append(list(args))
+                if args[0] == "put" and len(calls) == 1:
+                    return subprocess.CompletedProcess(
+                        ["rmapi", *args],
+                        1,
+                        stdout="",
+                        stderr="directory doesn't exist\n",
+                    )
+                if args == ["mkdir", "/Meetovo/MCP Blogs"]:
+                    return subprocess.CompletedProcess(["rmapi", *args], 0, stdout="", stderr="")
+                return subprocess.CompletedProcess(["rmapi", *args], 0, stdout="", stderr="")
+
+            with mock.patch.object(ctl, "require_auth"):
+                with mock.patch.object(ctl, "run_rmapi", side_effect=fake_rmapi):
+                    info = ctl.upload_local_file(pdf, "/Meetovo/MCP Blogs")
+
+        self.assertEqual(info["remote_path"], "/Meetovo/MCP Blogs/Article")
+        self.assertEqual(
+            calls,
+            [
+                ["put", str(pdf), "/Meetovo/MCP Blogs"],
+                ["mkdir", "/Meetovo/MCP Blogs"],
+                ["put", str(pdf), "/Meetovo/MCP Blogs"],
+            ],
+        )
+
+    def test_ensure_remote_dir_walks_parents_only_when_parent_missing(self) -> None:
+        calls = []
+
+        def fake_rmapi(args, **_kwargs):
+            calls.append(list(args))
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(
+                    ["rmapi", *args],
+                    1,
+                    stdout="",
+                    stderr="directory doesn't exist\n",
+                )
+            return subprocess.CompletedProcess(["rmapi", *args], 0, stdout="", stderr="")
+
+        with mock.patch.object(ctl, "require_auth"):
+            with mock.patch.object(ctl, "run_rmapi", side_effect=fake_rmapi):
+                norm = ctl.ensure_remote_dir("/Meetovo/MCP Blogs")
+
+        self.assertEqual(norm, "/Meetovo/MCP Blogs")
+        self.assertEqual(
+            calls,
+            [
+                ["mkdir", "/Meetovo/MCP Blogs"],
+                ["mkdir", "/Meetovo"],
+                ["mkdir", "/Meetovo/MCP Blogs"],
+            ],
+        )
+
+    def test_sanitize_typst_body_strips_empty_and_dangling_links_outside_code(self) -> None:
+        typst = (
+            "= Intro\n"
+            "<intro>\n"
+            'Explore with AI#link()[Open in ChatGPT] and #link("")[Empty] and '
+            "#link(<intro>)[Valid] and #link(<missing-anchor>)[Broken] and "
+            '#link("https://example.com")[External]\n'
+            "```typst\n"
+            '#link()[Keep in fence] #link("")[Keep] #link(<missing-anchor>)[Keep]\n'
+            "```\n"
+            "Inline `#link()[keep]` stays.\n"
+        )
+        cleaned = ctl.sanitize_typst_body(typst)
+        self.assertIn("Explore with AI#[Open in ChatGPT]", cleaned)
+        self.assertIn("and #[Empty]", cleaned)
+        self.assertIn("#link(<intro>)[Valid]", cleaned)
+        self.assertIn("and #[Broken]", cleaned)
+        self.assertIn('#link("https://example.com")[External]', cleaned)
+        self.assertIn('#link()[Keep in fence] #link("")[Keep] #link(<missing-anchor>)[Keep]', cleaned)
+        self.assertIn("Inline `#link()[keep]` stays.", cleaned)
+
+    def test_cmd_send_urls_creates_dir_once_paces_and_continues_on_item_error(self) -> None:
+        cfg = ctl.load_config()
+        parser = ctl.build_parser()
+        args = parser.parse_args([
+            "send-urls",
+            "https://example.com/1",
+            "https://example.com/2",
+            "https://example.com/3",
+            "--dir",
+            "/Meetovo/MCP Blogs",
+            "--delay",
+            "0.5",
+            "--json",
+        ])
+        doc1 = ctl.ArticleDocument(title="One", markdown="Body 1", source_url="https://example.com/1")
+        doc3 = ctl.ArticleDocument(title="Three", markdown="Body 3", source_url="https://example.com/3")
+        sleeps = []
+        ensure_dir_flags = []
+
+        def fake_extract(url, **_kwargs):
+            if url.endswith("/2"):
+                raise ctl.RemarkableError("boom on 2")
+            return doc1 if url.endswith("/1") else doc3
+
+        def fake_render_upload(doc, **kwargs):
+            ensure_dir_flags.append(kwargs.get("ensure_dir"))
+            return {
+                "ok": True,
+                "title": doc.title,
+                "author": "",
+                "published": "",
+                "source_url": doc.source_url,
+                "remote_dir": "/Meetovo/MCP Blogs",
+                "remote_path": f"/Meetovo/MCP Blogs/{doc.title}",
+                "kept_pdf": "",
+            }
+
+        buf = io.StringIO()
+        with mock.patch.object(ctl, "ensure_remote_dir", return_value="/Meetovo/MCP Blogs") as mock_mkdir:
+            with mock.patch.object(ctl, "extract_url_with_fallback", side_effect=fake_extract):
+                with mock.patch.object(ctl, "_render_and_upload_article_result", side_effect=fake_render_upload):
+                    with mock.patch.object(ctl.time, "sleep", side_effect=sleeps.append):
+                        with mock.patch.object(ctl.sys, "stdout", buf):
+                            rc = ctl.cmd_send_urls(args, cfg)
+
+        self.assertEqual(rc, 1)
+        mock_mkdir.assert_called_once_with("/Meetovo/MCP Blogs")
+        self.assertEqual(ensure_dir_flags, [False, False])
+        self.assertEqual(sleeps, [0.5, 0.5])
+        payload = json.loads(buf.getvalue())
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["total"], 3)
+        self.assertEqual(payload["succeeded"], 2)
+        self.assertEqual(payload["failed"], 1)
+        self.assertTrue(payload["results"][0]["ok"])
+        self.assertFalse(payload["results"][1]["ok"])
+        self.assertIn("boom on 2", payload["results"][1]["error"])
+        self.assertTrue(payload["results"][2]["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()
