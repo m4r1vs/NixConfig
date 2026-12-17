@@ -37,11 +37,22 @@ with lib; let
   '';
   # The apps Hyprland keeps on a numbered workspace open on the same Space
   # here. Scratchpads are Ghostty windows too, so they are left out.
+  spaceApps =
+    imap1 (i: app: app // {label = "startup_space_${toString i}";})
+    (filter (app: app.darwin != null && isInt app.workspace)
+      config.home-manager.users.${systemArgs.username}.programs.configured.hyprland.startupApps);
   spaceRules =
     concatMapStrings (app: ''
-      yabai -m rule --add app=${escapeShellArg app.darwin.app} title!="^scratchpad_" space=${toString app.workspace}
-    '') (filter (app: app.darwin != null && isInt app.workspace)
-      config.home-manager.users.${systemArgs.username}.programs.configured.hyprland.startupApps);
+      yabai -m rule --add label=${app.label} app=${escapeShellArg app.darwin.app} title!="^scratchpad_" space=${toString app.workspace}
+    '')
+    spaceApps;
+  # Rules only see new windows; apps that opened at login before yabai did
+  # are moved once the Spaces exist
+  applySpaceRules =
+    concatMapStrings (app: ''
+      yabai -m rule --apply ${app.label}
+    '')
+    spaceApps;
 in {
   options.services.configured.yabai = {
     enable = mkEnableOption "Enable the Yabai tiling WM for MacOS";
@@ -110,6 +121,7 @@ in {
 
             yabai -m space 7 --layout bsp
 
+            ${applySpaceRules}
             while true; do
               yabai -m config focus_follows_mouse autofocus
               sleep 60
