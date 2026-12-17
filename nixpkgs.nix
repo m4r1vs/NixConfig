@@ -327,18 +327,6 @@ in {
 
       # hyprlandPlugins.macos-zoom, built against the Hyprland above
       inputs.hyprland-macos-zoom.overlays.default
-      (_final: prev: {
-        # Hyprland 0.57 moved HL_MODIFIER_* into Input::ModifierMask and stubbed
-        # out HyprlandAPI::addDispatcherV2 (always returns false).
-        # Drop once github:m4r1vs/hyprland-macos-zoom merges the 0.57 fix.
-        hyprlandPlugins =
-          prev.hyprlandPlugins
-          // {
-            macos-zoom = prev.hyprlandPlugins.macos-zoom.overrideAttrs (oldAttrs: {
-              patches = (oldAttrs.patches or []) ++ [./patches/hyprland-macos-zoom-0.57.patch];
-            });
-          };
-      })
     ];
   };
 }

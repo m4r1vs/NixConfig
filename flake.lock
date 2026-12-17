@@ -445,11 +445,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795299067,
-        "narHash": "sha256-5w/9uuXRxISmSSh5RiQBH57ZwvzSuW6kVP7h3ckjW44=",
+        "lastModified": 1797531068,
+        "narHash": "sha256-39O0G+o28y8ae/F1H/XqgB4klOUtWlxhCC7CxbzIgnI=",
         "owner": "m4r1vs",
         "repo": "hyprland-macos-zoom",
-        "rev": "f81d1a2e9043f10c4bdf7ee91fd565156fe68d57",
+        "rev": "7e7b70c6ce055f48e357fe52f021800f48e2fb63",
         "type": "github"
       },
       "original": {
