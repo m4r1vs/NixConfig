@@ -357,8 +357,8 @@ in {
         lcmd + ctrl - t : yabai -m window --toggle split
         lcmd + shift - n : yabai -m space --display next || yabai -m space --display first
 
-        lcmd + lshift - f: yabai -m window --toggle zoom-fullscreen
-        lcmd + ctrl - f: yabai -m window --toggle native-fullscreen
+        lcmd + lshift - f: yabai -m window --toggle native-fullscreen
+        lcmd + ctrl - f: yabai -m window --toggle zoom-fullscreen
 
         shift + fn - right | lcmd - right
         shift + fn - left | lcmd - left

@@ -299,7 +299,7 @@
     };
   }; # Do Not Disturb
   "176" = {
-    enabled = true;
+    enabled = false;
     value = {
       type = "SAE1.0";
       parameters = [32 54 1048592];
@@ -355,7 +355,7 @@
     };
   }; # window tiling
   "237" = {
-    enabled = true;
+    enabled = false;
     value = {
       type = "standard";
       parameters = [65535 126 9437184];
