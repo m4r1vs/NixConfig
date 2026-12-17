@@ -168,6 +168,25 @@ in {
             example = {initial_class = "^(signal)$";};
             description = "How to recognise the app's windows (the match of a window rule). With it they always open on the workspace, not only at login.";
           };
+          darwin = mkOption {
+            type = types.nullOr (types.submodule {
+              options = {
+                app = mkOption {
+                  type = types.str;
+                  example = "^Signal$";
+                  description = "A regex for the app name yabai reports. Its windows always open on the Space of the same number as `workspace`.";
+                };
+                bundle = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  example = "/Applications/Signal.app";
+                  description = "The app bundle opened in the background at login: an absolute path, or a name inside home-manager's apps directory. Null starts nothing.";
+                };
+              };
+            });
+            default = null;
+            description = "The same app on macOS (nixbook), where yabai pins it to a Space and a launchd agent starts it. Null leaves it alone there.";
+          };
         };
       });
       default = [
@@ -175,31 +194,54 @@ in {
           command = "${getExe pkgs.signal-desktop} --ozone-platform-hint=auto";
           workspace = 9;
           match.initial_class = "^(signal)$";
+          darwin = {
+            app = "^Signal$";
+            bundle = "/Applications/Signal.app";
+          };
         }
         {
           command = "${getExe pkgs.whatsapp-electron} --ozone-platform-hint=auto";
           workspace = 9;
           match.initial_title = "^(WhatsApp Electron)(.*)$";
+          darwin = {
+            # The Mac App Store build prefixes its name with an invisible U+200E
+            app = "WhatsApp$";
+            bundle = "/Applications/WhatsApp.app";
+          };
         }
-        {
+        (let
+          startSlack = systemArgs.useWorkProfileByDefault;
+        in {
           # Started on the work machine only, kept on its workspace everywhere
           command =
-            if systemArgs.useWorkProfileByDefault
+            if startSlack
             then getExe pkgs.slack
             else null;
           workspace = 4;
           match.initial_class = "^(slack)$";
-        }
+          darwin = {
+            app = "^Slack$";
+            bundle =
+              if startSlack
+              then "/Applications/Slack.app"
+              else null;
+          };
+        })
         {
           command = "${getExe pkgs.obsidian} --ozone-platform-hint=auto";
           workspace = 3;
           match.initial_class = "^(md.obsidian.Obsidian)$";
+          darwin = {
+            app = "^Obsidian$";
+            bundle = "Obsidian.app";
+          };
         }
         {
           # Not started at login; kept on workspace 6 when opened manually
           command = null;
           workspace = 6;
           match.initial_class = "^(spotify)$";
+          darwin.app = "^Spotify$";
         }
         {
           # Started hidden in special:spotify_player via its window rule below
@@ -212,6 +254,10 @@ in {
           command = getExe pkgs.ghostty;
           workspace = 2;
           match.initial_class = "^(ghostty.default)$";
+          darwin = {
+            app = "^Ghostty$";
+            bundle = "Ghostty.app";
+          };
         }
         {
           command = concatStringsSep " " ([browser.exe] ++ optional browser.supportsProfiles "--profile-directory=Default" ++ browser.args);
@@ -223,6 +269,7 @@ in {
             // optionalAttrs (browser.name == "zen") {
               initial_title = "^(Zen Browser)";
             };
+          inherit (browser) darwin;
         }
       ];
       description = ''

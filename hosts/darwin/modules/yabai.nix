@@ -35,6 +35,13 @@ with lib; let
 
     yabai -m window --move "abs:$x:$y" && yabai -m window --resize "abs:$w:$h"
   '';
+  # The apps Hyprland keeps on a numbered workspace open on the same Space
+  # here. Scratchpads are Ghostty windows too, so they are left out.
+  spaceRules =
+    concatMapStrings (app: ''
+      yabai -m rule --add app=${escapeShellArg app.darwin.app} title!="^scratchpad_" space=${toString app.workspace}
+    '') (filter (app: app.darwin != null && isInt app.workspace)
+      config.home-manager.users.${systemArgs.username}.programs.configured.hyprland.startupApps);
 in {
   options.services.configured.yabai = {
     enable = mkEnableOption "Enable the Yabai tiling WM for MacOS";
@@ -48,7 +55,8 @@ in {
         config = {
           focus_follows_mouse = "autofocus";
           mouse_modifier = "fn";
-          layout = "bsp";
+          # Only Space 7 tiles (set below)
+          layout = "float";
           mouse_follows_focus = "off";
           window_placement = "second_child";
           window_opacity = "on";
@@ -75,6 +83,7 @@ in {
             yabai -m rule --add title="^scratchpad_yazi$" scratchpad=yazi grid=11:11:1:1:9:9
             yabai -m rule --add title="^scratchpad_spotify$" scratchpad=spotify grid=11:11:2:1:7:9
 
+            ${spaceRules}
             yabai -m space 1 --label Internet
             yabai -m space 2 --label Terminal
             yabai -m space 3 --label Obsidian
@@ -99,12 +108,7 @@ in {
               done
             fi
 
-            yabai -m space 4 --layout float
-            yabai -m space 5 --layout float
-            yabai -m space 6 --layout float
-            yabai -m space 7 --layout float
-            yabai -m space 8 --layout float
-            yabai -m space 9 --layout float
+            yabai -m space 7 --layout bsp
 
             while true; do
               yabai -m config focus_follows_mouse autofocus

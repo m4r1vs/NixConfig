@@ -414,6 +414,7 @@ in {
       netbird.enable = true; # VPN daemon (log in once with `netbird up`)
       configured = {
         yabai.enable = true;
+        startup-apps.enable = true;
         spotlight = let
           home = "/Users/${systemArgs.username}";
         in {

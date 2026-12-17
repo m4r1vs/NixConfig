@@ -38,7 +38,9 @@ with lib; let
   (Helium keeps Chromium's "chrome-" prefix for --app windows and its
   "chromium" MPRIS name; Zen uses a single Firefox-based profile with Spaces
   and Containers instead of Chromium --profile-directory= flags). `titleSuffix`
-  is what the browser appends to a page title in its window title.
+  is what the browser appends to a page title in its window title. `darwin` is
+  the app name yabai reports and the bundle on macOS (see the `darwin` field of
+  programs.configured.hyprland.startupApps).
   */
   browsers = {
     zen = {
@@ -54,6 +56,10 @@ with lib; let
       desktopEntry = "zen-beta";
       secondaryDesktopEntry = null;
       supportsProfiles = false;
+      darwin = {
+        app = "^Zen$";
+        bundle = "Zen Browser (Beta).app";
+      };
       icons = {
         personal = "zen-browser";
         work = "zen-browser";
@@ -73,6 +79,10 @@ with lib; let
       desktopEntry = "helium";
       secondaryDesktopEntry = "helium-secondary";
       supportsProfiles = true;
+      darwin = {
+        app = "^Helium$";
+        bundle = "/Applications/Helium.app";
+      };
       icons = {
         personal = "helium";
         work = "helium";
