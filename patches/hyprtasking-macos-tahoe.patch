@@ -1511,7 +1511,7 @@ index 94513c2..d75adb1 100644
 +void register_vertical_gesture() {
 +    if (!g_pTrackpadGestures)
 +        return;
-+    g_pTrackpadGestures->removeGesture(
++    (void)g_pTrackpadGestures->removeGesture(
 +        3,
 +        TRACKPAD_GESTURE_DIR_VERTICAL,
 +        Input::HL_MODIFIER_NONE,
@@ -1709,7 +1709,7 @@ index 94513c2..d75adb1 100644
  
  APICALL EXPORT void PLUGIN_EXIT() {
 +    if (g_pTrackpadGestures)
-+        g_pTrackpadGestures->removeGesture(
++        (void)g_pTrackpadGestures->removeGesture(
 +            3,
 +            TRACKPAD_GESTURE_DIR_VERTICAL,
 +            Input::HL_MODIFIER_NONE,
