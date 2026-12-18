@@ -324,6 +324,8 @@ in {
 
           ensure_hypr_env
           hyprctl eval 'hl.config({ animations = { enabled = false }, decoration = { rounding = 0, dim_inactive = false, inactive_opacity = 1.0, shadow = { enabled = false }, blur = { enabled = false } }, general = { gaps_in = 0, gaps_out = 0 } })' >/dev/null 2>&1 || true
+          # zoomed-out workspace rules override gaps_out; the reload on exit restores them
+          hyprctl eval 'if zoomed_out ~= nil then zoomed_out.suspend(true) end' >/dev/null 2>&1 || true
 
           ${lib.optionalString hasHyprsunset ''
           local nightlight_state="$RUNTIME_DIR/nightlight-state"

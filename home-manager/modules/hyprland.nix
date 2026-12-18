@@ -40,6 +40,7 @@ with lib; let
     inherit lib;
     inherit (cfg.lgUltragear) modes;
   };
+  zoomedOut = import ../zoomedOut.nix;
   # pamixer stops at 100% unless it is told to boost
   boost = cfg.maxVolume > 100;
   volumeUp = "${pkgs.pamixer}/bin/pamixer ${optionalString boost "--allow-boost --set-limit ${toString cfg.maxVolume} "}-i 5";
@@ -289,6 +290,15 @@ in {
       description = "How far the volume keys and the Waybar scroll wheel may raise the volume, in percent.";
     };
     powerMenuExit = mkEnableOption "a power menu entry that ends the Hyprland session and returns to the login screen";
+    zoomedOut.auto = mkOption {
+      type = types.bool;
+      default = host.isDev;
+      description = ''
+        Zoom out every workspace on a display at least 2560 logical px wide
+        and workspaces 4 to 8 on other displays (see home-manager/zoomedOut.nix).
+        Without it, workspaces only zoom out with SUPER+G.
+      '';
+    };
     hyprtasking = {
       enable = mkOption {
         type = types.bool;
@@ -876,7 +886,7 @@ in {
 
             (bindd "SUPER + Return" "Open Ghostty Terminal Emulator" (exec (lib.getExe pkgs.ghostty)))
             (bindd "SUPER + F" "Toggle fullscreen" "hl.dsp.window.fullscreen()")
-            (bindd "SUPER + g" "Toggle Hyprland zoomed out mode" (exec "${scripts.toggle-hypr-zoomed-out}"))
+            (bindd "SUPER + g" "Toggle zoomed out mode on this workspace" "function() zoomed_out.toggle() end")
             (bindd "SUPER + d" "Rofi search" (exec "${scripts.rofi-launch} search"))
             (bindd "SUPER + s" "Simple Screenshot" (exec "${scripts.screenshot}"))
           ]
@@ -1278,6 +1288,367 @@ in {
             end
             hl.dispatch(hl.dsp.focus({ window = w }))
           end)
+        ''
+        # Zoomed-out mode (SUPER+G, sizes and defaults in home-manager/zoomedOut.nix):
+        # per workspace, gaps_out shrinks its tiled area to the rectangle for its
+        # display and tiled-window count. One workspace rule per workspace and
+        # count tier (r[id-id]w[tvN]) so Hyprland follows the window count itself.
+        # When a zoomed-out workspace reaches 2 or 3 tiled windows (or moves to
+        # another display), sync() also sets the tier's dwindle splits once, so
+        # splits dragged by hand stay until the count changes again.
+        # A toggle is kept (also across `hyprctl reload`) until the workspace
+        # moves to another monitor. Game mode calls zoomed_out.suspend(true).
+        # lua
+        + ''
+
+          zoomed_out = {
+            sizes = ${toLua zoomedOut.hyprland},
+            high_res_min_width = ${toString zoomedOut.highResMinWidth},
+            auto = ${boolToString cfg.zoomedOut.auto},
+            default_on = {},
+            min_gap = 8,
+            tiers = { "w[tv1]", "w[tv2]", "w[tv3-999]" },
+            state_file = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/hypr-zoomed-out",
+            overrides = {},
+            rules = {},
+            -- per workspace id: the tier and display its layout was last set for
+            layouts = {},
+            suspended = false,
+            seeding = false,
+            pending = 0,
+          }
+          for _, id in ipairs(${toLua zoomedOut.defaultOnWorkspaces}) do
+            zoomed_out.default_on[id] = true
+          end
+
+          do
+            local f = io.open(zoomed_out.state_file, "r")
+            if f ~= nil then
+              for line in f:lines() do
+                local id, monitor, state = line:match("^(%-?%d+) (%S+) (%a+)$")
+                if id ~= nil then
+                  zoomed_out.overrides[tonumber(id)] = { on = state == "on", monitor = monitor }
+                end
+              end
+              f:close()
+            end
+          end
+
+          local function zo_save()
+            local f = io.open(zoomed_out.state_file, "w")
+            if f == nil then
+              return
+            end
+            for id, o in pairs(zoomed_out.overrides) do
+              f:write(string.format("%d %s %s\n", id, o.monitor, o.on and "on" or "off"))
+            end
+            f:close()
+          end
+
+          local function zo_logical_size(m)
+            local w, h = m.width / m.scale, m.height / m.scale
+            if (m.transform or 0) % 2 == 1 then
+              w, h = h, w
+            end
+            return math.floor(w + 0.5), math.floor(h + 0.5)
+          end
+
+          -- The rectangles for a display: its own entry, or the closest one scaled to it
+          local function zo_rects(w, h)
+            local exact = zoomed_out.sizes[w .. "x" .. h]
+            if exact ~= nil then
+              return exact
+            end
+            local best, best_w, best_h, best_d
+            for key, rects in pairs(zoomed_out.sizes) do
+              local kw, kh = key:match("^(%d+)x(%d+)$")
+              kw, kh = tonumber(kw), tonumber(kh)
+              local d = math.abs(kw - w) + math.abs(kh - h)
+              if best_d == nil or d < best_d or (d == best_d and key < best_w .. "x" .. best_h) then
+                best, best_w, best_h, best_d = rects, kw, kh, d
+              end
+            end
+            local scaled = {}
+            for i, r in ipairs(best) do
+              scaled[i] = {
+                x = math.floor(r.x * w / best_w + 0.5),
+                y = math.floor(r.y * h / best_h + 0.5),
+                w = math.floor(r.w * w / best_w + 0.5),
+                h = math.floor(r.h * h / best_h + 0.5),
+                split = r.split,
+                stackSplit = r.stackSplit,
+              }
+            end
+            return scaled
+          end
+
+          -- gaps_out counts from the edge of what bars reserve, the rectangle from the display's
+          local function zo_gaps(r, w, h, reserved)
+            reserved = type(reserved) == "table" and reserved or {}
+            local function gap(v, res)
+              return math.max(zoomed_out.min_gap, math.floor(v - (res or 0) + 0.5))
+            end
+            return {
+              top = gap(r.y, reserved.top),
+              right = gap(w - r.x - r.w, reserved.right),
+              bottom = gap(h - r.y - r.h, reserved.bottom),
+              left = gap(r.x, reserved.left),
+            }
+          end
+
+          local function zo_is_on(ws, monitor, width)
+            local o = zoomed_out.overrides[ws.id]
+            if o ~= nil then
+              if o.monitor == monitor.name then
+                return o.on
+              end
+              zoomed_out.overrides[ws.id] = nil
+              zoomed_out.dirty = true
+            end
+            return zoomed_out.auto and (width >= zoomed_out.high_res_min_width or zoomed_out.default_on[ws.id] == true)
+          end
+
+          local function zo_regular(ws)
+            return ws ~= nil and not ws.special and ws.id ~= nil and ws.id > 0 and ws.monitor ~= nil
+          end
+
+          local function zo_tiled(ws)
+            local out = {}
+            for _, w in ipairs(hl.get_windows({ workspace = ws, floating = false })) do
+              if w.mapped and not w.hidden then
+                table.insert(out, w)
+              end
+            end
+            return out
+          end
+
+          local function zo_near(a, b)
+            return math.abs(a - b) <= 1
+          end
+
+          -- The share of `first` in the dwindle node it splits with `second` along axis "x" or "y"
+          local function zo_share(first, second, axis)
+            local gap = second.at[axis] - (first.at[axis] + first.size[axis])
+            return (first.size[axis] + gap / 2) / (second.at[axis] + second.size[axis] - first.at[axis])
+          end
+
+          -- splitratio only changes the focused window's node, by a delta (1.0 = even)
+          local function zo_set_split(w, current, target)
+            hl.dispatch(hl.dsp.focus({ window = w }))
+            hl.dispatch(hl.dsp.layout(string.format("splitratio %.4f", 2 * (target - current))))
+          end
+
+          local function zo_layout_steps(ws, spec)
+            local wins = zo_tiled(ws)
+            if spec.split == nil or #wins < 2 or #wins > 3 or (#wins == 3 and spec.stackSplit == nil) then
+              return
+            end
+            if #wins == 2 then
+              local a, b = wins[1], wins[2]
+              if b.at.x < a.at.x then
+                a, b = b, a
+              end
+              if zo_near(a.at.y, b.at.y) then
+                zo_set_split(a, zo_share(a, b, "x"), spec.split)
+              end
+              return
+            end
+            -- 3 windows: one over the full height on the left, two stacked on the right
+            local x0, y0, x1, y1
+            local function refresh()
+              wins = zo_tiled(ws)
+              x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+              for _, w in ipairs(wins) do
+                x0, y0 = math.min(x0, w.at.x), math.min(y0, w.at.y)
+                x1, y1 = math.max(x1, w.at.x + w.size.x), math.max(y1, w.at.y + w.size.y)
+              end
+            end
+            local function find(pred)
+              for _, w in ipairs(wins) do
+                if pred(w) then
+                  return w
+                end
+              end
+            end
+            local function full_height(w)
+              return zo_near(w.at.y, y0) and zo_near(w.at.y + w.size.y, y1)
+            end
+            refresh()
+            local tall = find(full_height)
+            if tall == nil then
+              local wide = find(function(w)
+                return zo_near(w.at.x, x0) and zo_near(w.at.x + w.size.x, x1)
+              end)
+              if wide == nil then
+                return
+              end
+              hl.dispatch(hl.dsp.focus({ window = wide }))
+              hl.dispatch(hl.dsp.layout("togglesplit"))
+              refresh()
+              tall = find(full_height)
+              if tall == nil then
+                return
+              end
+            end
+            local tall_address = tall.address
+            local function others()
+              local list = {}
+              for _, w in ipairs(wins) do
+                if w.address == tall_address then
+                  tall = w
+                else
+                  table.insert(list, w)
+                end
+              end
+              table.sort(list, function(a, b)
+                return a.at.y < b.at.y or (a.at.y == b.at.y and a.at.x < b.at.x)
+              end)
+              return list
+            end
+            if not zo_near(tall.at.x, x0) then
+              hl.dispatch(hl.dsp.focus({ window = tall }))
+              hl.dispatch(hl.dsp.layout("swapsplit"))
+              refresh()
+            end
+            local stack = others()
+            if #stack ~= 2 then
+              return
+            end
+            if zo_near(stack[1].at.y, stack[2].at.y) then
+              hl.dispatch(hl.dsp.focus({ window = stack[1] }))
+              hl.dispatch(hl.dsp.layout("togglesplit"))
+              refresh()
+              stack = others()
+            end
+            zo_set_split(tall, zo_share(tall, stack[1], "x"), spec.split)
+            refresh()
+            stack = others()
+            zo_set_split(stack[1], zo_share(stack[1], stack[2], "y"), spec.stackSplit)
+          end
+
+          local function zo_apply_layout(ws, spec)
+            local no_warps = hl.get_config("cursor.no_warps")
+            local active = hl.get_active_window()
+            hl.config({ cursor = { no_warps = true } })
+            pcall(zo_layout_steps, ws, spec)
+            if active ~= nil then
+              hl.dispatch(hl.dsp.focus({ window = active }))
+            end
+            hl.config({ cursor = { no_warps = no_warps == true } })
+          end
+
+          function zoomed_out.sync()
+            local wanted = {}
+            local layouts = {}
+            local to_layout = {}
+            if not zoomed_out.suspended then
+              for _, ws in ipairs(hl.get_workspaces()) do
+                if zo_regular(ws) then
+                  local m = ws.monitor
+                  local w, h = zo_logical_size(m)
+                  if zo_is_on(ws, m, w) then
+                    local rects = zo_rects(w, h)
+                    local count = #zo_tiled(ws)
+                    local layout = string.format("%d@%dx%d", math.min(count, #rects), w, h)
+                    layouts[ws.id] = layout
+                    if zoomed_out.layouts[ws.id] ~= layout and not zoomed_out.seeding and (count == 2 or count == 3) then
+                      table.insert(to_layout, { ws = ws, spec = rects[count] or rects[#rects] })
+                    end
+                    for tier, selector in ipairs(zoomed_out.tiers) do
+                      local gaps = zo_gaps(rects[math.min(tier, #rects)], w, h, m.reserved)
+                      local key = string.format("%d:%d:%d:%d:%d:%d", ws.id, tier, gaps.top, gaps.right, gaps.bottom, gaps.left)
+                      wanted[key] = true
+                      if zoomed_out.rules[key] == nil then
+                        zoomed_out.rules[key] = hl.workspace_rule({
+                          workspace = string.format("r[%d-%d]%s", ws.id, ws.id, selector),
+                          gaps_out = gaps,
+                          animation = "slidefade 15%",
+                          enabled = false,
+                        })
+                      end
+                    end
+                  end
+                end
+              end
+            end
+            -- disable before enabling, so a workspace never has two rules for one tier
+            for key, rule in pairs(zoomed_out.rules) do
+              if not wanted[key] and rule:is_enabled() then
+                rule:set_enabled(false)
+              end
+            end
+            for key in pairs(wanted) do
+              if not zoomed_out.rules[key]:is_enabled() then
+                zoomed_out.rules[key]:set_enabled(true)
+              end
+            end
+            zoomed_out.layouts = layouts
+            for _, item in ipairs(to_layout) do
+              zo_apply_layout(item.ws, item.spec)
+            end
+            if zoomed_out.dirty then
+              zoomed_out.dirty = false
+              zo_save()
+            end
+          end
+
+          -- Window events come in bursts and before the new layout settles
+          function zoomed_out.schedule()
+            zoomed_out.pending = zoomed_out.pending + 1
+            local pending = zoomed_out.pending
+            zoomed_out.timer = hl.timer(function()
+              if pending == zoomed_out.pending then
+                zoomed_out.sync()
+              end
+            end, { timeout = 60, type = "oneshot" })
+          end
+
+          -- Records the current tiers without setting layouts, so a reload keeps hand-made splits
+          local function zo_seed()
+            zoomed_out.seeding = true
+            pcall(zoomed_out.sync)
+            zoomed_out.seeding = false
+          end
+
+          function zoomed_out.toggle()
+            local ws = hl.get_active_workspace()
+            if not zo_regular(ws) then
+              return
+            end
+            local w = zo_logical_size(ws.monitor)
+            zoomed_out.overrides[ws.id] = { on = not zo_is_on(ws, ws.monitor, w), monitor = ws.monitor.name }
+            zoomed_out.dirty = true
+            zoomed_out.sync()
+          end
+
+          function zoomed_out.suspend(suspended)
+            zoomed_out.suspended = suspended
+            zoomed_out.sync()
+          end
+
+          hl.on("hyprland.start", zo_seed)
+          hl.on("config.reloaded", zo_seed)
+          for _, event in ipairs({ "window.open", "window.close", "window.move_to_workspace", "window.update_state" }) do
+            hl.on(event, function()
+              zoomed_out.schedule()
+            end)
+          end
+          for _, event in ipairs({
+            "workspace.created",
+            "workspace.removed",
+            "workspace.move_to_monitor",
+            "monitor.added",
+            "monitor.removed",
+            "monitor.layout_changed",
+            "layer.opened",
+            "layer.closed",
+          }) do
+            hl.on(event, function()
+              zoomed_out.sync()
+            end)
+          end
+          -- A reload runs this file again in a fresh state, after the workspaces exist
+          zo_seed()
         '';
     };
   };

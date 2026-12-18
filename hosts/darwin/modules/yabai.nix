@@ -13,66 +13,239 @@ with lib; let
       yabai -m window --focus mouse 2>/dev/null || true
     fi
   '';
-  # Hyprland's SUPER+G ("zoomed out": large outer gaps) per Space: on a tiled
-  # Space, padding shrinks the tiled area to a fixed rectangle, 70,90 from the
-  # display's corner: 1200x1020 on displays up to 1800 wide, and on larger
-  # ones 1907x1236 per 2560x1440, scaled with the display. Pressing again
-  # restores the default padding. On a floating Space the focused window is
-  # put into that rectangle. `zoomed_out on <space>` only zooms out (startup).
+  # Hyprland's SUPER+G ("zoomed out") per Space, sizes and defaults in
+  # home-manager/zoomedOut.nix: padding shrinks a tiled Space to the rectangle
+  # for its display and number of tiled windows. Spaces on a display at least
+  # highResMinWidth wide, and defaultOnWorkspaces elsewhere, are zoomed out
+  # unless toggled; a toggle lasts until the Space moves to another display.
+  # On a floating Space, toggle puts the focused window into the rectangle.
+  #   zoomed_out [toggle [space]]  flip the Space's state
+  #   zoomed_out sync              re-pad every Space (window/Space signals)
+  #   zoomed_out refresh           re-read the menu bar/Dock insets, then sync
+  # When a zoomed-out Space reaches 2 or 3 tiled windows (or moves to another
+  # display), sync also sets the tier's splits once; splits dragged by hand
+  # stay until the count changes again.
+  zoomedOutSizes = let
+    zoomedOut = import ../../../home-manager/zoomedOut.nix;
+  in
+    pkgs.writeText "zoomed-out.json" (builtins.toJSON {
+      inherit (zoomedOut) highResMinWidth defaultOnWorkspaces;
+      sizes = zoomedOut.yabai;
+    });
   zoomedOut = pkgs.writeShellScript "zoomed_out" ''
     jq=${pkgs.jq}/bin/jq
     mode=''${1:-toggle}
-    space=$(yabai -m query --spaces --space ''${2:-}) || exit 1
-    index=$(printf '%s' "$space" | "$jq" -r .index)
-    type=$(printf '%s' "$space" | "$jq" -r .type)
-    set -- $(
-      yabai -m query --displays --space "$index" |
-        "$jq" -r '.frame | "\(.x | round) \(.y | round) \(.w | round) \(.h | round)"'
-    )
-    [ "$#" -eq 4 ] || exit 1
-    dx=$1 dy=$2 dw=$3 dh=$4
-
-    x=70
-    y=90
-    if [ "$dw" -le 1800 ]; then
-      w=1200
-      h=1020
-    else
-      w=$(((dw * 1907 + 1280) / 2560))
-      h=$(((dh * 1236 + 720) / 1440))
-    fi
-
-    if [ "$mode" = toggle ] && [ "$type" != bsp ]; then
-      yabai -m window --move "abs:$((dx + x)):$((dy + y))" && exec yabai -m window --resize "abs:$w:$h"
-    fi
-
-    left_default=$(yabai -m config left_padding)
-    if [ "$mode" = toggle ] && [ "$(yabai -m config --space "$index" left_padding)" != "$left_default" ]; then
-      exec yabai -m space "$index" --padding \
-        "abs:$(yabai -m config top_padding):$(yabai -m config bottom_padding):$left_default:$(yabai -m config right_padding)"
-    fi
+    dir=/tmp/yabai-zoomed-out-$(id -u)
+    overrides=$dir/overrides # <space uuid> <display uuid> on|off
+    applied=$dir/applied     # <space uuid> <padding> <tier@display|off> as last set by sync
+    insets=$dir/insets.json
+    lock=$dir/lock
+    rerun=$dir/rerun
+    pending=$dir/pending     # toggles to merge into overrides under the lock
+    # $dir/sizes.json, if present, replaces the built-in sizes (for tuning)
+    sizes=$dir/sizes.json
+    [ -s "$sizes" ] || sizes=${zoomedOutSizes}
+    mkdir -p "$dir" && touch "$overrides" "$applied" || exit 1
 
     # yabai pads from the visible frame (below the menu bar, beside a shown
-    # Dock); read its insets from AppKit for the screen of this Space
-    set -- $(
+    # Dock); AppKit knows its insets per screen, matched to yabai by x and width
+    read_insets() {
       /usr/bin/osascript -l JavaScript -e '
         ObjC.import("AppKit");
-        function run(argv) {
-          const screens = $.NSScreen.screens;
+        function run() {
+          const screens = $.NSScreen.screens, out = [];
           for (let i = 0; i < screens.count; i++) {
             const f = screens.objectAtIndex(i).frame, v = screens.objectAtIndex(i).visibleFrame;
-            if (Math.round(f.origin.x) == argv[0] && Math.round(f.size.width) == argv[1])
-              return [f.origin.y + f.size.height - v.origin.y - v.size.height, v.origin.y - f.origin.y,
-                      v.origin.x - f.origin.x, f.origin.x + f.size.width - v.origin.x - v.size.width]
-                .map(Math.ceil).join(" ");
+            out.push({
+              x: Math.round(f.origin.x), w: Math.round(f.size.width),
+              top: Math.ceil(f.origin.y + f.size.height - v.origin.y - v.size.height),
+              bottom: Math.ceil(v.origin.y - f.origin.y),
+              left: Math.ceil(v.origin.x - f.origin.x),
+              right: Math.ceil(f.origin.x + f.size.width - v.origin.x - v.size.width)
+            });
           }
-          return "0 0 0 0";
-        }' "$dx" "$dw" 2>/dev/null
-    )
-    [ "$#" -eq 4 ] || set -- 0 0 0 0
-    clamp() { [ "$1" -gt 0 ] && echo "$1" || echo 0; }
-    exec yabai -m space "$index" --padding \
-      "abs:$(clamp $((y - $1))):$(clamp $((dh - y - h - $2))):$(clamp $((x - $3))):$(clamp $((dw - x - w - $4)))"
+          return JSON.stringify(out);
+        }' >"$insets.tmp" 2>/dev/null && mv "$insets.tmp" "$insets"
+    }
+
+    # Prints, for every Space:
+    #   O <space uuid> <display uuid> on|off   an override still valid
+    #   S <space uuid> on|off <type> <x> <y> <w> <h>   state, 1-window rect (global)
+    #   P <space uuid> <index> <padding>       padding wanted on a tiled Space
+    # yabai at times cuts whole-list queries off after "["; then assemble the
+    # list one display at a time
+    query_list() {
+      list=$(yabai -m query "--$1") &&
+        printf '%s' "$list" | "$jq" -e 'type == "array"' >/dev/null 2>&1 &&
+        { printf '%s' "$list"; return 0; }
+      i=1
+      while item=$(yabai -m query "--$1" --display "$i" 2>/dev/null); do
+        printf '%s\n' "$item"
+        i=$((i + 1))
+      done | "$jq" -se 'if length > 0 and (.[0] | type == "array") then add else . end'
+    }
+
+    # The windows that share a tiled Space's area
+    tiled='.subrole == "AXStandardWindow" and ."root-window" and (."is-floating" | not)
+      and (."is-minimized" | not) and (."is-hidden" | not) and .scratchpad == ""'
+
+    # The 3-window shape of a Space: <window over the full height|-> <window over
+    # the full width|-> <full-height one on the left 0|1> <upper of the other
+    # two|-> <other two side by side 0|1>
+    shape() {
+      yabai -m query --windows --space "$1" | "$jq" -r '
+        def near($a; $b): ($a - $b) * ($a - $b) <= 1;
+        [.[] | select('"$tiled"') | .id as $id | .frame
+          | {id: $id, x: (.x | round), y: (.y | round), r: (.x + .w | round), b: (.y + .h | round)}] as $w
+        | ($w | map(.x) | min) as $x0 | ($w | map(.r) | max) as $x1
+        | ($w | map(.y) | min) as $y0 | ($w | map(.b) | max) as $y1
+        | (first($w[] | select(near(.y; $y0) and near(.b; $y1))) // null) as $tall
+        | (first($w[] | select(near(.x; $x0) and near(.r; $x1))) // null) as $wide
+        | ([$w[] | select(.id != ($tall.id // -1))] | sort_by(.y, .x)) as $rest
+        | "\($tall.id // "-") \($wide.id // "-") \(if $tall != null and near($tall.x; $x0) then 1 else 0 end)"
+          + " \($rest[0].id // "-") \(if ($rest | length) == 2 and near($rest[0].y; $rest[1].y) then 1 else 0 end)"'
+    }
+
+    # Sets the splits of a tier: 2 windows side by side, or 3 with one over
+    # the full height on the left and two stacked on the right
+    apply_layout() { # <space index> <count> <split> <stack split>
+      space=$1 split=$3 stack=$4
+      if [ "$2" = 2 ]; then
+        id=$(yabai -m query --windows --space "$space" |
+          "$jq" -r "[.[] | select($tiled) | select(.\"split-child\" == \"first_child\")][0].id // empty")
+        [ -z "$id" ] || yabai -m window "$id" --ratio "abs:$split"
+        return
+      fi
+      [ "$stack" != - ] || return
+      set -- $(shape "$space")
+      if [ "$1" = - ]; then
+        [ "$2" != - ] || return
+        yabai -m window "$2" --toggle split
+        set -- $(shape "$space")
+        [ "$1" != - ] || return
+      fi
+      if [ "$3" = 0 ]; then
+        yabai -m space "$space" --mirror y-axis
+        set -- $(shape "$space")
+      fi
+      if [ "$5" = 1 ]; then
+        yabai -m window "$4" --toggle split
+        set -- $(shape "$space")
+      fi
+      yabai -m window "$1" --ratio "abs:$split"
+      yabai -m window "$4" --ratio "abs:$stack"
+    }
+
+    # Also prints, per tiled Space:
+    #   P <space uuid> <index> <padding> <tier@display|off> <tiled windows> <split|-> <stack split|->
+    plan() {
+      spaces=$(query_list spaces) &&
+        displays=$(query_list displays) &&
+        windows=$(yabai -m query --windows) || return 1
+      if ! [ -s "$insets" ] || ! "$jq" -e --argjson d "$displays" \
+        'all($d[]; .frame as $f | any(.[]; .x == ($f.x | round) and .w == ($f.w | round)))' "$insets" >/dev/null 2>&1; then
+        read_insets
+      fi
+      "$jq" -nr \
+        --argjson spaces "$spaces" --argjson displays "$displays" --argjson windows "$windows" \
+        --slurpfile cfg "$sizes" --slurpfile insets "$insets" --rawfile ov "$overrides" \
+        --argjson pad "[$(yabai -m config top_padding),$(yabai -m config bottom_padding),$(yabai -m config left_padding),$(yabai -m config right_padding)]" '
+        def abs: if . < 0 then -. else . end;
+        def rects($w; $h):
+          $cfg[0].sizes["\($w)x\($h)"] // (
+            [$cfg[0].sizes | to_entries[] | (.key | split("x") | map(tonumber)) as [$kw, $kh]
+              | {r: .value, $kw, $kh, d: (($kw - $w | abs) + ($kh - $h | abs))}]
+            | min_by(.d) as $b
+            | $b.r | map(. + {x: (.x * $w / $b.kw | round), y: (.y * $h / $b.kh | round),
+                              w: (.w * $w / $b.kw | round), h: (.h * $h / $b.kh | round)}));
+        ($ov | split("\n") | map(select(length > 0) | split(" ")
+          | {key: .[0], value: {display: .[1], on: (.[2] == "on")}}) | from_entries) as $o
+        | $spaces[] | . as $s
+        | ($displays[] | select(.index == $s.display)) as $d
+        | ($d.frame | {x: (.x | round), y: (.y | round), w: (.w | round), h: (.h | round)}) as $f
+        | ($o[$s.uuid] | if . != null and .display == $d.uuid then . else null end) as $override
+        | (if $override != null then $override.on
+           else $f.w >= $cfg[0].highResMinWidth or ($cfg[0].defaultOnWorkspaces | index($s.index)) != null end) as $on
+        | rects($f.w; $f.h) as $rects
+        | (if $override != null then "O \($s.uuid) \($d.uuid) \(if $on then "on" else "off" end)" else empty end),
+          "S \($s.uuid) \(if $on then "on" else "off" end) \($s.type) \($f.x + $rects[0].x) \($f.y + $rects[0].y) \($rects[0].w) \($rects[0].h)",
+          (select($s.type == "bsp" and ($s."is-native-fullscreen" | not))
+            | ([$windows[] | select(.space == $s.index) | select('"$tiled"')] | length) as $count
+            | ($rects[([$count, 1] | max) - 1] // $rects[-1]) as $r
+            | (first($insets[0][] | select(.x == $f.x and .w == $f.w)) // {top: 0, bottom: 0, left: 0, right: 0}) as $i
+            | (if $on then
+                 [$r.y - $i.top, $f.h - $r.y - $r.h - $i.bottom, $r.x - $i.left, $f.w - $r.x - $r.w - $i.right]
+                 | to_entries | map([.value, $pad[.key]] | max)
+               else $pad end) as $p
+            | "P \($s.uuid) \($s.index) abs:\($p | map(tostring) | join(":"))"
+              + " \(if $on then "\([$count, ($rects | length)] | min)@\($f.w)x\($f.h)" else "off" end)"
+              + " \($count) \($r.split // "-") \($r.stackSplit // "-")")'
+    }
+
+    sync_once() {
+      if [ -s "$pending" ] && mv "$pending" "$pending.work"; then
+        while read -r uuid display state; do
+          { grep -v "^$uuid " "$overrides"; printf "%s %s %s\n" "$uuid" "$display" "$state"; } >"$overrides.tmp" &&
+            mv "$overrides.tmp" "$overrides"
+        done <"$pending.work"
+        rm -f "$pending.work"
+      fi
+      out=$(plan) || return 1
+      printf '%s\n' "$out" | while read -r kind uuid display state; do
+        if [ "$kind" = O ]; then printf "%s %s %s\n" "$uuid" "$display" "$state"; fi
+      done >"$overrides.tmp" && mv "$overrides.tmp" "$overrides"
+      printf '%s\n' "$out" | while read -r kind uuid index padding layout count split stack; do
+        [ "$kind" = P ] || continue
+        set -- $(grep "^$uuid " "$applied")
+        if [ "''${2:-}" != "$padding" ]; then
+          yabai -m space "$index" --padding "$padding" || continue
+        fi
+        if [ "$layout" != off ] && [ "''${3:-}" != "$layout" ] && [ "$split" != - ]; then
+          case $count in 2 | 3) apply_layout "$index" "$count" "$split" "$stack" >/dev/null 2>&1 ;; esac
+        fi
+        printf '%s %s %s\n' "$uuid" "$padding" "$layout"
+      done >"$applied.tmp" && mv "$applied.tmp" "$applied"
+    }
+
+    # Signals come in bursts: one sync at a time, and one more if any
+    # arrived while it ran
+    run_sync() {
+      while :; do
+        if mkdir "$lock" 2>/dev/null; then
+          trap 'rmdir "$lock" 2>/dev/null' EXIT
+          rm -f "$rerun"
+          sync_once
+          rmdir "$lock" 2>/dev/null
+          trap - EXIT
+          [ -e "$rerun" ] || return 0
+        elif [ $(($(date +%s) - $(/usr/bin/stat -f %m "$lock" 2>/dev/null || date +%s))) -gt 10 ]; then
+          rmdir "$lock" 2>/dev/null
+        else
+          touch "$rerun"
+          [ -d "$lock" ] && return 0
+        fi
+      done
+    }
+
+    case $mode in
+      sync) run_sync ;;
+      refresh) rm -f "$insets" && run_sync ;;
+      toggle)
+        space=$(yabai -m query --spaces --space ''${2:-}) || exit 1
+        uuid=$(printf '%s' "$space" | "$jq" -r .uuid)
+        set -- $(plan | grep "^S $uuid ")
+        [ "$#" -eq 8 ] || exit 1
+        state=$3 type=$4 x=$5 y=$6 w=$7 h=$8
+        if [ "$type" != bsp ]; then
+          yabai -m window --move "abs:$x:$y" && exec yabai -m window --resize "abs:$w:$h"
+        fi
+        [ "$state" = on ] && state=off || state=on
+        display=$(yabai -m query --displays --space "$(printf '%s' "$space" | "$jq" -r .index)" | "$jq" -r .uuid)
+        printf "%s %s %s\n" "$uuid" "$display" "$state" >>"$pending"
+        run_sync
+        ;;
+      *) exit 2 ;;
+    esac
   '';
   # The apps Hyprland keeps on a numbered workspace open on the same Space
   # here. Scratchpads are Ghostty windows too, so they are left out.
@@ -181,6 +354,18 @@ in {
             yabai -m signal --add event=window_minimized action="${focusUnderCursor}"
             yabai -m signal --add event=application_hidden action="${focusUnderCursor}"
 
+            # Zoomed-out padding follows the tiled-window count and the display
+            # of each Space (moves between Spaces run it from skhd below)
+            for event in window_created window_destroyed window_minimized window_deminimized \
+              application_hidden application_visible application_terminated \
+              space_created space_destroyed mission_control_exit; do
+              yabai -m signal --add event="$event" label="zoomed_out_$event" action="${zoomedOut} sync"
+            done
+            for event in display_added display_removed display_moved display_resized \
+              menu_bar_hidden_changed dock_did_change_pref system_woke; do
+              yabai -m signal --add event="$event" label="zoomed_out_$event" action="${zoomedOut} refresh"
+            done
+
             TARGET_SPACES=9
             CURRENT_SPACES=$(yabai -m query --spaces | jq 'length')
             if [ "$CURRENT_SPACES" -lt "$TARGET_SPACES" ]; then
@@ -191,10 +376,9 @@ in {
             fi
 
             ${applySpaceRules}
-            # The scratch Spaces start zoomed out (cmd-g toggles)
-            for space in 4 5 6 7 8; do
-              ${zoomedOut} on "$space"
-            done
+            # A restarted yabai starts with default padding everywhere
+            rm -f "/tmp/yabai-zoomed-out-$(id -u)/applied"
+            ${zoomedOut} refresh
             while true; do
               yabai -m config focus_follows_mouse autofocus
               sleep 60
@@ -341,21 +525,21 @@ in {
         lcmd - g : ${zoomedOut}
 
         lcmd + shift - h : yabai -m window --warp west \
-          || yabai -m window --display west && yabai -m display --focus west
+          || yabai -m window --display west && yabai -m display --focus west; ${zoomedOut} sync
 
         lcmd + shift - j : yabai -m window --warp south \
-          || yabai -m window --display south && yabai -m display --focus south
+          || yabai -m window --display south && yabai -m display --focus south; ${zoomedOut} sync
 
         lcmd + shift - k : yabai -m window --warp north \
-          || yabai -m window --display north && yabai -m display --focus north
+          || yabai -m window --display north && yabai -m display --focus north; ${zoomedOut} sync
 
         lcmd + shift - l : yabai -m window --warp east \
-          || yabai -m window --display east && yabai -m display --focus east
+          || yabai -m window --display east && yabai -m display --focus east; ${zoomedOut} sync
 
-        lcmd + lshift - space: yabai -m window --toggle float
-        lcmd + alt - space : yabai -m space --layout "$(yabai -m query --spaces --space | jq -r 'if .type == "bsp" then "float" else "bsp" end')"
+        lcmd + lshift - space: yabai -m window --toggle float; ${zoomedOut} sync
+        lcmd + alt - space : yabai -m space --layout "$(yabai -m query --spaces --space | jq -r 'if .type == "bsp" then "float" else "bsp" end')"; ${zoomedOut} sync
         lcmd + ctrl - t : yabai -m window --toggle split
-        lcmd + shift - n : yabai -m space --display next || yabai -m space --display first
+        lcmd + shift - n : yabai -m space --display next || yabai -m space --display first; ${zoomedOut} sync
 
         lcmd + lshift - f: yabai -m window --toggle native-fullscreen
         lcmd + ctrl - f: yabai -m window --toggle zoom-fullscreen
@@ -365,15 +549,15 @@ in {
 
         lcmd - 0 : yabai -m space --focus "$(yabai -m query --spaces | jq '(map(select(."has-focus" or .focused == 1))[0].index) as $i | if $i < 10 and length > 9 then 10 elif $i >= 10 and $i < length then $i + 1 else 9 end')" && ${focusUnderCursor}
 
-        lcmd + shift - 1 : yabai -m window --space 1 && yabai -m space --focus 1 && ${focusUnderCursor}
-        lcmd + shift - 2 : yabai -m window --space 2 && yabai -m space --focus 2 && ${focusUnderCursor}
-        lcmd + shift - 3 : yabai -m window --space 3 && yabai -m space --focus 3 && ${focusUnderCursor}
-        lcmd + shift - 4 : yabai -m window --space 4 && yabai -m space --focus 4 && ${focusUnderCursor}
-        lcmd + shift - 5 : yabai -m window --space 5 && yabai -m space --focus 5 && ${focusUnderCursor}
-        lcmd + shift - 6 : yabai -m window --space 6 && yabai -m space --focus 6 && ${focusUnderCursor}
-        lcmd + shift - 7 : yabai -m window --space 7 && yabai -m space --focus 7 && ${focusUnderCursor}
-        lcmd + shift - 8 : yabai -m window --space 8 && yabai -m space --focus 8 && ${focusUnderCursor}
-        lcmd + shift - 9 : yabai -m window --space 9 && yabai -m space --focus 9 && ${focusUnderCursor}
+        lcmd + shift - 1 : yabai -m window --space 1 && yabai -m space --focus 1 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + shift - 2 : yabai -m window --space 2 && yabai -m space --focus 2 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + shift - 3 : yabai -m window --space 3 && yabai -m space --focus 3 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + shift - 4 : yabai -m window --space 4 && yabai -m space --focus 4 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + shift - 5 : yabai -m window --space 5 && yabai -m space --focus 5 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + shift - 6 : yabai -m window --space 6 && yabai -m space --focus 6 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + shift - 7 : yabai -m window --space 7 && yabai -m space --focus 7 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + shift - 8 : yabai -m window --space 8 && yabai -m space --focus 8 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + shift - 9 : yabai -m window --space 9 && yabai -m space --focus 9 && ${focusUnderCursor}; ${zoomedOut} sync
 
         lcmd + ctrl - 1 : yabai -m space --focus 10 && ${focusUnderCursor}
         lcmd + ctrl - 2 : yabai -m space --focus 11 && ${focusUnderCursor}
@@ -385,15 +569,15 @@ in {
         lcmd + ctrl - 8 : yabai -m space --focus 17 && ${focusUnderCursor}
         lcmd + ctrl - 9 : yabai -m space --focus 18 && ${focusUnderCursor}
 
-        lcmd + ctrl + shift - 1 : yabai -m window --space 10 && yabai -m space --focus 10 && ${focusUnderCursor}
-        lcmd + ctrl + shift - 2 : yabai -m window --space 11 && yabai -m space --focus 11 && ${focusUnderCursor}
-        lcmd + ctrl + shift - 3 : yabai -m window --space 12 && yabai -m space --focus 12 && ${focusUnderCursor}
-        lcmd + ctrl + shift - 4 : yabai -m window --space 13 && yabai -m space --focus 13 && ${focusUnderCursor}
-        lcmd + ctrl + shift - 5 : yabai -m window --space 14 && yabai -m space --focus 14 && ${focusUnderCursor}
-        lcmd + ctrl + shift - 6 : yabai -m window --space 15 && yabai -m space --focus 15 && ${focusUnderCursor}
-        lcmd + ctrl + shift - 7 : yabai -m window --space 16 && yabai -m space --focus 16 && ${focusUnderCursor}
-        lcmd + ctrl + shift - 8 : yabai -m window --space 17 && yabai -m space --focus 17 && ${focusUnderCursor}
-        lcmd + ctrl + shift - 9 : yabai -m window --space 18 && yabai -m space --focus 18 && ${focusUnderCursor}
+        lcmd + ctrl + shift - 1 : yabai -m window --space 10 && yabai -m space --focus 10 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + ctrl + shift - 2 : yabai -m window --space 11 && yabai -m space --focus 11 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + ctrl + shift - 3 : yabai -m window --space 12 && yabai -m space --focus 12 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + ctrl + shift - 4 : yabai -m window --space 13 && yabai -m space --focus 13 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + ctrl + shift - 5 : yabai -m window --space 14 && yabai -m space --focus 14 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + ctrl + shift - 6 : yabai -m window --space 15 && yabai -m space --focus 15 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + ctrl + shift - 7 : yabai -m window --space 16 && yabai -m space --focus 16 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + ctrl + shift - 8 : yabai -m window --space 17 && yabai -m space --focus 17 && ${focusUnderCursor}; ${zoomedOut} sync
+        lcmd + ctrl + shift - 9 : yabai -m window --space 18 && yabai -m space --focus 18 && ${focusUnderCursor}; ${zoomedOut} sync
       '';
     };
   };
