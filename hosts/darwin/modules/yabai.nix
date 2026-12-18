@@ -336,7 +336,7 @@ in {
 
             yabai -m rule --add title="^scratchpad_yazi$" scratchpad=yazi grid=11:11:1:1:9:9
             yabai -m rule --add title="^scratchpad_spotify$" scratchpad=spotify grid=11:11:2:1:7:9
-            ${optionalString (sideBrowser != null) ''yabai -m rule --add app=${escapeShellArg sideBrowser.darwin.app} subrole="^AXStandardWindow$" scratchpad=${sideBrowser.name} grid=${sideBrowserGrid}''}
+            ${optionalString (sideBrowser != null) ''yabai -m rule --add app=${escapeShellArg sideBrowser.darwin.app} subrole="^AXStandardWindow$" label=side_browser scratchpad=${sideBrowser.name} grid=${sideBrowserGrid}''}
 
             ${spaceRules}
             yabai -m space 1 --label Browser
@@ -376,6 +376,9 @@ in {
             fi
 
             ${applySpaceRules}
+            # A browser window left open across a yabai restart would tile as a
+            # regular window; make it the scratchpad again
+            ${optionalString (sideBrowser != null) "yabai -m rule --apply side_browser"}
             # A restarted yabai starts with default padding everywhere
             rm -f "/tmp/yabai-zoomed-out-$(id -u)/applied"
             ${zoomedOut} refresh
