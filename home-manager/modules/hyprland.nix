@@ -1299,6 +1299,46 @@ in {
             return w ~= nil and (w.initial_class == "hey_computer.answer" or w.class == "hey_computer.answer")
           end
 
+          -- On a display zoomed out by default (zoomedOut.nix), the viewer keeps the
+          -- top and bottom gaps of its 3-window rectangle and uses 40% columns
+          local hc_rules = {}
+          local hc_large = nil
+          local function hc_fit()
+            local special = hl.get_active_special_workspace()
+            if special == nil or special.name ~= hc_special or special.monitor == nil or zoomed_out == nil then
+              return
+            end
+            local gaps, width = zoomed_out.gaps_for(special.monitor, 3)
+            local large = width >= zoomed_out.high_res_min_width
+            local key = large and string.format("%d:%d", gaps.top, gaps.bottom) or nil
+            for k, rule in pairs(hc_rules) do
+              if k ~= key and rule:is_enabled() then
+                rule:set_enabled(false)
+              end
+            end
+            if key ~= nil then
+              if hc_rules[key] == nil then
+                hc_rules[key] = hl.workspace_rule({
+                  workspace = hc_special,
+                  layout = "scrolling",
+                  gaps_out = { top = gaps.top, right = zoomed_out.min_gap, bottom = gaps.bottom, left = zoomed_out.min_gap },
+                })
+              elseif not hc_rules[key]:is_enabled() then
+                hc_rules[key]:set_enabled(true)
+              end
+            end
+            -- only when the kind of display changes, so columns resized by hand stay
+            if large ~= hc_large then
+              hc_large = large
+              local share = large and 0.4 or 0.5
+              hl.config({ scrolling = { column_width = share } })
+              hl.dispatch(hl.dsp.layout(string.format("colresize all %.2f", share)))
+            end
+          end
+          hl.on("workspace.special_active", function()
+            pcall(hc_fit)
+          end)
+
           hl.on("window.open", function(w)
             if not is_hc_viewer(w) then
               return
@@ -1632,6 +1672,13 @@ in {
             zoomed_out.seeding = true
             pcall(zoomed_out.sync)
             zoomed_out.seeding = false
+          end
+
+          -- The gaps_out that fit a workspace on monitor m to the rectangle for `tier` windows
+          function zoomed_out.gaps_for(m, tier)
+            local w, h = zo_logical_size(m)
+            local rects = zo_rects(w, h)
+            return zo_gaps(rects[math.min(tier, #rects)], w, h, m.reserved), w
           end
 
           function zoomed_out.toggle()
