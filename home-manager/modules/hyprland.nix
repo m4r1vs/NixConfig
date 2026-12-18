@@ -109,6 +109,30 @@ with lib; let
         end
       end
     end'';
+  # The spotify_player scratchpad, sized for the display it opens on: the
+  # share of the area above Waybar that 1600x1160 takes on the LG
+  toggleSpotifyScratchpad = ''
+    function()
+      hl.dispatch(hl.dsp.workspace.toggle_special("spotify_player"))
+      local m = hl.get_active_monitor()
+      local special = m ~= nil and hl.get_active_special_workspace(m.name) or nil
+      if special == nil or special.name ~= "special:spotify_player" then
+        return
+      end
+      local w, h = m.width / m.scale, m.height / m.scale
+      if (m.transform or 0) % 2 == 1 then
+        w, h = h, w
+      end
+      local r = type(m.reserved) == "table" and m.reserved or {}
+      local width = math.floor(w * 0.625 + 0.5)
+      local height = math.floor((h - (r.top or 0) - (r.bottom or 0)) * 0.82 + 0.5)
+      for _, win in ipairs(hl.get_windows({ class = "ghostty.spotify_player" })) do
+        if win.floating then
+          hl.dispatch(hl.dsp.window.resize({ window = win, x = width, y = height }))
+          hl.dispatch(hl.dsp.window.center({ window = win }))
+        end
+      end
+    end'';
   toggleHeyComputerViewer = ''
     function()
       local special_name = "hey_computer"
@@ -906,7 +930,7 @@ in {
             (bindd "SUPER + SPACE" "Switch keyboard layout" (exec "${scripts.switch-kb-layout}"))
             (bindd "SUPER + c" "Query Wolfram|Alpha with ChatGPT fallback" (exec "${scripts.rofi-launch} calc"))
 
-            (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')
+            (bindd "F8" "Toggle Spotify Workspace" toggleSpotifyScratchpad)
             (bindd "F8" "Launch Spotify if not running" (exec "${scripts.spotify-player-launch}"))
 
             (bindd "SUPER + F8" "Like current track on Spotify" (exec "${scripts.spotify-like}"))

@@ -9,7 +9,7 @@
   playerctlPath = lib.optionalString (!isDarwin) "${pkgs.playerctl}/bin/playerctl";
   hyprctlPath = lib.optionalString (!isDarwin) "${pkgs.hyprland}/bin/hyprctl";
   spotifyPlayerLaunch = scripts.launch-once {
-    command = "${lib.getExe pkgs.ghostty} --font-size=12 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
+    command = "${lib.getExe pkgs.ghostty} --font-size=9.6 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
     grep = "ghostty.spotify_player";
     processGrep = "(--class=ghostty\\.spotify_player|(^|/)spotify_player$)";
   };
