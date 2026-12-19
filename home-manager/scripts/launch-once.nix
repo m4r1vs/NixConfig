@@ -7,7 +7,6 @@
   launch-once = {
     command,
     grep,
-    toggle ? false,
     processGrep ? null,
   }: let
     lockKey = builtins.substring 0 16 (builtins.hashString "sha256" grep);
@@ -31,22 +30,6 @@
 
           CLIENT=$(find_client)
           if [ -n "$CLIENT" ]; then
-            ${
-            if toggle
-            then ''
-              ADDR=$(printf '%s\n' "$CLIENT" | jq -r '.address')
-              WORKSPACE=$(printf '%s\n' "$CLIENT" | jq -r '.workspace.id')
-              CURRENT_WORKSPACE=$(hyprctl monitors -j | jq -r 'first(.[] | select(.focused == true) | .activeWorkspace.id) // empty')
-
-              if [ "$WORKSPACE" = "$CURRENT_WORKSPACE" ]; then
-                hyprctl dispatch "hl.dsp.window.move({ workspace = 'special:minimized', follow = false, window = 'address:$ADDR' })"
-              else
-                hyprctl dispatch "hl.dsp.window.move({ workspace = '$CURRENT_WORKSPACE', window = 'address:$ADDR' })"
-                hyprctl dispatch "hl.dsp.focus({ window = 'address:$ADDR' })"
-              fi
-            ''
-            else ""
-          }
             exit 0
           fi
 

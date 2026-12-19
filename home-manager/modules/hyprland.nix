@@ -41,6 +41,7 @@ with lib; let
     inherit (cfg.lgUltragear) modes;
   };
   zoomedOut = import ../zoomedOut.nix;
+  scratchpads = import ../scratchpads.nix;
   # pamixer stops at 100% unless it is told to boost
   boost = cfg.maxVolume > 100;
   volumeUp = "${pkgs.pamixer}/bin/pamixer ${optionalString boost "--allow-boost --set-limit ${toString cfg.maxVolume} "}-i 5";
@@ -107,16 +108,6 @@ with lib; let
         for _, w in ipairs(hl.get_windows({ workspace = ws })) do
           hl.dispatch(hl.dsp.window.float({ window = w, action = action }))
         end
-      end
-    end'';
-  # Shows the spotify_player scratchpad sized for the display (fit_spotify_scratchpad below)
-  toggleSpotifyScratchpad = ''
-    function()
-      hl.dispatch(hl.dsp.workspace.toggle_special("spotify_player"))
-      local m = hl.get_active_monitor()
-      local special = m ~= nil and hl.get_active_special_workspace(m.name) or nil
-      if special ~= nil and special.name == "special:spotify_player" then
-        fit_spotify_scratchpad(m)
       end
     end'';
   toggleHeyComputerViewer = ''
@@ -754,30 +745,20 @@ in {
               float = true;
               size = "1400 700";
             }
+          ]
+          # Scratchpads and popups on their own special workspaces, sized per
+          # display by home-manager/scratchpads.nix
+          ++ map (name: {
+            match.initial_class = "^(ghostty.${name})$";
+            workspace = "special:${name}";
+          }) ["fastfetch" "weather" "asciiquarium" "astroterm"]
+          ++ [
             {
-              match.initial_class = "^(ghostty.fastfetch)$";
-              float = true;
-              size = "1220 740";
-            }
-            {
-              match.initial_class = "^(ghostty.weather)$";
-              float = true;
-              size = "1200 800";
-            }
-            {
-              match.initial_class = "^(ghostty.asciiquarium)$";
-              float = true;
-              size = "1200 800";
-            }
-            {
-              match.initial_class = "^(ghostty.astroterm)$";
-              float = true;
-              size = "1200 800";
+              match.initial_class = "^(ghostty.yazi_scratchpad)$";
+              workspace = "special:yazi silent";
             }
             {
               match.initial_class = "^(ghostty.spotify_player)$";
-              float = true;
-              size = "1600 1160";
               workspace = "special:spotify_player silent";
             }
           ]
@@ -907,16 +888,16 @@ in {
             (bindd "SUPER + n" "Jump to Pinned Tab" (exec "${scripts.rofi-launch} pins"))
           ]
           ++ [
-            (bindd "SUPER + E" "Open file manager" (exec "${scripts.launch-once {
-              command = "${lib.getExe pkgs.ghostty} --class=ghostty.yazi -e ${pkgs.yazi}/bin/yazi ~/Downloads/";
-              grep = "ghostty.yazi";
-              toggle = true;
+            (bindd "SUPER + E" "Toggle file manager workspace" ''hl.dsp.workspace.toggle_special("yazi")'')
+            (bindd "SUPER + E" "Launch file manager if not running" (exec "${scripts.launch-once {
+              command = "${lib.getExe pkgs.ghostty} --class=ghostty.yazi_scratchpad -e ${pkgs.yazi}/bin/yazi ~/Downloads/";
+              grep = "ghostty.yazi_scratchpad";
             }}"))
             (bindd "SUPER + m" "Emoji Picker" (exec "${scripts.rofi-launch} emoji"))
             (bindd "SUPER + SPACE" "Switch keyboard layout" (exec "${scripts.switch-kb-layout}"))
             (bindd "SUPER + c" "Query Wolfram|Alpha with ChatGPT fallback" (exec "${scripts.rofi-launch} calc"))
 
-            (bindd "F8" "Toggle Spotify Workspace" toggleSpotifyScratchpad)
+            (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')
             (bindd "F8" "Launch Spotify if not running" (exec "${scripts.spotify-player-launch}"))
 
             (bindd "SUPER + F8" "Like current track on Spotify" (exec "${scripts.spotify-like}"))
@@ -1268,62 +1249,84 @@ in {
             end
           end)
         ''
-        # Native `scrolling` layout for hey-computer's viewer scratchpad.
-        # Newly opened viewers always surface on special:hey_computer on the
-        # active monitor (even if another special workspace was visible).
+        # Shared by the scratchpads and zoomed-out mode below: rectangles keyed by a
+        # display's logical size (home-manager/scratchpads.nix, zoomedOut.nix),
+        # measured from its top-left corner, turned into gaps_out
+        # lua
+        + ''
+
+          display_fit = { min_gap = 8 }
+
+          function display_fit.logical_size(m)
+            local w, h = m.width / m.scale, m.height / m.scale
+            if (m.transform or 0) % 2 == 1 then
+              w, h = h, w
+            end
+            return math.floor(w + 0.5), math.floor(h + 0.5)
+          end
+
+          -- The entry (a rectangle or a list of them) for a display: its own, or the
+          -- closest one scaled to it; fields other than x, y, w and h are kept
+          function display_fit.pick(sizes, w, h)
+            local exact = sizes[w .. "x" .. h]
+            if exact ~= nil then
+              return exact
+            end
+            local best, best_w, best_h, best_d
+            for key, entry in pairs(sizes) do
+              local kw, kh = key:match("^(%d+)x(%d+)$")
+              kw, kh = tonumber(kw), tonumber(kh)
+              local d = math.abs(kw - w) + math.abs(kh - h)
+              if best_d == nil or d < best_d or (d == best_d and key < best_w .. "x" .. best_h) then
+                best, best_w, best_h, best_d = entry, kw, kh, d
+              end
+            end
+            local function scale(r)
+              local out = {}
+              for k, v in pairs(r) do
+                out[k] = v
+              end
+              out.x = math.floor(r.x * w / best_w + 0.5)
+              out.y = math.floor(r.y * h / best_h + 0.5)
+              out.w = math.floor(r.w * w / best_w + 0.5)
+              out.h = math.floor(r.h * h / best_h + 0.5)
+              return out
+            end
+            if best.x ~= nil then
+              return scale(best)
+            end
+            local scaled = {}
+            for i, r in ipairs(best) do
+              scaled[i] = scale(r)
+            end
+            return scaled
+          end
+
+          -- gaps_out counts from the edge of what bars reserve, the rectangle from the display's
+          function display_fit.gaps(r, w, h, reserved)
+            reserved = type(reserved) == "table" and reserved or {}
+            local function gap(v, res)
+              return math.max(display_fit.min_gap, math.floor(v - (res or 0) + 0.5))
+            end
+            return {
+              top = gap(r.y, reserved.top),
+              right = gap(w - r.x - r.w, reserved.right),
+              bottom = gap(h - r.y - r.h, reserved.bottom),
+              left = gap(r.x, reserved.left),
+            }
+          end
+        ''
+        # Newly opened hey-computer viewers always surface on special:hey_computer
+        # on the active monitor (even if another special workspace was visible);
+        # its scrolling layout and size come from the scratchpads below.
         + lib.optionalString config.programs.configured.hey-computer.enable
         # lua
         ''
-
-          hl.workspace_rule({
-            workspace = "special:hey_computer",
-            layout = "scrolling",
-          })
 
           local hc_special = "special:hey_computer"
           local function is_hc_viewer(w)
             return w ~= nil and (w.initial_class == "hey_computer.answer" or w.class == "hey_computer.answer")
           end
-
-          -- On a display zoomed out by default (zoomedOut.nix), the viewer keeps the
-          -- top and bottom gaps of its 3-window rectangle and uses 40% columns
-          local hc_rules = {}
-          local hc_large = nil
-          local function hc_fit()
-            local special = hl.get_active_special_workspace()
-            if special == nil or special.name ~= hc_special or special.monitor == nil or zoomed_out == nil then
-              return
-            end
-            local gaps, width = zoomed_out.gaps_for(special.monitor, 3)
-            local large = width >= zoomed_out.high_res_min_width
-            local key = large and string.format("%d:%d", gaps.top, gaps.bottom) or nil
-            for k, rule in pairs(hc_rules) do
-              if k ~= key and rule:is_enabled() then
-                rule:set_enabled(false)
-              end
-            end
-            if key ~= nil then
-              if hc_rules[key] == nil then
-                hc_rules[key] = hl.workspace_rule({
-                  workspace = hc_special,
-                  layout = "scrolling",
-                  gaps_out = { top = gaps.top, right = zoomed_out.min_gap, bottom = gaps.bottom, left = zoomed_out.min_gap },
-                })
-              elseif not hc_rules[key]:is_enabled() then
-                hc_rules[key]:set_enabled(true)
-              end
-            end
-            -- only when the kind of display changes, so columns resized by hand stay
-            if large ~= hc_large then
-              hc_large = large
-              local share = large and 0.4 or 0.5
-              hl.config({ scrolling = { column_width = share } })
-              hl.dispatch(hl.dsp.layout(string.format("colresize all %.2f", share)))
-            end
-          end
-          hl.on("workspace.special_active", function()
-            pcall(hc_fit)
-          end)
 
           hl.on("window.open", function(w)
             if not is_hc_viewer(w) then
@@ -1339,36 +1342,90 @@ in {
             hl.dispatch(hl.dsp.focus({ window = w }))
           end)
         ''
-        # The spotify_player scratchpad gets the share of the area above Waybar that
-        # 1600x1160 takes on the LG, on whichever display shows it: when F8 shows
-        # it, and when it opens (F8 also starts it, before the window exists)
+        # Scratchpads and popups (home-manager/scratchpads.nix): each special
+        # workspace gets gaps_out for the display it shows on, so its windows tile
+        # into that rectangle. A hidden one is prepared for the focused monitor,
+        # where it will open. Column widths (scrolling) are reset only when they
+        # change, so columns resized by hand stay.
         # lua
         + ''
 
-          function fit_spotify_scratchpad(m, only)
-            local w, h = m.width / m.scale, m.height / m.scale
-            if (m.transform or 0) % 2 == 1 then
-              w, h = h, w
+          scratchpads = {
+            specs = ${toLua scratchpads},
+            rules = {},
+            columns = {},
+          }
+          for name, spec in pairs(scratchpads.specs) do
+            hl.workspace_rule({ workspace = "special:" .. name, layout = spec.layout or "dwindle" })
+          end
+
+          local function sp_apply(name, m, visible)
+            local spec = scratchpads.specs[name]
+            if spec == nil or m == nil then
+              return
             end
-            local r = type(m.reserved) == "table" and m.reserved or {}
-            local width = math.floor(w * 0.625 + 0.5)
-            local height = math.floor((h - (r.top or 0) - (r.bottom or 0)) * 0.82 + 0.5)
-            for _, win in ipairs(hl.get_windows({ class = "ghostty.spotify_player" })) do
-              if win.floating and (only == nil or win.address == only.address) then
-                hl.dispatch(hl.dsp.window.resize({ window = win, x = width, y = height }))
-                hl.dispatch(hl.dsp.window.center({ window = win }))
+            local w, h = display_fit.logical_size(m)
+            local r = display_fit.pick(spec.sizes, w, h)
+            local gaps = display_fit.gaps(r, w, h, m.reserved)
+            local key = string.format("%d:%d:%d:%d", gaps.top, gaps.right, gaps.bottom, gaps.left)
+            local rules = scratchpads.rules[name] or {}
+            scratchpads.rules[name] = rules
+            for k, rule in pairs(rules) do
+              if k ~= key and rule:is_enabled() then
+                rule:set_enabled(false)
+              end
+            end
+            if rules[key] == nil then
+              rules[key] = hl.workspace_rule({ workspace = "special:" .. name, layout = spec.layout or "dwindle", gaps_out = gaps })
+            elseif not rules[key]:is_enabled() then
+              rules[key]:set_enabled(true)
+            end
+            if visible and r.columnWidth ~= nil and scratchpads.columns[name] ~= r.columnWidth then
+              scratchpads.columns[name] = r.columnWidth
+              hl.config({ scrolling = { column_width = r.columnWidth } })
+              -- colresize acts on the focused workspace
+              local active = hl.get_active_special_workspace()
+              if active ~= nil and active.name == "special:" .. name then
+                hl.dispatch(hl.dsp.layout(string.format("colresize all %.2f", r.columnWidth)))
               end
             end
           end
 
-          hl.on("window.open", function(w)
-            if w ~= nil and w.initial_class == "ghostty.spotify_player" then
-              local m = w.monitor or hl.get_active_monitor()
-              if m ~= nil then
-                fit_spotify_scratchpad(m, w)
+          function scratchpads.fit_all()
+            local shown = {}
+            for _, m in ipairs(hl.get_monitors()) do
+              local ws = m.active_special_workspace
+              local name = ws ~= nil and ws.name:match("^special:(.+)$") or nil
+              if name ~= nil and scratchpads.specs[name] ~= nil then
+                shown[name] = true
+                sp_apply(name, m, true)
               end
             end
-          end)
+            local focused = hl.get_active_monitor()
+            for name in pairs(scratchpads.specs) do
+              if not shown[name] then
+                sp_apply(name, focused, false)
+              end
+            end
+          end
+
+          for _, event in ipairs({
+            "hyprland.start",
+            "config.reloaded",
+            "workspace.special_active",
+            "workspace.move_to_monitor",
+            "monitor.added",
+            "monitor.removed",
+            "monitor.focused",
+            "monitor.layout_changed",
+            "layer.opened",
+            "layer.closed",
+          }) do
+            hl.on(event, function()
+              pcall(scratchpads.fit_all)
+            end)
+          end
+          pcall(scratchpads.fit_all)
         ''
         # Zoomed-out mode (SUPER+G, sizes and defaults in home-manager/zoomedOut.nix):
         # per workspace, gaps_out shrinks its tiled area to the rectangle for its
@@ -1387,7 +1444,6 @@ in {
             high_res_min_width = ${toString zoomedOut.highResMinWidth},
             auto = ${boolToString cfg.zoomedOut.auto},
             default_on = {},
-            min_gap = 8,
             tiers = { "w[tv1]", "w[tv2]", "w[tv3-999]" },
             state_file = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/hypr-zoomed-out",
             overrides = {},
@@ -1426,55 +1482,10 @@ in {
             f:close()
           end
 
-          local function zo_logical_size(m)
-            local w, h = m.width / m.scale, m.height / m.scale
-            if (m.transform or 0) % 2 == 1 then
-              w, h = h, w
-            end
-            return math.floor(w + 0.5), math.floor(h + 0.5)
-          end
-
-          -- The rectangles for a display: its own entry, or the closest one scaled to it
+          local zo_logical_size = display_fit.logical_size
+          local zo_gaps = display_fit.gaps
           local function zo_rects(w, h)
-            local exact = zoomed_out.sizes[w .. "x" .. h]
-            if exact ~= nil then
-              return exact
-            end
-            local best, best_w, best_h, best_d
-            for key, rects in pairs(zoomed_out.sizes) do
-              local kw, kh = key:match("^(%d+)x(%d+)$")
-              kw, kh = tonumber(kw), tonumber(kh)
-              local d = math.abs(kw - w) + math.abs(kh - h)
-              if best_d == nil or d < best_d or (d == best_d and key < best_w .. "x" .. best_h) then
-                best, best_w, best_h, best_d = rects, kw, kh, d
-              end
-            end
-            local scaled = {}
-            for i, r in ipairs(best) do
-              scaled[i] = {
-                x = math.floor(r.x * w / best_w + 0.5),
-                y = math.floor(r.y * h / best_h + 0.5),
-                w = math.floor(r.w * w / best_w + 0.5),
-                h = math.floor(r.h * h / best_h + 0.5),
-                split = r.split,
-                stackSplit = r.stackSplit,
-              }
-            end
-            return scaled
-          end
-
-          -- gaps_out counts from the edge of what bars reserve, the rectangle from the display's
-          local function zo_gaps(r, w, h, reserved)
-            reserved = type(reserved) == "table" and reserved or {}
-            local function gap(v, res)
-              return math.max(zoomed_out.min_gap, math.floor(v - (res or 0) + 0.5))
-            end
-            return {
-              top = gap(r.y, reserved.top),
-              right = gap(w - r.x - r.w, reserved.right),
-              bottom = gap(h - r.y - r.h, reserved.bottom),
-              left = gap(r.x, reserved.left),
-            }
+            return display_fit.pick(zoomed_out.sizes, w, h)
           end
 
           local function zo_is_on(ws, monitor, width)
@@ -1689,13 +1700,6 @@ in {
             zoomed_out.seeding = true
             pcall(zoomed_out.sync)
             zoomed_out.seeding = false
-          end
-
-          -- The gaps_out that fit a workspace on monitor m to the rectangle for `tier` windows
-          function zoomed_out.gaps_for(m, tier)
-            local w, h = zo_logical_size(m)
-            local rects = zo_rects(w, h)
-            return zo_gaps(rects[math.min(tier, #rects)], w, h, m.reserved), w
           end
 
           function zoomed_out.toggle()
