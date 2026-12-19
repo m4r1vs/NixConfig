@@ -942,12 +942,6 @@ in {
             # bound to mousewheel left/right
             (bindd "CTRL + SHIFT + Left" "Previous workspace" ''hl.dsp.focus({ workspace = "m-1" })'')
             (bindd "CTRL + SHIFT + Right" "Next workspace" ''hl.dsp.focus({ workspace = "m+1" })'')
-
-            # Horizontal wheel (the Keychron M5's thumb wheel). Hyprland only matches
-            # wheel-sourced axis events here, so touchpad swipes keep scrolling sideways;
-            # binds:scroll_event_delay throttles it to one workspace per notch burst.
-            (bindd "mouse_left" "Previous workspace" ''hl.dsp.focus({ workspace = "m-1" })'')
-            (bindd "mouse_right" "Next workspace" ''hl.dsp.focus({ workspace = "m+1" })'')
           ]
           ++ (
             builtins.concatLists (builtins.genList (
@@ -1157,6 +1151,82 @@ in {
               },
             })
           end
+        ''
+        # Side buttons as wheel modifiers (mirrors LinearMouse on macOS): hold back
+        # (mouse:275) and scroll to send Alt+h / Alt+l, hold forward (mouse:276) and
+        # scroll to switch workspaces. A press enters a submap where the wheel is bound;
+        # a press without any scroll is re-sent as a plain click on release, so back and
+        # forward keep working (but reach apps only on release, never held down).
+        + lib.optionalString host.isDev
+        # lua
+        ''
+
+          -- onAxisEvent passes every wheel event within the delay to the app before
+          -- matching binds, which would leak scrolling into the page while a side
+          -- button is held. The side submaps are the only wheel binds; they throttle
+          -- themselves below and consume the events in between.
+          hl.config({ binds = { scroll_event_delay = 0 } })
+
+          local side = { scrolled = false, cooling = false, gen = 0 }
+
+          -- Explicit down + up: wheel binds count as pressed and never release, so
+          -- send_shortcut would leave the key held
+          local function side_tap(mods, key)
+            hl.dispatch(hl.dsp.send_key_state({ mods = mods, key = key, state = "down" }))
+            hl.dispatch(hl.dsp.send_key_state({ mods = mods, key = key, state = "up" }))
+          end
+
+          -- One action per notch burst of a high-resolution wheel
+          local function side_wheel(fn)
+            return function()
+              side.scrolled = true
+              if side.cooling then
+                return
+              end
+              side.cooling = true
+              side.gen = side.gen + 1
+              local gen = side.gen
+              hl.timer(function()
+                if gen == side.gen then
+                  side.cooling = false
+                end
+              end, { timeout = 120, type = "oneshot" })
+              fn()
+            end
+          end
+
+          local function side_chord(button, submap, what, up, down)
+            hl.bind(button, function()
+              side.scrolled = false
+              hl.dispatch(hl.dsp.submap(submap))
+            end, { description = what .. " (hold and scroll)" })
+            -- A release is matched against the submap at press time, and a consumed
+            -- wheel bind shadows non-transparent binds of held buttons: so this bind
+            -- lives outside the submap and is transparent. send_key_state hands the
+            -- click straight to the surface under the cursor, bypassing binds.
+            hl.bind(button, function()
+              hl.dispatch(hl.dsp.submap("reset"))
+              if not side.scrolled then
+                side_tap("", button)
+              end
+            end, {
+              release = true,
+              transparent = true,
+              ignore_mods = true,
+              description = what .. " (leave, or click when not scrolled)",
+            })
+            hl.define_submap(submap, function()
+              hl.bind("mouse_up", side_wheel(up[1]), { description = up[2] })
+              hl.bind("mouse_down", side_wheel(down[1]), { description = down[2] })
+            end)
+          end
+
+          side_chord("mouse:275", "side_back", "Back button: Alt+h / Alt+l",
+            { function() side_tap("ALT", "h") end, "Send Alt+h" },
+            { function() side_tap("ALT", "l") end, "Send Alt+l" })
+          side_chord("mouse:276", "side_forward", "Forward button: switch workspace",
+            { function() hl.dispatch(hl.dsp.focus({ workspace = "m-1" })) end, "Previous workspace" },
+            { function() hl.dispatch(hl.dsp.focus({ workspace = "m+1" })) end, "Next workspace" })
         ''
         # Pin the secondary browser profile to its own workspace. Chromium shares
         # one window class and one process across all profiles in a user data
