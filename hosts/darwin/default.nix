@@ -563,14 +563,22 @@ in {
       };
 
       home.activation = {
-        # Per-device acceleration and scrolling. The repo copy seeds the file (a new
-        # Mac gets every device); afterwards LinearMouse's own edits win, because
-        # `schemes` is an array and a static-wins merge would drop devices added in the app.
+        # Per-device acceleration and scrolling. The repo copy seeds the device
+        # schemes (a new Mac gets every device); afterwards LinearMouse's own edits
+        # win, because `schemes` is an array and a static-wins merge would drop
+        # devices added in the app. Schemes without `if` (all devices: the side
+        # button + wheel chords mirroring Hyprland) belong to Nix and always lead
+        # the array. Schemes merge field by field, so `buttons.mappings` set on a
+        # device in the app would override them for that device.
         linearmouse = lib.hm.dag.entryAfter ["linkGeneration"] (lib.hm.generators.mkImpureConfigMerger {
           inherit pkgs;
           format = "json";
           empty = "{}";
-          jqOperation = "$static * $dynamic";
+          jqOperation = ''
+            ($static * $dynamic)
+            | .schemes = ($static.schemes | map(select(has("if") | not)))
+              + ((.schemes // []) | map(select(has("if"))))
+          '';
           path = "${config.home.homeDirectory}/.config/linearmouse/linearmouse.json";
           staticSettings = ./data/linearmouse.json;
         });

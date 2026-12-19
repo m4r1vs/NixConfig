@@ -2,6 +2,66 @@
   "$schema" : "https:\/\/schema.linearmouse.app\/0.13.0",
   "schemes" : [
     {
+      "buttons" : {
+        "mappings" : [
+          {
+            "trigger" : {
+              "input" : {
+                "wheel" : "up"
+              },
+              "whileHeld" : [
+                3
+              ]
+            },
+            "action" : {
+              "keyPress" : [
+                "option",
+                "h"
+              ]
+            }
+          },
+          {
+            "trigger" : {
+              "input" : {
+                "wheel" : "down"
+              },
+              "whileHeld" : [
+                3
+              ]
+            },
+            "action" : {
+              "keyPress" : [
+                "option",
+                "l"
+              ]
+            }
+          },
+          {
+            "trigger" : {
+              "input" : {
+                "wheel" : "up"
+              },
+              "whileHeld" : [
+                4
+              ]
+            },
+            "action" : "missionControl.spaceLeft"
+          },
+          {
+            "trigger" : {
+              "input" : {
+                "wheel" : "down"
+              },
+              "whileHeld" : [
+                4
+              ]
+            },
+            "action" : "missionControl.spaceRight"
+          }
+        ]
+      }
+    },
+    {
       "if" : {
         "device" : {
           "category" : "trackpad",
