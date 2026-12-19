@@ -1647,7 +1647,7 @@ in {
       };
       settings = {
         agent = {
-          model = "gemini-4-hydrogen";
+          model = "gemini-helium";
           thought_level = "low";
           inactivity_timeout_secs = 0;
           max_turn_secs = 0;
@@ -1659,10 +1659,11 @@ in {
         # placeholder. Without the proxy, hey-computer refuses that work.
         automation = mkIf (osConfig.configured.geminiKeyProxy.enable or false) {
           base_url = "http://127.0.0.1:${toString osConfig.configured.geminiKeyProxy.port}";
+          fallback_model = "gemini-4-hydrogen";
         };
         profiles = {
           fast = {
-            model = "gemini-4-hydrogen";
+            model = "gemini-helium";
             thought_level = "low";
             inactivity_timeout_secs = 60;
             max_turn_secs = 180;
@@ -1680,7 +1681,7 @@ in {
             mcp_servers = [];
           };
           notify-enrich = {
-            model = "gemini-4-hydrogen";
+            model = "gemini-helium";
             thought_level = "medium";
             inactivity_timeout_secs = cfg.notifications.maxTurnSecs;
             max_turn_secs = cfg.notifications.maxTurnSecs;

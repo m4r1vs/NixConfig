@@ -86,7 +86,7 @@ in {
         # agy's terminal sandbox fails to start on NixOS (connection reset / missing bash in sandbox PATH),
         # adding latency on every shell command without providing containment.
         enableTerminalSandbox = false;
-        model = "Gemini 4 Neon (High)";
+        model = "Gemini Neon (High)";
         notifications = true;
         showFeedbackSurvey = false;
         showTips = false;
