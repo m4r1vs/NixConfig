@@ -109,28 +109,14 @@ with lib; let
         end
       end
     end'';
-  # The spotify_player scratchpad, sized for the display it opens on: the
-  # share of the area above Waybar that 1600x1160 takes on the LG
+  # Shows the spotify_player scratchpad sized for the display (fit_spotify_scratchpad below)
   toggleSpotifyScratchpad = ''
     function()
       hl.dispatch(hl.dsp.workspace.toggle_special("spotify_player"))
       local m = hl.get_active_monitor()
       local special = m ~= nil and hl.get_active_special_workspace(m.name) or nil
-      if special == nil or special.name ~= "special:spotify_player" then
-        return
-      end
-      local w, h = m.width / m.scale, m.height / m.scale
-      if (m.transform or 0) % 2 == 1 then
-        w, h = h, w
-      end
-      local r = type(m.reserved) == "table" and m.reserved or {}
-      local width = math.floor(w * 0.625 + 0.5)
-      local height = math.floor((h - (r.top or 0) - (r.bottom or 0)) * 0.82 + 0.5)
-      for _, win in ipairs(hl.get_windows({ class = "ghostty.spotify_player" })) do
-        if win.floating then
-          hl.dispatch(hl.dsp.window.resize({ window = win, x = width, y = height }))
-          hl.dispatch(hl.dsp.window.center({ window = win }))
-        end
+      if special ~= nil and special.name == "special:spotify_player" then
+        fit_spotify_scratchpad(m)
       end
     end'';
   toggleHeyComputerViewer = ''
@@ -1351,6 +1337,37 @@ in {
               hl.dispatch(hl.dsp.workspace.toggle_special("hey_computer"))
             end
             hl.dispatch(hl.dsp.focus({ window = w }))
+          end)
+        ''
+        # The spotify_player scratchpad gets the share of the area above Waybar that
+        # 1600x1160 takes on the LG, on whichever display shows it: when F8 shows
+        # it, and when it opens (F8 also starts it, before the window exists)
+        # lua
+        + ''
+
+          function fit_spotify_scratchpad(m, only)
+            local w, h = m.width / m.scale, m.height / m.scale
+            if (m.transform or 0) % 2 == 1 then
+              w, h = h, w
+            end
+            local r = type(m.reserved) == "table" and m.reserved or {}
+            local width = math.floor(w * 0.625 + 0.5)
+            local height = math.floor((h - (r.top or 0) - (r.bottom or 0)) * 0.82 + 0.5)
+            for _, win in ipairs(hl.get_windows({ class = "ghostty.spotify_player" })) do
+              if win.floating and (only == nil or win.address == only.address) then
+                hl.dispatch(hl.dsp.window.resize({ window = win, x = width, y = height }))
+                hl.dispatch(hl.dsp.window.center({ window = win }))
+              end
+            end
+          end
+
+          hl.on("window.open", function(w)
+            if w ~= nil and w.initial_class == "ghostty.spotify_player" then
+              local m = w.monitor or hl.get_active_monitor()
+              if m ~= nil then
+                fit_spotify_scratchpad(m, w)
+              end
+            end
           end)
         ''
         # Zoomed-out mode (SUPER+G, sizes and defaults in home-manager/zoomedOut.nix):
