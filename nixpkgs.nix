@@ -32,7 +32,7 @@ in {
           then
             pkg.overrideAttrs (oldAttrs: {
               npmDeps = oldAttrs.npmDeps.overrideAttrs {
-                outputHash = "sha256-mFvIbsHK/aA5GE3EycLVMBNg+UiyHdu8h6efNwS3Sec=";
+                outputHash = "sha256-/jKqxbLxL4mSsBbzlGsaFXOK8aYihYm/+PZ7H8MeR4U=";
               };
             })
           else pkg;
