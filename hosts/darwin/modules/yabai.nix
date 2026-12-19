@@ -314,6 +314,9 @@ in {
           mouse_follows_focus = "off";
           window_placement = "second_child";
           window_opacity = "on";
+          active_window_opacity = 1.0;
+          normal_window_opacity = 0.96;
+          space_animation_duration = 0.125;
           top_padding = 4;
           bottom_padding = 6;
           left_padding = 6;
