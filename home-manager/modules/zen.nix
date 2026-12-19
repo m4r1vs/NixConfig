@@ -167,6 +167,10 @@ in {
             # Disable the 1x2 sticky stand-in window Zen creates across all Spaces,
             # which steals focus from Finder when switching to empty Spaces.
             "zen.widget.macos.activation-stand-in" = false;
+            # Same pref as on Linux; on macOS it also pins the window's
+            # NSVisualEffectView to the active state, so the vibrancy blur stays
+            # instead of turning opaque grey when the window loses focus.
+            "zen.view.grey-out-inactive-windows" = false;
           }
           // optionalAttrs host.isDesktop {
             # Route file pickers through xdg-desktop-portal-termfilechooser (Yazi)
