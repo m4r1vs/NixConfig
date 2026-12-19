@@ -1167,7 +1167,7 @@ in {
           -- themselves below and consume the events in between.
           hl.config({ binds = { scroll_event_delay = 0 } })
 
-          local side = { scrolled = false, cooling = false, gen = 0 }
+          local side = { armed = nil, scrolled = false, cooling = false, gen = 0 }
 
           -- Explicit down + up: wheel binds count as pressed and never release, so
           -- send_shortcut would leave the key held
@@ -1197,6 +1197,7 @@ in {
 
           local function side_chord(button, submap, what, up, down)
             hl.bind(button, function()
+              side.armed = button
               side.scrolled = false
               hl.dispatch(hl.dsp.submap(submap))
             end, { description = what .. " (hold and scroll)" })
@@ -1204,7 +1205,13 @@ in {
             -- wheel bind shadows non-transparent binds of held buttons: so this bind
             -- lives outside the submap and is transparent. send_key_state hands the
             -- click straight to the surface under the cursor, bypassing binds.
+            -- With a modifier held the press bind does not match and the app got the
+            -- real press, so only a press taken here (armed) is re-sent.
             hl.bind(button, function()
+              if side.armed ~= button then
+                return
+              end
+              side.armed = nil
               hl.dispatch(hl.dsp.submap("reset"))
               if not side.scrolled then
                 side_tap("", button)
