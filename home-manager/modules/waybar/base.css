@@ -139,6 +139,7 @@ tooltip label {
 #disk,
 #custom-notifications,
 #custom-caffeinate,
+#custom-coolant,
 #custom-gamemode,
 #custom-netbird,
 #custom-powermode,
@@ -159,4 +160,8 @@ tooltip label {
 
 #custom-hey-computer.needs-attention {
   color: @primary-color;
+}
+
+#custom-coolant.critical {
+  color: #D14D41;
 }

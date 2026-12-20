@@ -16,6 +16,7 @@ with lib; let
   hasNetbird = osConfig.services.netbird.enable or false;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
   hasGameMode = config.programs.configured.hyprland.gameMode.enable;
+  hasCoolant = cfg.coolantDevice != null;
   sharedModules = optionalAttrs hasNetbird {
     "custom/netbird" = {
       exec = "${scripts.netbird-vpn}";
@@ -98,6 +99,12 @@ in {
       type = types.str;
       default = "Hamburg";
       description = "The place the weather module shows (geocoded via Open-Meteo unless weatherCoordinates is set). Also used by Hyprlock, the Weather desktop entry, and the weather voice command.";
+    };
+    coolantDevice = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "H150i Pro";
+      description = "Optional liquidctl --match device name to display AIO coolant temperature in Waybar's hardware group.";
     };
     weatherCoordinates = mkOption {
       type = types.nullOr (types.submodule {
@@ -258,7 +265,8 @@ in {
             "group/misc" = {
               orientation = "horizontal";
               modules =
-                optional hasGameMode "custom/gamemode"
+                optional hasCoolant "custom/coolant"
+                ++ optional hasGameMode "custom/gamemode"
                 ++ [
                   "cpu"
                   "memory"
@@ -444,6 +452,14 @@ in {
               interval = 60;
               exec-on-event = false;
               on-click = "${scripts.rofi-launch} powermode";
+              return-type = "json";
+              tooltip = true;
+            };
+
+            "custom/coolant" = mkIf hasCoolant {
+              exec = "${scripts.waybar-coolant} ${lib.escapeShellArg cfg.coolantDevice}";
+              interval = 10;
+              format = "{}";
               return-type = "json";
               tooltip = true;
             };

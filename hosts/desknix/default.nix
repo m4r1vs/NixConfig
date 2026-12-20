@@ -161,6 +161,7 @@
       };
       # Auna Mic 900 USB (firmware reports "Anua Mic 900")
       npu-dictate.wake.micNode = "alsa_input.usb-Anua_Mic_900_Anua_Mic_900-00.mono-fallback";
+      waybar.coolantDevice = "H150i Pro";
     };
   };
 
