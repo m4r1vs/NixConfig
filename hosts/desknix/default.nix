@@ -12,6 +12,56 @@
   configured = {
     nvidia.enable = true;
     razer.enable = true;
+    openrgb = {
+      enable = true;
+      # Gigabyte X570 BIOS reserves the SMBus I/O range (0x0B00-0x0B0F) in ACPI
+      # OpRegion \GSA1.SMBI, blocking i2c_piix4 from exposing Corsair RGB RAM.
+      allowAcpiResourceConflict = true;
+      profile = "default";
+    };
+    liquidctl = {
+      enable = true;
+      devices = [
+        {
+          match = "H150i Pro";
+          pumpMode = "balanced";
+          # Zero-RPM radiator curve indexed by coolant temperature (°C):
+          # fans stay stopped through idle/light desktop use (<= 38 °C), step
+          # cleanly to 25% at 39 °C to avoid PWM stall/twitching, then ramp to
+          # 100% well below the 60 °C coolant limit.
+          fanCurves.fan = [
+            {
+              temp = 20;
+              duty = 0;
+            }
+            {
+              temp = 38;
+              duty = 0;
+            }
+            {
+              temp = 39;
+              duty = 25;
+            }
+            {
+              temp = 42;
+              duty = 40;
+            }
+            {
+              temp = 45;
+              duty = 65;
+            }
+            {
+              temp = 48;
+              duty = 85;
+            }
+            {
+              temp = 52;
+              duty = 100;
+            }
+          ];
+        }
+      ];
+    };
     # Local Vulkan-accelerated whisper-large-v3-turbo-q5_0 behind an idle-reaping
     # proxy (0 MiB VRAM while idle/gaming), backing npu-dictate & hey-computer.
     whisperStt.enable = true;
