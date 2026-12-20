@@ -55,9 +55,14 @@ in {
         ${helpers.hyprEnv}
         ${lib.optionalString lgDualModeEnabled helpers.ddcI2cBus}
 
+        LOCK_HELD=0
         acquire_lock() {
+          if [ "$LOCK_HELD" -eq 1 ]; then
+            return 0
+          fi
           exec 9>"$LOCK_FILE"
           flock 9
+          LOCK_HELD=1
         }
 
         refresh_waybar() {
@@ -247,12 +252,11 @@ in {
           fi
 
           ensure_hypr_env
-          if [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-            hyprctl dispatch "hl.dsp.exec_cmd(\"$steam_bin $steam_arg\")" >/dev/null 2>&1 || \
-              "$steam_bin" "$steam_arg" </dev/null >/dev/null 2>&1 &
-          else
-            "$steam_bin" "$steam_arg" </dev/null >/dev/null 2>&1 &
+          if [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && \
+            hyprctl dispatch "hl.dsp.exec_cmd(\"$steam_bin $steam_arg\")" >/dev/null 2>&1; then
+            return 0
           fi
+          "$steam_bin" "$steam_arg" </dev/null >/dev/null 2>&1 9>&- &
         }
 
         cmd_on() {
@@ -308,11 +312,13 @@ in {
           curl -fsS --max-time 2 -X POST "http://127.0.0.1:${toString whisperSttPort}/unload" >/dev/null 2>&1 || true
         ''}
 
+          # Close lock fd 9 in the backgrounded inhibitor so it does not keep
+          # hypr-game-mode.lock held after game-mode exits (which deadlocks off/toggle).
           systemd-inhibit \
             --who=Hyprland-GameMode \
             --why="Game mode active" \
             --what=idle:sleep \
-            sleep infinity </dev/null >/dev/null 2>&1 &
+            sleep infinity </dev/null >/dev/null 2>&1 9>&- &
           printf '%s\n' "$!" > "$STATE_DIR/inhibit.pid"
 
           ${lib.optionalString host.hasPowerProfiles ''
@@ -488,6 +494,7 @@ in {
             cmd_off "$@"
             ;;
           toggle)
+            acquire_lock
             if [ -f "$STATE_DIR/active" ]; then
               cmd_off --source manual
             else
