@@ -309,9 +309,14 @@ in {
     };
     gameMode = {
       enable = mkEnableOption "Hyprland Game Mode (low-overhead visuals, DND, idle inhibit, power profile)";
-      autoTriggerOnXboxController = mkOption {
+      notifyOnControllerConnect = mkOption {
         type = types.bool;
         default = true;
+        description = "Show a desktop notification (with an action to enable Game Mode) when a game controller connects.";
+      };
+      autoTriggerOnXboxController = mkOption {
+        type = types.bool;
+        default = false;
         description = "Automatically toggle Game Mode when an Xbox controller connects or disconnects.";
       };
       launchSteamBigPicture = mkOption {
@@ -403,14 +408,14 @@ in {
         };
         Install.WantedBy = ["graphical-session.target"];
       };
-      xbox-controller-gamemode = mkIf (cfg.gameMode.enable && cfg.gameMode.autoTriggerOnXboxController) {
+      controller-watch = mkIf (cfg.gameMode.enable && (cfg.gameMode.notifyOnControllerConnect || cfg.gameMode.autoTriggerOnXboxController)) {
         Unit = {
-          Description = "Toggle Hyprland Game Mode on Xbox controller connect/disconnect";
+          Description = "Notify on game controller connect (and optionally toggle Hyprland Game Mode)";
           PartOf = ["graphical-session.target"];
-          After = ["graphical-session.target"];
+          After = ["graphical-session.target" "swaync.service"];
         };
         Service = {
-          ExecStart = "${scripts.xbox-controller-watch}";
+          ExecStart = "${scripts.controller-watch}";
           Restart = "on-failure";
           RestartSec = 2;
         };
