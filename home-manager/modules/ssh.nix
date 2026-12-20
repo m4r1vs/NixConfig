@@ -29,6 +29,12 @@ in {
           HostName = "nixner.niveri.dev";
           User = "mn";
         });
+        # `ssh brainix` -> dedicated hey-computer GCP server via IAP tunnel (no public TCP 22).
+        "Host brainix" = mkIf isDev (hm.dag.entryBefore ["Host *"] {
+          HostName = "brainix";
+          User = "mn";
+          ProxyCommand = "gcloud compute start-iap-tunnel brainix %p --listen-on-stdin --project=nixner --zone=europe-west1-b --quiet";
+        });
         # `ssh windows` / `ssh windows.local` -> native Windows OpenSSH (PowerShell 7)
         # on winix port 2222 (WSL sshd owns port 22).
         "Host windows windows.local" = mkIf isDev (hm.dag.entryBefore ["Host *"] {

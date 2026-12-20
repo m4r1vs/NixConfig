@@ -1,5 +1,6 @@
 {systemArgs, ...}: let
   inherit (systemArgs) ipv4;
+  brainixIpv4 = "35.210.98.131";
 
   # Hurricane Electric free secondary DNS:
   # - ns1.he.net (216.218.130.2) receives DNS NOTIFY
@@ -26,7 +27,7 @@ in {
         $ORIGIN niveri.dev.
         $TTL    1h
         @               IN  SOA     ns1.niveri.dev. hostmaster.niveri.dev. (
-                                      2026121002 ; Serial (YYYYMMDDNN)
+                                      2026122001 ; Serial (YYYYMMDDNN)
                                       15m        ; Refresh
                                       5m         ; Retry
                                       1w         ; Expire
@@ -36,6 +37,11 @@ in {
         ; Glue / server host records
         ns1             IN  A       ${ipv4}
         nixner          IN  A       ${ipv4}
+
+        ; Dedicated hey-computer server (brainix)
+        brainix         IN  A       ${brainixIpv4}
+        hc              IN  A       ${brainixIpv4}
+        api.hc          IN  A       ${brainixIpv4}
 
         ; Google site verification
         @               IN  TXT     "google-site-verification=D-lnbFdtT250DqBO99hnS1fN3vDOXKvtTB42F9iGOE4"

@@ -3,9 +3,11 @@ let
   worknix = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHyXq6MxwAcn55nD22wBAdUC4gikMSF78zlT/MMQCbmx";
   desknix = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIA8y3pICsx5j+ZhbMc1/R9ouxLWIo5K8nCcNQqfGapg";
   nixbook = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG+pbZ5F6Pc8I+5kAYrMO1r9FoUNI7BSfrfrxd9kDNYC";
+  brainix = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDqkIX9ogJ+FSrGls3pa1iq1kw7OsyhWdia51sefVPpq";
   worknixKeys = [
     marius
     worknix
+    brainix
   ];
   wakewordKeys = [
     marius
@@ -16,6 +18,7 @@ let
     marius
     worknix
     nixbook
+    brainix
   ];
 in {
   "hey-computer-memory.age".publicKeys = worknixKeys;
@@ -27,12 +30,16 @@ in {
     marius
     worknix
     desknix
+    brainix
   ];
   "slack-mcp-xoxc.age".publicKeys = worknixKeys;
   "slack-mcp-xoxd.age".publicKeys = worknixKeys;
   "gitlab-pat.age".publicKeys = gitlabKeys;
-  # Host key only: the user's key is readable by every program the user runs.
-  "gemini-api-key.age".publicKeys = [worknix];
+  # Host keys only: the user's key is readable by every program the user runs.
+  "gemini-api-key.age".publicKeys = [
+    worknix
+    brainix
+  ];
   # Shared multi-mic wakeword head (hey_puter) + per-host speaker voiceprints for npu-dictate.
   "npu-dictate-hey-puter.onnx.age".publicKeys = wakewordKeys;
   "npu-dictate-voiceprint-worknix.age".publicKeys = [

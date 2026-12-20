@@ -32,6 +32,7 @@ in {
         google-workspace-mcp = prev.callPackage ./pkgs/google-workspace-mcp {};
         gomarkablestream = prev.callPackage ./pkgs/gomarkablestream.nix {};
         nix-mascot-icons = prev.callPackage ./pkgs/nix-mascot-icons.nix {};
+        obsidian-headless = prev.callPackage ./pkgs/obsidian-headless {};
         owly = prev.callPackage ./pkgs/owly.nix {};
         skhd-zig = prev.callPackage ./pkgs/skhd-zig.nix {};
         soot-furnace-plymouth-theme = prev.callPackage ./pkgs/plymouth-theme.nix {};

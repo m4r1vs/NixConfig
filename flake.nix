@@ -353,6 +353,35 @@
             ]
             ++ nixosModules;
         });
+        brainix = inputs.nixpkgs.lib.nixosSystem (let
+          systemArgs =
+            globalArgs
+            // {
+              system = "x86_64-linux";
+              theme = makeTheme {
+                primary = "cyan";
+                secondary = "purple";
+              };
+              ipv4 = "35.210.98.131";
+              hostname = "brainix";
+              domain = "niveri.dev";
+            };
+        in {
+          inherit (systemArgs) system;
+          modules =
+            [
+              ./hosts/brainix
+              ./hosts/nixos.nix
+
+              inputs.comin.nixosModules.comin
+              inputs.disko.nixosModules.disko
+              inputs.nix-index-database.nixosModules.nix-index
+              inputs.home-manager.nixosModules.home-manager
+
+              {config._module.args = {inherit systemArgs self inputs;};}
+            ]
+            ++ nixosModules;
+        });
         desknix = inputs.nixpkgs.lib.nixosSystem (let
           systemArgs =
             globalArgs
