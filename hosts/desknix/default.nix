@@ -20,19 +20,33 @@
       theme = {
         enable = true;
         dimPercent = 15;
+        calibrationFile = ./rgb-calibration.json;
         # Case/board/keyboard get primary; GPU/DRAM/pump get secondary.
-        secondaryTypes = ["GPU" "DRAM" "Cooler"];
-        # Only probe the hardware actually installed in desknix (~1s instead of ~19s).
-        enabledDetectors = [
-          "Corsair DRAM"
-          "MSI GeForce RTX 2070 SUPER Gaming X Trio"
-          "Gigabyte RGB Fusion 2 USB"
-          "Anne Pro 2"
+        openrgbDevices = [
+          {
+            id = "ram";
+            match = "Corsair Vengeance RGB Pro";
+            detector = "Corsair DRAM";
+            role = "secondary";
+          }
+          {
+            id = "gpu";
+            match = "MSI GeForce RTX 2070 SUPER";
+            detector = "MSI GeForce RTX 2070 SUPER Gaming X Trio";
+            role = "secondary";
+          }
+          {
+            id = "mobo";
+            match = "X570 AORUS ELITE";
+            detector = "Gigabyte RGB Fusion 2 USB";
+            role = "primary";
+          }
         ];
         # Hardware-fixed Corsair USB lighting via liquidctl (no zone-size setup
         # or keepalive daemon needed for Lighting Node Pro).
         liquidctlDevices = [
           {
+            id = "fans";
             match = "Lighting Node Pro";
             channel = "sync";
             role = "primary";
@@ -40,6 +54,7 @@
             openrgbSkip = "lighting node pro";
           }
           {
+            id = "pump";
             match = "H150i Pro";
             channel = "logo";
             role = "secondary";

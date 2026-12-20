@@ -8,8 +8,39 @@
   cfg = config.configured.openrgb;
   themeCfg = cfg.theme;
 
+  openrgbDeviceType = lib.types.submodule {
+    options = {
+      id = lib.mkOption {
+        type = lib.types.str;
+        example = "gpu";
+        description = "Short stable device identifier used in calibration JSON and CLI.";
+      };
+      match = lib.mkOption {
+        type = lib.types.str;
+        example = "MSI GeForce RTX 2070 SUPER";
+        description = "Case-insensitive substring matching the OpenRGB device display name.";
+      };
+      detector = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "MSI GeForce RTX 2070 SUPER Gaming X Trio";
+        description = "OpenRGB detector name (enables single-device fast probing in calibrate commands).";
+      };
+      role = lib.mkOption {
+        type = lib.types.enum ["primary" "secondary"];
+        default = "primary";
+        description = "Which active theme palette color to apply to this device.";
+      };
+    };
+  };
+
   liquidctlDeviceType = lib.types.submodule {
     options = {
+      id = lib.mkOption {
+        type = lib.types.str;
+        example = "fans";
+        description = "Short stable device identifier used in calibration JSON and CLI.";
+      };
       match = lib.mkOption {
         type = lib.types.str;
         example = "Lighting Node Pro";
@@ -39,17 +70,27 @@
     };
   };
 
+  resolvedEnabledDetectors =
+    if themeCfg.enabledDetectors != null
+    then themeCfg.enabledDetectors
+    else let
+      fromDevices = lib.filter (x: x != null) (map (d: d.detector) themeCfg.openrgbDevices);
+    in
+      if fromDevices != []
+      then fromDevices
+      else null;
+
   # When enabledDetectors is set, generate an OpenRGB.json at build time that
   # disables all other registered detectors (notably slow I2C DRAM SPD probing
   # and unrelated HID controllers), cutting detection from ~19s to ~1s.
   openrgbConfigFile =
-    if themeCfg.enabledDetectors == null
+    if resolvedEnabledDetectors == null
     then null
     else
       pkgs.runCommand "openrgb-detectors.json" {
         nativeBuildInputs = [pkgs.python3];
         openrgbSrc = cfg.package.src;
-        enabledJson = builtins.toJSON themeCfg.enabledDetectors;
+        enabledJson = builtins.toJSON resolvedEnabledDetectors;
       } ''
         python3 - "$openrgbSrc" "$enabledJson" "$out" <<'EOF'
         import json, re, sys
@@ -106,19 +147,38 @@
       then lib.getExe config.configured.liquidctl.package
       else null;
     pgrepBin = "${pkgs.procps}/bin/pgrep";
-    inherit (themeCfg) paletteFile dimPercent gamma saturationPower secondaryTypes liquidctlDevices;
+    calibrationFile =
+      if themeCfg.calibrationFile != null
+      then "${themeCfg.calibrationFile}"
+      else null;
+    inherit (themeCfg) paletteFile dimPercent openrgbDevices liquidctlDevices;
     defaultPrimaryHex = systemArgs.theme.primaryColor.hex;
     defaultSecondaryHex = systemArgs.theme.secondaryColor.hex;
   });
 
-  rgbThemePy = pkgs.writers.writePython3Bin "rgb-theme-raw" {
-    flakeIgnore = ["E203" "E501" "W503"];
-  } (builtins.readFile ./rgb_theme.py);
+  # Lint both Python modules with flake8 and verify unit tests at build time.
+  rgbThemeLib =
+    pkgs.runCommand "rgb-theme-lib" {
+      nativeBuildInputs = [
+        pkgs.python3
+        pkgs.python3Packages.flake8
+      ];
+    } ''
+      mkdir -p "$out"
+      cp ${./color_math.py} "$out/color_math.py"
+      cp ${./rgb_theme.py} "$out/rgb_theme.py"
+      cp ${./test_rgb_theme.py} "$out/test_rgb_theme.py"
+      flake8 --ignore=E203,E501,W503 "$out/color_math.py" "$out/rgb_theme.py" "$out/test_rgb_theme.py"
+      python3 -m unittest discover -v -s "$out"
+      rm "$out/test_rgb_theme.py"
+    '';
 
   rgbTheme = pkgs.writeShellApplication {
     name = "rgb-theme";
     text = ''
-      exec ${lib.getExe rgbThemePy} --config-json ${lib.escapeShellArg themeConfigFile} "$@"
+      export PYTHONPATH=${lib.escapeShellArg rgbThemeLib}
+      exec ${pkgs.python3}/bin/python3 ${lib.escapeShellArg "${rgbThemeLib}/rgb_theme.py"} \
+        --config-json ${lib.escapeShellArg themeConfigFile} "$@"
     '';
   };
 
@@ -219,40 +279,28 @@ in {
         description = "JSON palette file written by custom-wallpaper-theme.";
       };
 
+      calibrationFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = "Path to per-device colorimetric calibration JSON (theme_preprocess + devices.<id>).";
+      };
+
       dimPercent = lib.mkOption {
         type = lib.types.ints.between 0 100;
         default = 15;
-        description = "RGB brightness percentage when the screen is locked.";
-      };
-
-      gamma = lib.mkOption {
-        type = lib.types.number;
-        default = 2.2;
-        description = "sRGB-to-linear LED gamma exponent to prevent white/pink washout.";
-      };
-
-      saturationPower = lib.mkOption {
-        type = lib.types.number;
-        default = 0.45;
-        description = "Exponent applied to HSV saturation (< 1 boosts muted UI colors for LEDs; 1 disables).";
-      };
-
-      secondaryTypes = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = ["GPU" "DRAM" "Cooler"];
-        description = "OpenRGB device types that use the theme's secondary accent color (all others use primary).";
+        description = "Linear luminance percentage when the screen is locked.";
       };
 
       enabledDetectors = lib.mkOption {
         type = lib.types.nullOr (lib.types.listOf lib.types.str);
         default = null;
-        example = [
-          "Corsair DRAM"
-          "MSI GeForce RTX 2070 SUPER Gaming X Trio"
-          "Gigabyte RGB Fusion 2 USB"
-          "Anne Pro 2"
-        ];
-        description = "Optional whitelist of OpenRGB detector names to run (disables all others for ~1s updates).";
+        description = "Optional whitelist of OpenRGB detector names (defaults to detectors declared in openrgbDevices).";
+      };
+
+      openrgbDevices = lib.mkOption {
+        type = lib.types.listOf openrgbDeviceType;
+        default = [];
+        description = "OpenRGB-controlled peripherals with stable IDs and theme color roles.";
       };
 
       liquidctlDevices = lib.mkOption {

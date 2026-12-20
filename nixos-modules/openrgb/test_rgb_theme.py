@@ -1,59 +1,130 @@
-"""Unit tests for rgb_theme.py."""
+"""Unit tests for color_math.py and rgb_theme.py."""
 
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
+import color_math
 import rgb_theme
 
 
 SAMPLE_OPENRGB_OUTPUT = """\
-0: MSI GeForce RTX 2070 SUPER Gaming X Trio
-  Type:           GPU
-  Description:    MSI GeForce RTX 2070 SUPER Gaming X Trio
-  Location:       I2C: NVIDIA i2c adapter 1 at a:00.0 (/dev/i2c-1), address 0x68
-  Modes: Direct [Rainbow] Raindrop Magic Patrolling Off
-  Zones: GPU
-1: Gigabyte X570 AORUS ELITE
-  Type:           Motherboard
-  Modes: Direct [Static] Breathing 'Color Cycle' Wave
-2: Corsair Vengeance RGB Pro DDR4
+0: Corsair Vengeance RGB Pro DDR4
   Type:           DRAM
   Modes: [Direct] Custom 'Color Shift' 'Rainbow Wave'
-3: Corsair Lighting Node Pro
-  Type:           LED Strip
-  Modes: Direct [Static] 'Rainbow Wave'
-4: Corsair H150i PRO RGB
-  Type:           Cooler
-  Modes: [Direct] Blinking 'Color Shift' Pulsing
-5: OBINS Anne Pro 2
+1: MSI GeForce RTX 2070 SUPER Gaming X Trio
+  Type:           GPU
+  Modes: Direct [Rainbow] Raindrop Off
+2: Anne Pro 2
   Type:           Keyboard
   Modes: [Direct]
+3: X570 AORUS ELITE
+  Type:           Motherboard
+  Modes: Direct [Static] Breathing 'Color Cycle'
 """
 
 
+class TestColorMath(unittest.TestCase):
+    def test_oklab_roundtrip_primaries_and_greys(self) -> None:
+        samples = [
+            (0.0, 0.0, 0.0),
+            (1.0, 1.0, 1.0),
+            (0.5, 0.5, 0.5),
+            (0.18, 0.18, 0.18),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+            (1.0, 1.0, 0.0),
+            (0.0, 1.0, 1.0),
+            (1.0, 0.0, 1.0),
+            (0.42, 0.15, 0.77),
+        ]
+        for rgb in samples:
+            lab = color_math.linear_srgb_to_oklab(rgb)
+            lch = color_math.oklab_to_oklch(lab)
+            lab2 = color_math.oklch_to_oklab(lch)
+            rgb2 = color_math.oklab_to_linear_srgb(lab2)
+            for a, b in zip(rgb, rgb2):
+                self.assertLess(abs(a - b), 1e-5, f"roundtrip mismatch: {rgb}")
+
+    def test_black_maps_strictly_to_zero(self) -> None:
+        dev = {
+            "u_min": [6, 5, 4],
+            "white_point": [0.9, 0.8, 1.0],
+            "u_max": [230, 205, 255],
+            "gamma": [2.2, 2.0, 1.8],
+            "matrix": [
+                [0.95, 0.05, 0.0],
+                [0.0, 0.92, 0.08],
+                [0.0, 0.0, 1.0],
+            ],
+        }
+        self.assertEqual(
+            color_math.transform_hex_for_device("#000000", dev, boost=True),
+            (0, 0, 0),
+        )
+        self.assertEqual(
+            color_math.transform_hex_for_device("#000000", dev, boost=False),
+            (0, 0, 0),
+        )
+
+    def test_white_no_boost_invariant_to_gamma_and_row_sum_matrix(self) -> None:
+        u_max = (242, 210, 198)
+        for gamma in ([1.0, 1.0, 1.0], [2.2, 2.2, 2.2], [1.6, 2.1, 2.5]):
+            for matrix in (
+                [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                [[0.94, 0.06, 0.0], [0.04, 0.91, 0.05], [0.0, 0.03, 0.97]],
+            ):
+                dev = {
+                    "u_min": [3, 4, 2],
+                    "u_max": list(u_max),
+                    "gamma": gamma,
+                    "matrix": matrix,
+                }
+                self.assertEqual(
+                    color_math.transform_hex_for_device(
+                        "#ffffff", dev, boost=False
+                    ),
+                    u_max,
+                )
+
+    def test_outputs_within_byte_bounds_and_gamut_mapped(self) -> None:
+        dev = {
+            "u_min": [2, 2, 2],
+            "u_max": [255, 240, 230],
+            "gamma": [1.8, 2.0, 2.2],
+            # Row-sum = 1 matrix with negative off-diagonal to exercise binary search
+            "matrix": [
+                [1.15, -0.10, -0.05],
+                [-0.05, 1.10, -0.05],
+                [0.0, -0.08, 1.08],
+            ],
+        }
+        for hx in (
+            "#ff0000",
+            "#00ff00",
+            "#0000ff",
+            "#ff8000",
+            "#00ffff",
+            "#ff00ff",
+            "#1e222a",
+            "#81913f",
+            "#db8c4b",
+            "#777777",
+        ):
+            for boost in (True, False):
+                out = color_math.transform_hex_for_device(
+                    hx, dev, boost=boost
+                )
+                self.assertEqual(len(out), 3)
+                for ch in out:
+                    self.assertIsInstance(ch, int)
+                    self.assertGreaterEqual(ch, 0)
+                    self.assertLessEqual(ch, 255)
+
+
 class TestRgbTheme(unittest.TestCase):
-    def test_srgb_to_led(self) -> None:
-        # Birch_Trunks olive green pulls away from neon yellow into true green
-        self.assertEqual(rgb_theme.srgb_to_led("#81913F"), "5CFF0A")
-        # Birch_Trunks warm orange stays rich orange with minimal blue
-        self.assertEqual(rgb_theme.srgb_to_led("#DB8C4B"), "FF4305")
-        # Pure yellow stays yellow (not shifted toward green)
-        self.assertEqual(rgb_theme.srgb_to_led("#FEE801"), "FFD100")
-        # Neutral gray stays neutral white
-        self.assertEqual(rgb_theme.srgb_to_led("#D8D8D8"), "FFFFFF")
-        self.assertEqual(rgb_theme.srgb_to_led("#000000"), "000000")
-
-    def test_scale_hex(self) -> None:
-        self.assertEqual(rgb_theme.scale_hex("#5CFF0A", 100), "5CFF0A")
-        self.assertEqual(rgb_theme.scale_hex("#5CFF0A", 15), "0E2602")
-        self.assertEqual(rgb_theme.scale_hex("#FF4305", 15), "260A01")
-        self.assertEqual(rgb_theme.scale_hex("#FFFFFF", 0), "000000")
-        self.assertEqual(rgb_theme.scale_hex("#000000", 15), "000000")
-        # Very dark non-black color should not extinguish completely when dimmed
-        self.assertEqual(rgb_theme.scale_hex("#000300", 10), "000100")
-
     def test_load_palette_fallback_and_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing = str(Path(tmp) / "missing.json")
@@ -77,61 +148,13 @@ class TestRgbTheme(unittest.TestCase):
                 ("81913F", "DB8C4B"),
             )
 
-    def test_parse_openrgb_devices_and_args(self) -> None:
+    def test_parse_openrgb_devices_and_pick_mode(self) -> None:
         devices = rgb_theme.parse_openrgb_devices(SAMPLE_OPENRGB_OUTPUT)
-        self.assertEqual(len(devices), 6)
-        self.assertEqual(devices[0]["type"], "GPU")
-        self.assertIn("Rainbow", devices[0]["modes"])
-        self.assertIn("Color Cycle", devices[1]["modes"])
-        self.assertIn("Color Shift", devices[2]["modes"])
-
-        args = rgb_theme.build_openrgb_args(
-            devices,
-            primary="5CFF0A",
-            secondary="FF4305",
-            secondary_types={"gpu", "dram", "cooler"},
-            skip_substrings=["lighting node pro", "h150i"],
-        )
-        # Expect devices 0 (GPU->Direct/secondary), 1 (Mobo->Static/primary),
-        # 2 (DRAM->Color Shift 2-color/secondary), 5 (Keyboard->Direct/primary);
-        # 3 and 4 skipped for liquidctl.
-        self.assertEqual(
-            args,
-            [
-                "-d",
-                "0",
-                "-m",
-                "Direct",
-                "-b",
-                "100",
-                "-c",
-                "FF4305",
-                "-d",
-                "1",
-                "-m",
-                "Static",
-                "-b",
-                "100",
-                "-c",
-                "5CFF0A",
-                "-d",
-                "2",
-                "-m",
-                "Color Shift",
-                "-b",
-                "100",
-                "-c",
-                "FF4305,FF4305",
-                "-d",
-                "5",
-                "-m",
-                "Direct",
-                "-b",
-                "100",
-                "-c",
-                "5CFF0A",
-            ],
-        )
+        self.assertEqual(len(devices), 4)
+        self.assertEqual(rgb_theme.pick_mode(devices[0]), ("Color Shift", 2))
+        self.assertEqual(rgb_theme.pick_mode(devices[1]), ("Direct", 1))
+        self.assertEqual(rgb_theme.pick_mode(devices[2]), ("Direct", 1))
+        self.assertEqual(rgb_theme.pick_mode(devices[3]), ("Static", 1))
 
 
 if __name__ == "__main__":
