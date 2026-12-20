@@ -29,6 +29,8 @@
           # fans stay stopped through idle/light desktop use (<= 38 °C), step
           # cleanly to 25% at 39 °C to avoid PWM stall/twitching, then ramp to
           # 100% well below the 60 °C coolant limit.
+          # Kept at 6 points because liquidctl 1.16.0's _Base690Lc._prepare_profile
+          # checks against asetek._MAX_PROFILE_POINTS (6) instead of max_points (7).
           fanCurves.fan = [
             {
               temp = 20;
@@ -43,16 +45,12 @@
               duty = 25;
             }
             {
-              temp = 42;
-              duty = 40;
+              temp = 43;
+              duty = 50;
             }
             {
-              temp = 45;
-              duty = 65;
-            }
-            {
-              temp = 48;
-              duty = 85;
+              temp = 47;
+              duty = 75;
             }
             {
               temp = 52;
