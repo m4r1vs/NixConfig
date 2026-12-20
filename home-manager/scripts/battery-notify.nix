@@ -111,7 +111,7 @@
                 -u low \
                 -e \
                 -t 2500 \
-                -n nix-mascot-caffeinated \
+                -n nix-mascot-charging \
                 -h string:synchronous:battery-notify \
                 "Battery Charging" \
                 "Plugged in at ''${capacity}%." || true
@@ -136,7 +136,7 @@
               ${scripts.nixos-notify} \
                 -u normal \
                 -t 10000 \
-                -n nix-mascot-sleepy \
+                -n nix-mascot-low-battery \
                 -h string:synchronous:battery-notify \
                 "Low Battery" \
                 "Battery at ''${capacity}%." || true

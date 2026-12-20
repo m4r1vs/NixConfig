@@ -175,7 +175,7 @@ class TestEndToEndHandlers(unittest.TestCase):
             "yazi": "yazi",
             "file_bin": "file",
             "mime_globs2": str(self.globs2),
-            "icon_normal": "nix-mascot-with-packages",
+            "icon_normal": "nix-mascot-with-sd-card",
             "icon_panicked": "nix-mascot-panicked",
             "max_walk_depth": 16,
             "mount_timeout": 15.0,

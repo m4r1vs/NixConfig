@@ -54,7 +54,7 @@ in {
 
         if [ "$FWUPD_COUNT" -eq 0 ]; then
           if [ "''${1:-}" = "verbose" ]; then
-            ${scripts.nixos-notify} -u low -t 5000 \
+            ${scripts.nixos-notify} -u low -t 5000 -n nix-mascot-celebrating \
               "Firmware is up to date 󰄬 " "Nothing to install."
           fi
           exit 0
@@ -92,13 +92,13 @@ in {
 
             case "$STATUS" in
               0)
-                ${scripts.nixos-notify} -u normal -t 0 -n nix-mascot-sleepy \
+                ${scripts.nixos-notify} -u normal -t 0 -n nix-mascot-waving-goodbye \
                   -h string:synchronous:firmware-update \
                   "Restarting 󰜉 " "Firmware updates are installed or staged for the restart."
                 exec ${scripts.graceful-run "systemctl reboot"}
                 ;;
               2)
-                ${scripts.nixos-notify} -u low -t 5000 \
+                ${scripts.nixos-notify} -u low -t 5000 -n nix-mascot-celebrating \
                   -h string:synchronous:firmware-update \
                   "Firmware is up to date 󰄬 " "Nothing to install."
                 ;;

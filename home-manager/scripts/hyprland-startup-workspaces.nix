@@ -90,7 +90,7 @@ in {
         sleep 2
         ${lib.concatStringsSep "\n" (lib.imap0 visit stops)}
         ${lib.optionalString (numbered != []) (workspace (lib.head numbered))}
-        ${scripts.nixos-notify} -u low -n "nix-mascot-caffeinated" -e -t 3000 -h string:synchronous:startup-script "You're ready to go 󱓟 " || true
+        ${scripts.nixos-notify} -u low -n "nix-mascot-celebrating" -e -t 3000 -h string:synchronous:startup-script "You're ready to go 󱓟 " || true
 
         exit 0
       '';

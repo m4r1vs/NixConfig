@@ -16,7 +16,7 @@
 
         if [ $# -eq 0 ]; then
           if [ ! -d "$VAULT_PATH" ]; then
-            ${scripts.nixos-notify} -n nix-mascot-panicked -e "Vault not found:" "$VAULT_PATH" || true
+            ${scripts.nixos-notify} -n nix-mascot-confused -e "Vault not found:" "$VAULT_PATH" || true
             exit 0
           fi
           cd "$VAULT_PATH" || exit 0

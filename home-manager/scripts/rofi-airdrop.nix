@@ -15,6 +15,8 @@ in {
       export ROFI_AIRDROP_OWLY="${pkgs.owly}/bin/owly"
       export ROFI_AIRDROP_NOTIFY="${scripts.nixos-notify}"
       export ROFI_AIRDROP_ICON_ANTENNA="nix-mascot-with-antenna"
+      export ROFI_AIRDROP_ICON_SENDING="nix-mascot-sending"
+      export ROFI_AIRDROP_ICON_CONFUSED="nix-mascot-confused"
       export ROFI_AIRDROP_ICON_PANICKED="nix-mascot-panicked"
       export ROFI_AIRDROP_ROFI="${pkgs.rofi}/bin/rofi"
       export ROFI_AIRDROP_GHOSTTY="${pkgs.ghostty}/bin/ghostty"

@@ -65,7 +65,7 @@ in {
         if [ "''${#preview}" -gt 80 ]; then
           preview="''${preview:0:77}..."
         fi
-        ${scripts.nixos-notify} -n nix-mascot-panicked "Not a Ticket: $preview"
+        ${scripts.nixos-notify} -n nix-mascot-confused "Not a Ticket: $preview"
       fi
     '';
   };

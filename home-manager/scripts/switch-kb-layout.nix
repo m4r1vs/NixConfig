@@ -28,7 +28,7 @@
               sleep 0.05
             done
 
-            ${scripts.nixos-notify} -u low -e -h string:synchronous:switch-kb-layout -t 1000 -i "${pkgs.papirus-icon-theme}/share/icons/Papirus/128x128/devices/input-keyboard.svg" "Switched Keyboard Layout to:" "$layMain"
+            ${scripts.nixos-notify} -u low -e -h string:synchronous:switch-kb-layout -t 1000 -n nix-mascot-with-keyboard "Switched Keyboard Layout to:" "$layMain"
           ''
         else
           /*

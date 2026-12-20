@@ -15,6 +15,8 @@ in {
       export ROFI_REMARKABLE_CTL="${scripts.remarkable-ctl}"
       export ROFI_REMARKABLE_NOTIFY="${scripts.nixos-notify}"
       export ROFI_REMARKABLE_ICON_NOTEBOOK="nix-mascot-with-notebook"
+      export ROFI_REMARKABLE_ICON_SENDING="nix-mascot-sending"
+      export ROFI_REMARKABLE_ICON_CONFUSED="nix-mascot-confused"
       export ROFI_REMARKABLE_ICON_PANICKED="nix-mascot-panicked"
       export ROFI_REMARKABLE_ROFI="${pkgs.rofi}/bin/rofi"
       export ROFI_REMARKABLE_GHOSTTY="${lib.getExe pkgs.ghostty}"

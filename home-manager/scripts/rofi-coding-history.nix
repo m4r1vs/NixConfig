@@ -141,7 +141,7 @@ in {
           cli=$(session_field "$idx" '.cli // ""')
           session_id=$(session_field "$idx" '.session_id // ""')
           if [ -z "$cli" ] || [ -z "$session_id" ]; then
-            notify_low "Ask Computer Coding" "No session ID to copy"
+            notify_low "Ask Computer Coding" "No session ID to copy" "nix-mascot-confused"
             return 0
           fi
           cmd="''${cli} --resume ''${session_id}"

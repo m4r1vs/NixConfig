@@ -147,7 +147,7 @@ in {
             printf '%s' "$prompt_text" | ${helpers.clipboard.copy}
             notify_low "Ask Computer" "Copied prompt" "nix-mascot-with-clipboard"
           else
-            notify_low "Ask Computer" "No prompt found"
+            notify_low "Ask Computer" "No prompt found" "nix-mascot-confused"
           fi
         }
 
@@ -159,7 +159,7 @@ in {
             printf '%s' "$ans" | ${helpers.clipboard.copy}
             notify_low "Ask Computer" "Copied answer" "nix-mascot-with-clipboard"
           else
-            notify_low "Ask Computer" "No answer to copy"
+            notify_low "Ask Computer" "No answer to copy" "nix-mascot-confused"
           fi
         }
 

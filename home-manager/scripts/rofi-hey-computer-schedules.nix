@@ -99,7 +99,7 @@ in {
           title=$(schedule_title "$name")
           if ${heyComputer} schedule run "$name" >/dev/null 2>&1; then
             wake_watcher
-            notify_low "Ask Computer Schedules" "Triggered: ''${title}"
+            notify_low "Ask Computer Schedules" "Triggered: ''${title}" "nix-mascot-with-clock"
           else
             notify_low "Ask Computer Schedules" "Could not trigger ''${title} (is daemon running?)" "nix-mascot-panicked"
           fi
@@ -113,14 +113,14 @@ in {
           if [ "$enabled" = "true" ]; then
             if ${heyComputer} schedule pause "$name" >/dev/null 2>&1; then
               wake_watcher
-              notify_low "Ask Computer Schedules" "Paused: ''${title}"
+              notify_low "Ask Computer Schedules" "Paused: ''${title}" "nix-mascot-with-clock"
             else
               notify_low "Ask Computer Schedules" "Failed to pause ''${title}" "nix-mascot-panicked"
             fi
           else
             if ${heyComputer} schedule resume "$name" >/dev/null 2>&1; then
               wake_watcher
-              notify_low "Ask Computer Schedules" "Resumed: ''${title}"
+              notify_low "Ask Computer Schedules" "Resumed: ''${title}" "nix-mascot-with-clock"
             else
               notify_low "Ask Computer Schedules" "Failed to resume ''${title}" "nix-mascot-panicked"
             fi
@@ -133,12 +133,12 @@ in {
           title=$(schedule_title "$name")
           managed=$(schedule_field "$name" '(.managed // false) | tostring')
           if [ "$managed" = "true" ]; then
-            notify_low "Ask Computer Schedules" "Managed in NixConfig — use Alt+p to pause"
+            notify_low "Ask Computer Schedules" "Managed in NixConfig — use Alt+p to pause" "nix-mascot-with-clock"
             return 1
           fi
           if ${heyComputer} schedule remove "$name" >/dev/null 2>&1; then
             wake_watcher
-            notify_low "Ask Computer Schedules" "Removed: ''${title}"
+            notify_low "Ask Computer Schedules" "Removed: ''${title}" "nix-mascot-with-clock"
             return 0
           fi
           notify_low "Ask Computer Schedules" "Failed to remove ''${title}" "nix-mascot-panicked"

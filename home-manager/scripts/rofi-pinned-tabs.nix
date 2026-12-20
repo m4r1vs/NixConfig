@@ -252,7 +252,7 @@ in {
           rc=0
           refresh_cache 1 || rc=$?
           if [ "$rc" -eq 2 ]; then
-            ${scripts.nixos-notify} -u low -n nix-mascot-with-notebook -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No pinned tabs found." || true
+            ${scripts.nixos-notify} -u low -n nix-mascot-confused -t 2000 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "No pinned tabs found." || true
             exit 0
           elif [ "$rc" -ne 0 ] || [ ! -s "$cache_rows" ] || [ ! -s "$cache_refs" ]; then
             ${scripts.nixos-notify} -u low -n nix-mascot-panicked -t 2500 -h string:synchronous:rofi-pinned-tabs -e "Pinned Tabs" "''${refresh_err:-No browser connected to nixos-browser-ctl}" || true

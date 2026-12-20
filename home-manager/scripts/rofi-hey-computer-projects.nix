@@ -89,7 +89,7 @@ in {
           rel_path=$(project_field "$slug" '.hub_rel_path // ""')
           title=$(project_field "$slug" '.title // .slug // ""')
           if [ -z "$rel_path" ]; then
-            notify_low "Ask Computer Projects" "No Obsidian note found for ''${slug}" "nix-mascot-panicked"
+            notify_low "Ask Computer Projects" "No Obsidian note found for ''${slug}" "nix-mascot-confused"
             return 0
           fi
           encoded_vault=$(jq -rn --arg v "$vault_name" '$v | @uri')

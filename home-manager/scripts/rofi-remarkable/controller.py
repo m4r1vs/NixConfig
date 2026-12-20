@@ -30,6 +30,8 @@ def get_bins() -> Dict[str, str]:
         "ctl": _bin("ROFI_REMARKABLE_CTL", "remarkable-ctl"),
         "notify": _bin("ROFI_REMARKABLE_NOTIFY", "nixos-notify"),
         "icon_notebook": os.environ.get("ROFI_REMARKABLE_ICON_NOTEBOOK", ""),
+        "icon_sending": os.environ.get("ROFI_REMARKABLE_ICON_SENDING", ""),
+        "icon_confused": os.environ.get("ROFI_REMARKABLE_ICON_CONFUSED", ""),
         "icon_panicked": os.environ.get("ROFI_REMARKABLE_ICON_PANICKED", ""),
         "rofi": _bin("ROFI_REMARKABLE_ROFI", "rofi"),
         "ghostty": _bin("ROFI_REMARKABLE_GHOSTTY", "ghostty"),
@@ -189,10 +191,16 @@ def notify(
     timeout_ms: int = 5000,
     sync_tag: Optional[str] = None,
     transient: bool = False,
+    icon: Optional[str] = None,
 ) -> None:
     bins = get_bins()
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
-    icon_path = bins["icon_panicked"] if urgency == "critical" else bins["icon_notebook"]
+    if icon in ("panicked", "sending", "confused", "notebook"):
+        icon_path = bins[f"icon_{icon}"] or bins["icon_notebook"]
+    elif urgency == "critical":
+        icon_path = bins["icon_panicked"]
+    else:
+        icon_path = bins["icon_notebook"]
     if icon_path:
         cmd.extend(["-n", icon_path])
     if transient:
@@ -553,6 +561,7 @@ def send_browser_tab_with_notifications(tab: Dict[str, Any], remote_dir: str) ->
         timeout_ms=30000,
         sync_tag="remarkable-send",
         transient=True,
+        icon="sending",
     )
 
     ctl_args = ["send-browser", "--dir", remote_dir, "--force", "--json"]
@@ -568,6 +577,7 @@ def send_browser_tab_with_notifications(tab: Dict[str, Any], remote_dir: str) ->
             urgency="normal",
             timeout_ms=6000,
             sync_tag="remarkable-send",
+            icon="sending",
         )
         return 0
 
@@ -603,6 +613,7 @@ def send_url_with_notifications(url: str, remote_dir: str) -> int:
         timeout_ms=30000,
         sync_tag="remarkable-send",
         transient=True,
+        icon="sending",
     )
 
     rc, data, err = run_ctl(
@@ -618,6 +629,7 @@ def send_url_with_notifications(url: str, remote_dir: str) -> int:
             urgency="normal",
             timeout_ms=6000,
             sync_tag="remarkable-send",
+            icon="sending",
         )
         return 0
 
@@ -708,6 +720,7 @@ def cmd_send_files(cfg: RemarkableUIConfig) -> int:
             urgency="normal",
             timeout_ms=6000,
             sync_tag="remarkable-send",
+            icon="confused",
         )
         return 1
 
@@ -729,6 +742,7 @@ def cmd_send_files(cfg: RemarkableUIConfig) -> int:
             timeout_ms=25000,
             sync_tag="remarkable-send",
             transient=True,
+            icon="sending",
         )
         if is_md:
             rc, _data, err = run_ctl(
@@ -748,7 +762,7 @@ def cmd_send_files(cfg: RemarkableUIConfig) -> int:
     if sent and not failed:
         summary = f"Sent {len(sent)} file(s) to reMarkable"
         body = f"{', '.join(sent[:4])}\n-> {target_dir}"
-        notify(summary, body, urgency="normal", timeout_ms=6000, sync_tag="remarkable-send")
+        notify(summary, body, urgency="normal", timeout_ms=6000, sync_tag="remarkable-send", icon="sending")
         return 0
 
     if sent and failed:
@@ -787,6 +801,7 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
             urgency="low",
             timeout_ms=4500,
             sync_tag="remarkable-sync",
+            icon="confused",
         )
         return 0
 

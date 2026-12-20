@@ -30,6 +30,8 @@ def get_bins() -> Dict[str, str]:
         "owly": _bin("ROFI_AIRDROP_OWLY", "owly"),
         "notify": _bin("ROFI_AIRDROP_NOTIFY", "nixos-notify"),
         "icon_antenna": os.environ.get("ROFI_AIRDROP_ICON_ANTENNA", ""),
+        "icon_sending": os.environ.get("ROFI_AIRDROP_ICON_SENDING", ""),
+        "icon_confused": os.environ.get("ROFI_AIRDROP_ICON_CONFUSED", ""),
         "icon_panicked": os.environ.get("ROFI_AIRDROP_ICON_PANICKED", ""),
         "rofi": _bin("ROFI_AIRDROP_ROFI", "rofi"),
         "ghostty": _bin("ROFI_AIRDROP_GHOSTTY", "ghostty"),
@@ -478,9 +480,14 @@ def notify(
 ) -> None:
     bins = get_bins()
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
-    icon_key = "icon_panicked" if (icon == "panicked" or (icon is None and urgency == "critical")) else "icon_antenna"
-    if bins[icon_key]:
-        cmd.extend(["-n", bins[icon_key]])
+    if icon in ("panicked", "sending", "confused", "antenna"):
+        icon_name = bins[f"icon_{icon}"] or bins["icon_antenna"]
+    elif urgency == "critical":
+        icon_name = bins["icon_panicked"]
+    else:
+        icon_name = bins["icon_antenna"]
+    if icon_name:
+        cmd.extend(["-n", icon_name])
     if transient:
         cmd.append("-e")
     if sync_tag:
@@ -867,7 +874,8 @@ def cmd_notify_received(kind: str, values: List[str]) -> int:
     if not values:
         return 0
     bins = get_bins()
-    icon_args = ["-n", bins["icon_antenna"]] if bins["icon_antenna"] else []
+    recv_icon = bins["icon_sending"] or bins["icon_antenna"]
+    icon_args = ["-n", recv_icon] if recv_icon else []
     if kind == "url":
         url = values[0]
         body = url if len(values) == 1 else "\n".join(values)
@@ -971,7 +979,8 @@ def cmd_receive_daemon() -> int:
         title = f"AirDrop from {event.sender}"
         if event.model:
             body = f"{event.model}\n{body}"
-        icon_args = ["-n", bins["icon_antenna"]] if bins["icon_antenna"] else []
+        prompt_icon = bins["icon_sending"] or bins["icon_antenna"]
+        icon_args = ["-n", prompt_icon] if prompt_icon else []
         prompt_proc = subprocess.Popen(
             [
                 bins["notify"],
@@ -1064,6 +1073,7 @@ def cmd_receive_daemon() -> int:
             urgency="low",
             timeout_ms=5000,
             sync_tag="airdrop-status",
+            icon="sending",
         )
 
         parser = ReceiveStreamParser()
@@ -1124,6 +1134,7 @@ def cmd_receive_daemon() -> int:
                                 urgency="normal",
                                 timeout_ms=5000,
                                 sync_tag="airdrop-request",
+                                icon="sending",
                             )
                         _log(f"ask from {ev.sender!r}: accepted={accepted} ({reason})")
                     elif isinstance(ev, ReceivedFileEvent):
@@ -1140,6 +1151,7 @@ def cmd_receive_daemon() -> int:
                             timeout_ms=3500,
                             sync_tag="airdrop-request",
                             transient=True,
+                            icon="confused",
                         )
                     elif isinstance(ev, TimedOutEvent):
                         notify(
@@ -1149,6 +1161,7 @@ def cmd_receive_daemon() -> int:
                             timeout_ms=3500,
                             sync_tag="airdrop-request",
                             transient=True,
+                            icon="confused",
                         )
                     elif isinstance(ev, FailedEvent):
                         notify(
@@ -1329,6 +1342,7 @@ def choose_target_and_send(
             timeout_ms=10000,
             sync_tag="airdrop-send",
             transient=True,
+            icon="sending",
         )
 
         cmd = [bins["owly"], "send", "--name", cfg.device_name, "--to", target]
@@ -1346,6 +1360,7 @@ def choose_target_and_send(
                 urgency="normal",
                 timeout_ms=5000,
                 sync_tag="airdrop-send",
+                icon="sending",
             )
             return 0
         if res.returncode == 1 or "declined" in res.stdout.lower():
@@ -1355,6 +1370,7 @@ def choose_target_and_send(
                 urgency="normal",
                 timeout_ms=5000,
                 sync_tag="airdrop-send",
+                icon="confused",
             )
             return 1
 
@@ -1396,6 +1412,7 @@ def cmd_browse(cfg: AirdropConfig) -> int:
                 urgency="low",
                 timeout_ms=4500,
                 sync_tag="airdrop-scan",
+                icon="confused",
             )
             return 0
 
@@ -1601,6 +1618,7 @@ def _with_action_lock(fn) -> int:
                 timeout_ms=3000,
                 sync_tag="airdrop-status",
                 transient=True,
+                icon="confused",
             )
             return 0
         return fn()

@@ -28,12 +28,24 @@ with lib; let
     ${npuDictate} wake toggle >/dev/null 2>&1 || true
     state=$(${npuDictate} wake status 2>/dev/null || printf 'disabled')
     case "$state" in
-      armed | listening | thinking | speaking | followup) label="ON" ;;
-      muted) label="MUTED" ;;
-      paused_mic_busy) label="PAUSED (mic busy)" ;;
-      *) label="OFF" ;;
+      armed | listening | thinking | speaking | followup)
+        label="ON"
+        icon="nix-mascot-with-microphone"
+        ;;
+      muted)
+        label="MUTED"
+        icon="nix-mascot-muted"
+        ;;
+      paused_mic_busy)
+        label="PAUSED (mic busy)"
+        icon="nix-mascot-with-microphone"
+        ;;
+      *)
+        label="OFF"
+        icon="nix-mascot-muted"
+        ;;
     esac
-    ${pkgs.libnotify}/bin/notify-send -e --app-name=hey-computer --urgency=low --expire-time=2000 "Ask Computer" "Wakeword: $label" || true
+    ${pkgs.libnotify}/bin/notify-send -e --app-name=hey-computer -n "$icon" --urgency=low --expire-time=2000 "Ask Computer" "Wakeword: $label" || true
     ${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true
   '';
   lgUltragear = import ../lgUltragear.nix {

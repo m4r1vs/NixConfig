@@ -22,7 +22,7 @@ in {
       export SD_AUTOMOUNT_YAZI="${pkgs.yazi}/bin/yazi"
       export SD_AUTOMOUNT_FILE="${pkgs.file}/bin/file"
       export SD_AUTOMOUNT_MIME_GLOBS2="${pkgs.shared-mime-info}/share/mime/globs2"
-      export SD_AUTOMOUNT_ICON_NORMAL="nix-mascot-with-packages"
+      export SD_AUTOMOUNT_ICON_NORMAL="nix-mascot-with-sd-card"
       export SD_AUTOMOUNT_ICON_PANICKED="nix-mascot-panicked"
       exec ${handler} "$@"
     '';

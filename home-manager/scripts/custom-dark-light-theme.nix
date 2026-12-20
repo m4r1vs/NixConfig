@@ -66,7 +66,7 @@ in {
             fi
         ''}
         else
-          ${scripts.nixos-notify} -n nix-mascot-panicked -e "scripts/custom-dark-light-theme" "Please provide 'light' or 'dark' as an argument." || true
+          ${scripts.nixos-notify} -n nix-mascot-confused -e "scripts/custom-dark-light-theme" "Please provide 'light' or 'dark' as an argument." || true
         fi
         ${lib.optionalString host.isDesktop ''
           if [[ -n "''${HYPRTASKING_BG-}" ]]; then

@@ -60,7 +60,7 @@ in {
       TEXT=$(${pkgs.tesseract}/bin/tesseract "$TMP_IMG" stdout -l eng+deu 2>/dev/null)
 
       if [ -z "$TEXT" ]; then
-        ${scripts.nixos-notify} -u low -n nix-mascot-panicked -t 3000 "OCR Failed" "No text detected in selection."
+        ${scripts.nixos-notify} -u low -n nix-mascot-confused -t 3000 "OCR Failed" "No text detected in selection."
         exit 1
       fi
 

@@ -29,7 +29,7 @@ in {
 
       capture_region "$OUTPUT" || case $? in
         1)
-          ${scripts.nixos-notify} -u low -e -h string:synchronous:screenshot-cancelled "Screenshot Cancelled"
+          ${scripts.nixos-notify} -u low -n nix-mascot-confused -e -h string:synchronous:screenshot-cancelled "Screenshot Cancelled"
           exit 0
           ;;
         *) exit 1 ;;

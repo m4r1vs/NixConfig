@@ -56,7 +56,7 @@ def load_config() -> Dict[str, object]:
         "yazi": _bin("SD_AUTOMOUNT_YAZI", "yazi"),
         "file_bin": _bin("SD_AUTOMOUNT_FILE", "file"),
         "mime_globs2": _bin("SD_AUTOMOUNT_MIME_GLOBS2", "/run/current-system/sw/share/mime/globs2"),
-        "icon_normal": _bin("SD_AUTOMOUNT_ICON_NORMAL", "nix-mascot-with-packages"),
+        "icon_normal": _bin("SD_AUTOMOUNT_ICON_NORMAL", "nix-mascot-with-sd-card"),
         "icon_panicked": _bin("SD_AUTOMOUNT_ICON_PANICKED", "nix-mascot-panicked"),
         "max_walk_depth": int(os.environ.get("SD_AUTOMOUNT_MAX_WALK_DEPTH", "16")),
         "mount_timeout": float(os.environ.get("SD_AUTOMOUNT_MOUNT_TIMEOUT", "15")),
