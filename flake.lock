@@ -382,11 +382,11 @@
         "obsidian-skills": "obsidian-skills"
       },
       "locked": {
-        "lastModified": 1797688928,
-        "narHash": "sha256-6NygkZv6rFNLA7YR91dmj0V0czYKgMPZ5wlMLtdTEe0=",
+        "lastModified": 1797764918,
+        "narHash": "sha256-7h+3d+6hNEacZ5T5fcgD9zTtQsHQPfWnWcw5uTR50MM=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "1a03aab22adee65deb54ce19db4dcb5048638bde",
+        "rev": "80d0973b6bc5101b36c8a0b24b46e1adf5a7d5ef",
         "type": "github"
       },
       "original": {

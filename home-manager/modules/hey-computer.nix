@@ -862,7 +862,7 @@ with lib; let
     1. **Gather local activity (fast, bounded):**
        `hey-computer-proactive gather-evening-wrapup --date "$(date +%Y-%m-%d)" --trigger on-demand`
     2. **Workday boundary & external activity:**
-       - If `workday_status` is `workday` (or if the user explicitly asks to include work): delegate one fast read-only subagent (`allowed_mcp_servers: ["linear", "gitlab"]`) to summarize today's Linear issue state changes/completions and GitLab MR updates/merges/reviews/CI.
+       - If `workday_status` is `workday` (or if the user explicitly asks to include work): launch one read-only research subagent (`invoke_subagent`, `TypeName: "research"`, `Role: "Work Activity Collector"`, scoped strictly to `linear` and `gitlab` MCP tools) to summarize today's Linear issue state changes/completions and GitLab MR updates/merges/reviews/CI.
        - If `workday_status` is `day_off`, omit Linear, GitLab, Slack, and work calendar unless explicitly asked.
     3. **Synthesize `## Evening Wrap-Up` (CRITICAL rules):**
        - Start with 2–3 calm, factual sentences reflecting on today against `roter_faden` (no exclamation marks or clichés).
@@ -1322,12 +1322,6 @@ in {
         description = "Hard wall-clock cap in seconds per Stage 2 restricted notification enrichment turn.";
       };
 
-      maxToolCalls = mkOption {
-        type = types.ints.unsigned;
-        default = 6;
-        description = "Maximum read-only tool calls per Stage 2 restricted notification turn.";
-      };
-
       allowedMcpTools = mkOption {
         type = types.listOf types.str;
         default = optionals googleWorkspace.enable [
@@ -1616,7 +1610,6 @@ in {
           profile
           maxHoldSecs
           maxTurnSecs
-          maxToolCalls
           allowedMcpTools
           extraInstructions
           quietStart
@@ -1649,9 +1642,6 @@ in {
         agent = {
           model = "gemini-helium";
           thought_level = "low";
-          inactivity_timeout_secs = 0;
-          max_turn_secs = 0;
-          max_tool_calls = 40;
         };
         # Automated work (scheduled jobs, notification and messenger
         # enrichment, phone self-chat, distill) runs on a Gemini API key, never
@@ -1665,43 +1655,26 @@ in {
           fast = {
             model = "gemini-helium";
             thought_level = "low";
-            inactivity_timeout_secs = 60;
-            max_turn_secs = 180;
-            max_tool_calls = 30;
             mcp_servers = fastMcpServers;
           };
           notify-triage = {
             model = "gemini-3.8-flash";
             thought_level = "low";
-            inactivity_timeout_secs = cfg.notifications.triageTimeoutSecs;
-            max_turn_secs = cfg.notifications.triageTimeoutSecs;
-            # Note: `0` disables the cap (unlimited) in hey-computer's profile schema;
-            # Stage 1 notification triage enforces 0 tool calls in conductor.rs.
-            max_tool_calls = 1;
             mcp_servers = [];
           };
           notify-enrich = {
             model = "gemini-helium";
             thought_level = "medium";
-            inactivity_timeout_secs = cfg.notifications.maxTurnSecs;
-            max_turn_secs = cfg.notifications.maxTurnSecs;
-            max_tool_calls = cfg.notifications.maxToolCalls;
             mcp_servers = optional googleWorkspace.enable "google-workspace";
           };
           deep = {
             model = "gemini-4-neon";
             thought_level = "high";
-            inactivity_timeout_secs = 0;
-            max_turn_secs = 0;
-            max_tool_calls = 200;
             thinking_label = "Pondering Hard…";
           };
           carbon = {
             model = "gemini-4-carbon";
             thought_level = "high";
-            inactivity_timeout_secs = 0;
-            max_turn_secs = 0;
-            max_tool_calls = 250;
             thinking_label = "Diving deep into this rabbit hole...";
           };
         };
@@ -1720,13 +1693,6 @@ in {
           warm_ttl_secs = 1800;
           fast_return_secs = 8.0;
           question_timeout_secs = 3600;
-        };
-        subagents = {
-          enabled = true;
-          profile = "fast";
-          max_concurrent = 4;
-          max_turn_secs = 0;
-          max_tool_calls = 30;
         };
         scheduler = {
           enabled = true;
