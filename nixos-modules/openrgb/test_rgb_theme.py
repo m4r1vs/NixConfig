@@ -18,9 +18,9 @@ SAMPLE_OPENRGB_OUTPUT = """\
 1: Gigabyte X570 AORUS ELITE
   Type:           Motherboard
   Modes: Direct [Static] Breathing 'Color Cycle' Wave
-2: Corsair Vengeance RGB Pro
+2: Corsair Vengeance RGB Pro DDR4
   Type:           DRAM
-  Modes: Direct [Custom] 'Color Shift' 'Rainbow Wave'
+  Modes: [Direct] Custom 'Color Shift' 'Rainbow Wave'
 3: Corsair Lighting Node Pro
   Type:           LED Strip
   Modes: Direct [Static] 'Rainbow Wave'
@@ -34,10 +34,21 @@ SAMPLE_OPENRGB_OUTPUT = """\
 
 
 class TestRgbTheme(unittest.TestCase):
+    def test_srgb_to_led(self) -> None:
+        # Birch_Trunks olive green pulls away from neon yellow into true green
+        self.assertEqual(rgb_theme.srgb_to_led("#81913F"), "5CFF0A")
+        # Birch_Trunks warm orange stays rich orange with minimal blue
+        self.assertEqual(rgb_theme.srgb_to_led("#DB8C4B"), "FF4305")
+        # Pure yellow stays yellow (not shifted toward green)
+        self.assertEqual(rgb_theme.srgb_to_led("#FEE801"), "FFD100")
+        # Neutral gray stays neutral white
+        self.assertEqual(rgb_theme.srgb_to_led("#D8D8D8"), "FFFFFF")
+        self.assertEqual(rgb_theme.srgb_to_led("#000000"), "000000")
+
     def test_scale_hex(self) -> None:
-        self.assertEqual(rgb_theme.scale_hex("#597805", 100), "597805")
-        self.assertEqual(rgb_theme.scale_hex("#597805", 15), "0D1201")
-        self.assertEqual(rgb_theme.scale_hex("#d89d3f", 15), "201809")
+        self.assertEqual(rgb_theme.scale_hex("#5CFF0A", 100), "5CFF0A")
+        self.assertEqual(rgb_theme.scale_hex("#5CFF0A", 15), "0E2602")
+        self.assertEqual(rgb_theme.scale_hex("#FF4305", 15), "260A01")
         self.assertEqual(rgb_theme.scale_hex("#FFFFFF", 0), "000000")
         self.assertEqual(rgb_theme.scale_hex("#000000", 15), "000000")
         # Very dark non-black color should not extinguish completely when dimmed
@@ -55,15 +66,15 @@ class TestRgbTheme(unittest.TestCase):
             palette.write_text(
                 json.dumps(
                     {
-                        "primary_hex": "#597805",
-                        "secondary_hex": "#d89d3f",
+                        "primary_hex": "#81913F",
+                        "secondary_hex": "#DB8C4B",
                     }
                 ),
                 encoding="utf-8",
             )
             self.assertEqual(
                 rgb_theme.load_palette(str(palette), "#6c7b2e", "#db8c4b"),
-                ("597805", "D89D3F"),
+                ("81913F", "DB8C4B"),
             )
 
     def test_parse_openrgb_devices_and_args(self) -> None:
@@ -72,17 +83,18 @@ class TestRgbTheme(unittest.TestCase):
         self.assertEqual(devices[0]["type"], "GPU")
         self.assertIn("Rainbow", devices[0]["modes"])
         self.assertIn("Color Cycle", devices[1]["modes"])
-        self.assertIn("Custom", devices[2]["modes"])
+        self.assertIn("Color Shift", devices[2]["modes"])
 
         args = rgb_theme.build_openrgb_args(
             devices,
-            primary="597805",
-            secondary="D89D3F",
+            primary="5CFF0A",
+            secondary="FF4305",
             secondary_types={"gpu", "dram", "cooler"},
             skip_substrings=["lighting node pro", "h150i"],
         )
         # Expect devices 0 (GPU->Direct/secondary), 1 (Mobo->Static/primary),
-        # 2 (DRAM->Custom/secondary), 5 (Keyboard->Direct/primary); 3 and 4 skipped.
+        # 2 (DRAM->Color Shift 2-color/secondary), 5 (Keyboard->Direct/primary);
+        # 3 and 4 skipped for liquidctl.
         self.assertEqual(
             args,
             [
@@ -93,7 +105,7 @@ class TestRgbTheme(unittest.TestCase):
                 "-b",
                 "100",
                 "-c",
-                "D89D3F",
+                "FF4305",
                 "-d",
                 "1",
                 "-m",
@@ -101,15 +113,15 @@ class TestRgbTheme(unittest.TestCase):
                 "-b",
                 "100",
                 "-c",
-                "597805",
+                "5CFF0A",
                 "-d",
                 "2",
                 "-m",
-                "Custom",
+                "Color Shift",
                 "-b",
                 "100",
                 "-c",
-                "D89D3F",
+                "FF4305,FF4305",
                 "-d",
                 "5",
                 "-m",
@@ -117,7 +129,7 @@ class TestRgbTheme(unittest.TestCase):
                 "-b",
                 "100",
                 "-c",
-                "597805",
+                "5CFF0A",
             ],
         )
 

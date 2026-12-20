@@ -22,6 +22,13 @@
         dimPercent = 15;
         # Case/board/keyboard get primary; GPU/DRAM/pump get secondary.
         secondaryTypes = ["GPU" "DRAM" "Cooler"];
+        # Only probe the hardware actually installed in desknix (~1s instead of ~19s).
+        enabledDetectors = [
+          "Corsair DRAM"
+          "MSI GeForce RTX 2070 SUPER Gaming X Trio"
+          "Gigabyte RGB Fusion 2 USB"
+          "Anne Pro 2"
+        ];
         # Hardware-fixed Corsair USB lighting via liquidctl (no zone-size setup
         # or keepalive daemon needed for Lighting Node Pro).
         liquidctlDevices = [
@@ -29,6 +36,7 @@
             match = "Lighting Node Pro";
             channel = "sync";
             role = "primary";
+            clearFirst = true;
             openrgbSkip = "lighting node pro";
           }
           {

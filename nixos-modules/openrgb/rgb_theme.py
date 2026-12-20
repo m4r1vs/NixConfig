@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import colorsys
 import fcntl
 import json
 import os
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 LOCK_DIR = "/run/rgb-theme"
-PREFERRED_MODES = ("Static", "Custom", "Direct")
+PREFERRED_MODES = ("Static", "Direct", "Custom")
 
 
 def normalize_hex(value: str) -> str:
@@ -24,6 +25,33 @@ def normalize_hex(value: str) -> str:
     if len(cleaned) != 6 or any(c not in "0123456789ABCDEF" for c in cleaned):
         raise ValueError(f"invalid hex color: {value!r}")
     return cleaned
+
+
+def srgb_to_led(
+    hex_color: str, gamma: float = 2.2, sat_power: float = 0.45
+) -> str:
+    """Convert a muted sRGB UI hex color into a vivid linear-PWM LED color."""
+    clean = normalize_hex(hex_color)
+    if clean == "000000":
+        return "000000"
+
+    r, g, b = (int(clean[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    h_deg = h * 360.0
+
+    # On bright linear RGB LEDs, olive/yellow-green hues (60°–120°, G > R)
+    # look yellow due to Bezold-Brücke hue shift unless pulled closer to green.
+    # True yellows (<= 60°, R >= G) stay untouched.
+    if 60.0 < h_deg < 120.0:
+        t = (h_deg - 60.0) / 60.0
+        h = (60.0 + 60.0 * (t**0.45)) / 360.0
+
+    if s > 0.08:
+        s = min(1.0, s**sat_power)
+
+    r2, g2, b2 = colorsys.hsv_to_rgb(h, s, 1.0 if v > 0.0 else 0.0)
+    lin = [min(255, max(0, round((ch**gamma) * 255))) for ch in (r2, g2, b2)]
+    return f"{lin[0]:02X}{lin[1]:02X}{lin[2]:02X}"
 
 
 def scale_hex(hex_color: str, percent: int) -> str:
@@ -113,12 +141,24 @@ def parse_openrgb_devices(output: str) -> list[dict[str, Any]]:
     return devices
 
 
-def pick_mode(modes: list[str]) -> str | None:
-    by_lower = {m.lower(): m for m in modes}
+def pick_mode(dev: dict[str, Any]) -> tuple[str, int] | None:
+    """Return (mode_name, color_count) for a detected OpenRGB controller."""
+    by_lower = {m.lower(): m for m in dev["modes"]}
+
+    # Corsair Vengeance RGB Pro DDR4's Custom mode leaves brightness=0 in
+    # OpenRGB 1.1 and Direct mode does not stick reliably; hardware Color Shift
+    # with two identical colors supports full brightness and auto-saves.
+    if (
+        dev["type"].lower() == "dram"
+        and "static" not in by_lower
+        and "color shift" in by_lower
+    ):
+        return by_lower["color shift"], 2
+
     for candidate in PREFERRED_MODES:
         found = by_lower.get(candidate.lower())
         if found is not None:
-            return found
+            return found, 1
     return None
 
 
@@ -144,12 +184,14 @@ def build_openrgb_args(
         name_lower = dev["name"].lower()
         if any(sub in name_lower for sub in skip_substrings):
             continue
-        mode = pick_mode(dev["modes"])
-        if mode is None:
+        picked = pick_mode(dev)
+        if picked is None:
             continue
+        mode, color_count = picked
         color = (
             secondary if dev["type"].lower() in secondary_types else primary
         )
+        color_arg = ",".join([color] * color_count)
         args.extend(
             [
                 "-d",
@@ -159,7 +201,7 @@ def build_openrgb_args(
                 "-b",
                 "100",
                 "-c",
-                color,
+                color_arg,
             ]
         )
     return args
@@ -191,11 +233,23 @@ def _release_lock(fd: int | None) -> None:
             os.close(fd)
 
 
+def _prepare_workdir(openrgb_config_file: str | None) -> str:
+    workdir = tempfile.mkdtemp(prefix="rgb-theme.")
+    if openrgb_config_file and os.path.isfile(openrgb_config_file):
+        shutil.copyfile(
+            openrgb_config_file, os.path.join(workdir, "OpenRGB.json")
+        )
+    return workdir
+
+
 def apply_all(cfg: dict[str, Any], action: str) -> int:
     openrgb_bin: str = cfg["openrgbBin"]
+    openrgb_config_file: str | None = cfg.get("openrgbConfigFile")
     liquidctl_bin: str | None = cfg.get("liquidctlBin")
     pgrep_bin: str = cfg["pgrepBin"]
     dim_percent: int = int(cfg["dimPercent"])
+    gamma: float = float(cfg.get("gamma", 2.2))
+    sat_power: float = float(cfg.get("saturationPower", 0.45))
     secondary_types = {t.lower() for t in cfg.get("secondaryTypes", [])}
     liquidctl_devices: list[dict[str, Any]] = cfg.get("liquidctlDevices", [])
 
@@ -205,10 +259,14 @@ def apply_all(cfg: dict[str, Any], action: str) -> int:
         if effective == "sync":
             effective = "dim" if is_screen_locked(pgrep_bin) else "apply"
 
-        primary, secondary = load_palette(
+        raw_primary, raw_secondary = load_palette(
             cfg["paletteFile"],
             cfg["defaultPrimaryHex"],
             cfg["defaultSecondaryHex"],
+        )
+        primary = srgb_to_led(raw_primary, gamma=gamma, sat_power=sat_power)
+        secondary = srgb_to_led(
+            raw_secondary, gamma=gamma, sat_power=sat_power
         )
 
         if effective == "dim":
@@ -223,7 +281,7 @@ def apply_all(cfg: dict[str, Any], action: str) -> int:
 
         # Run OpenRGB first in an ephemeral config dir so no root-owned files
         # ever land in $HOME, and skip devices owned by liquidctl.
-        workdir = tempfile.mkdtemp(prefix="rgb-theme.")
+        workdir = _prepare_workdir(openrgb_config_file)
         try:
             probe = subprocess.run(
                 [
@@ -243,17 +301,22 @@ def apply_all(cfg: dict[str, Any], action: str) -> int:
             if action == "status":
                 dim_p = scale_hex(primary, dim_percent)
                 dim_s = scale_hex(secondary, dim_percent)
-                print(f"Palette:   primary=#{primary} secondary=#{secondary}")
+                print(
+                    f"Palette:   primary=#{raw_primary} "
+                    f"secondary=#{raw_secondary}"
+                )
+                print(f"LED color: primary=#{primary} secondary=#{secondary}")
                 print(
                     f"Dim ({dim_percent}%): primary=#{dim_p} secondary=#{dim_s}"
                 )
                 print(f"Locked:    {is_screen_locked(pgrep_bin)}")
                 print("OpenRGB devices:")
                 for dev in devices:
+                    picked = pick_mode(dev)
+                    mode_desc = picked[0] if picked else "none"
                     print(
                         f"  [{dev['index']}] {dev['name']} "
-                        f"(type={dev['type'] or '?'}, "
-                        f"mode={pick_mode(dev['modes']) or 'none'})"
+                        f"(type={dev['type'] or '?'}, mode={mode_desc})"
                     )
                 if liquidctl_devices:
                     print("liquidctl devices:")
@@ -305,6 +368,22 @@ def apply_all(cfg: dict[str, Any], action: str) -> int:
                     if ldev.get("role", "primary").lower() == "secondary"
                     else primary
                 )
+                if ldev.get("clearFirst"):
+                    subprocess.run(
+                        [
+                            liquidctl_bin,
+                            "--match",
+                            ldev["match"],
+                            "set",
+                            ldev["channel"],
+                            "color",
+                            "clear",
+                        ],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
                 cmd = [
                     liquidctl_bin,
                     "--match",
@@ -355,7 +434,10 @@ def main() -> int:
     args = parser.parse_args()
 
     if not args.config_json:
-        print("rgb-theme: missing --config-json / RGB_THEME_CONFIG", file=sys.stderr)
+        print(
+            "rgb-theme: missing --config-json / RGB_THEME_CONFIG",
+            file=sys.stderr,
+        )
         return 2
 
     cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8"))

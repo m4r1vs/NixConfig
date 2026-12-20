@@ -25,6 +25,11 @@
         default = "primary";
         description = "Which active theme palette color to apply to this device.";
       };
+      clearFirst = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Run `set <channel> color clear` first (required by Corsair Lighting Node Pro so saved_effects do not accumulate).";
+      };
       openrgbSkip = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
@@ -34,14 +39,74 @@
     };
   };
 
+  # When enabledDetectors is set, generate an OpenRGB.json at build time that
+  # disables all other registered detectors (notably slow I2C DRAM SPD probing
+  # and unrelated HID controllers), cutting detection from ~19s to ~1s.
+  openrgbConfigFile =
+    if themeCfg.enabledDetectors == null
+    then null
+    else
+      pkgs.runCommand "openrgb-detectors.json" {
+        nativeBuildInputs = [pkgs.python3];
+        openrgbSrc = cfg.package.src;
+        enabledJson = builtins.toJSON themeCfg.enabledDetectors;
+      } ''
+        python3 - "$openrgbSrc" "$enabledJson" "$out" <<'EOF'
+        import json, re, sys
+        from pathlib import Path
+
+        src = Path(sys.argv[1]) / "Controllers"
+        keep = set(json.loads(sys.argv[2]))
+        detectors = {}
+
+        # Extract every literal detector name registered in OpenRGB's source.
+        for path in src.rglob("*.cpp"):
+            txt = path.read_text(errors="ignore")
+            for match in re.finditer(
+                r'REGISTER_[A-Z0-9_]*DETECTOR[A-Z0-9_]*\s*\(\s*"([^"]+)"', txt
+            ):
+                detectors[match.group(1)] = False
+
+        # Also cover macro-defined DRAM/USB detector names that do not use a
+        # string literal directly in REGISTER_*DETECTOR.
+        for extra in (
+            "Patriot Viper",
+            "Patriot Viper Steel",
+            "Crucial DRAM",
+            "ENE DRAM",
+            "HyperX DRAM",
+            "Corsair Vengeance RGB DRAM",
+            "Kingston Fury DDR4 DRAM",
+            "Kingston Fury DDR5 DRAM",
+            "T-Force Xtreem DDR4 DRAM",
+            "Corsair DRAM",
+            "Gigabyte RGB Fusion 2 USB",
+            "Corsair Lighting Node",
+            "Corsair Hydro Series",
+            "Corsair Hydro",
+            "Keychron",
+        ):
+            detectors[extra] = False
+
+        for name in keep:
+            detectors[name] = True
+
+        Path(sys.argv[3]).write_text(
+            json.dumps({"Detectors": {"detectors": detectors}}, sort_keys=True),
+            encoding="utf-8",
+        )
+        EOF
+      '';
+
   themeConfigFile = pkgs.writeText "rgb-theme-config.json" (builtins.toJSON {
     openrgbBin = lib.getExe cfg.package;
+    inherit openrgbConfigFile;
     liquidctlBin =
       if config.configured.liquidctl.enable
       then lib.getExe config.configured.liquidctl.package
       else null;
     pgrepBin = "${pkgs.procps}/bin/pgrep";
-    inherit (themeCfg) paletteFile dimPercent secondaryTypes liquidctlDevices;
+    inherit (themeCfg) paletteFile dimPercent gamma saturationPower secondaryTypes liquidctlDevices;
     defaultPrimaryHex = systemArgs.theme.primaryColor.hex;
     defaultSecondaryHex = systemArgs.theme.secondaryColor.hex;
   });
@@ -160,10 +225,34 @@ in {
         description = "RGB brightness percentage when the screen is locked.";
       };
 
+      gamma = lib.mkOption {
+        type = lib.types.number;
+        default = 2.2;
+        description = "sRGB-to-linear LED gamma exponent to prevent white/pink washout.";
+      };
+
+      saturationPower = lib.mkOption {
+        type = lib.types.number;
+        default = 0.45;
+        description = "Exponent applied to HSV saturation (< 1 boosts muted UI colors for LEDs; 1 disables).";
+      };
+
       secondaryTypes = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = ["GPU" "DRAM" "Cooler"];
         description = "OpenRGB device types that use the theme's secondary accent color (all others use primary).";
+      };
+
+      enabledDetectors = lib.mkOption {
+        type = lib.types.nullOr (lib.types.listOf lib.types.str);
+        default = null;
+        example = [
+          "Corsair DRAM"
+          "MSI GeForce RTX 2070 SUPER Gaming X Trio"
+          "Gigabyte RGB Fusion 2 USB"
+          "Anne Pro 2"
+        ];
+        description = "Optional whitelist of OpenRGB detector names to run (disables all others for ~1s updates).";
       };
 
       liquidctlDevices = lib.mkOption {
