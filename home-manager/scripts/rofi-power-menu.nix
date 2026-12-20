@@ -17,6 +17,13 @@
     texts[hyprland]="restart hyprland"
     icons[hyprland]="\Uf0343"'';
 
+  windowsRebootHelper = pkgs.lib.attrByPath ["configured" "limine" "windowsRebootHelper"] null config;
+  rebootWindows = !host.isDarwin && windowsRebootHelper != null;
+  windowsEntry = pkgs.lib.optionalString rebootWindows ''
+
+    texts[windows]="reboot into Windows"
+    icons[windows]="\Uf05b3"'';
+
   # Locks the macOS session at once, like ⌃⌘Q, whatever the "require password
   # after sleep" delay is. `pmset displaysleepnow` only blanks the display,
   # the CGSession binary is gone, and sending ⌃⌘Q through System Events needs
@@ -59,7 +66,7 @@ in {
       ${
         if host.isDarwin
         then "all=(shutdown reboot suspend lockscreen screensaver)"
-        else "all=(shutdown reboot suspend hibernate lockscreen bios${pkgs.lib.optionalString exitHyprland " hyprland"})"
+        else "all=(shutdown reboot suspend hibernate lockscreen bios${pkgs.lib.optionalString rebootWindows " windows"}${pkgs.lib.optionalString exitHyprland " hyprland"})"
       }
 
       # By default, show all (i.e., just copy the array)
@@ -95,7 +102,7 @@ in {
       icons[cancel]="\Uf0156"
 
       # By default, ask for confirmation for actions that are irreversible
-      confirmations=(reboot shutdown${pkgs.lib.optionalString (!host.isDarwin) " bios"}${pkgs.lib.optionalString exitHyprland " hyprland"})${exitEntry}
+      confirmations=(reboot shutdown${pkgs.lib.optionalString (!host.isDarwin) " bios"}${pkgs.lib.optionalString rebootWindows " windows"}${pkgs.lib.optionalString exitHyprland " hyprland"})${windowsEntry}${exitEntry}
 
       function run_action {
           case "$1" in
@@ -121,6 +128,15 @@ in {
           hibernate) systemctl hibernate ;;
           reboot) ${scripts.graceful-run "systemctl reboot"} ;;
           bios) ${scripts.graceful-run "systemctl reboot --firmware-setup"} ;;
+          ${pkgs.lib.optionalString rebootWindows ''
+            windows)
+              if ! err=$(/run/wrappers/bin/sudo -n ${windowsRebootHelper}/bin/set-windows-bootnext 2>&1); then
+                ${scripts.nixos-notify} -u critical -t 6000 -e "Reboot into Windows" "''${err:-Failed to set UEFI BootNext for Windows}" || true
+                exit 1
+              fi
+              ${scripts.graceful-run "systemctl reboot"}
+              ;;
+          ''}
           shutdown) ${scripts.graceful-run "systemctl poweroff"} ;;
           ${pkgs.lib.optionalString exitHyprland ''hyprland) ${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.exit()' ;;''}
         ''
