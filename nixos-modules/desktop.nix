@@ -557,10 +557,15 @@ in {
         freeSwapThreshold = 10;
         freeSwapKillThreshold = 5;
         reportInterval = 3600;
+        # Do NOT pass `-g` (kill process group): Hyprland and its exec_cmd-launched
+        # apps share greetd's PGID, so `-g` turns any kill of a browser/Electron
+        # child into a SIGTERM to the entire Hyprland session (bypassing --avoid).
+        # `electron` is intentionally omitted from `--prefer`: Electron renderers
+        # already self-boost oom_score_adj to 300, so adding earlyoom's +300 caused
+        # tiny 50 MiB renderers to outscore multi-GiB runaways.
         extraArgs = [
-          "-g"
           "--prefer"
-          "(^|/)(nix|nix-build|cc1plus|cc1|ld|lld|rustc|cargo|node|vite|webpack|esbuild|java|python3|chrome|\\.zen-beta-wrapp|zen-bin|zen|helium|electron)$"
+          "(^|/)(nix|nix-build|cc1plus|cc1|ld|lld|rustc|cargo|node|vite|webpack|esbuild|java|python3|magick|convert|ffmpeg|chrome|\\.zen-beta-wrapp|zen-bin|zen|helium)$"
           "--avoid"
           "(^|/)(Hyprland|swaync|waybar|systemd|dbus-broker|pipewire|wireplumber|sshd|ghostty|tmux|hey-computer|systembus-notify)$"
         ];
