@@ -17,11 +17,36 @@
       # Gigabyte X570 BIOS reserves the SMBus I/O range (0x0B00-0x0B0F) in ACPI
       # OpRegion \GSA1.SMBI, blocking i2c_piix4 from exposing Corsair RGB RAM.
       allowAcpiResourceConflict = true;
-      profile = "default";
+      theme = {
+        enable = true;
+        dimPercent = 15;
+        # Case/board/keyboard get primary; GPU/DRAM/pump get secondary.
+        secondaryTypes = ["GPU" "DRAM" "Cooler"];
+        # Hardware-fixed Corsair USB lighting via liquidctl (no zone-size setup
+        # or keepalive daemon needed for Lighting Node Pro).
+        liquidctlDevices = [
+          {
+            match = "Lighting Node Pro";
+            channel = "sync";
+            role = "primary";
+            openrgbSkip = "lighting node pro";
+          }
+          {
+            match = "H150i Pro";
+            channel = "logo";
+            role = "secondary";
+            openrgbSkip = "h150i";
+          }
+        ];
+      };
     };
     liquidctl = {
       enable = true;
       devices = [
+        {
+          match = "Lighting Node Pro";
+          initialize = true;
+        }
         {
           match = "H150i Pro";
           pumpMode = "balanced";

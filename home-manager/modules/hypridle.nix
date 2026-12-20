@@ -3,16 +3,34 @@
   config,
   scripts,
   pkgs,
+  osConfig ? {},
   ...
 }:
 with lib; let
   cfg = config.services.configured.hypridle;
+  hasRgbTheme = osConfig.configured.openrgb.theme.enable or false;
   DIM_SCREEN_SECS = 5 * 60; # Dim Screen after 5 Minutes
   LOCK_SCREEN_SECS = 10 * 60; # Lock after 10
   SCREEN_OFF_SECS = 14 * 60; # Screen off after 14
   # Wrapped so hyprlang doesn't parse the Lua arguments
   dpmsOn = pkgs.writeShellScript "hypridle-dpms-on" "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.dpms({ action = \"on\" })'";
   dpmsOff = pkgs.writeShellScript "hypridle-dpms-off" "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'";
+  lockCmd =
+    if hasRgbTheme
+    then
+      pkgs.writeShellScript "hypridle-lock" ''
+        exec 8>"''${XDG_RUNTIME_DIR:-/tmp}/hypridle-lock.lock"
+        if ! ${pkgs.util-linux}/bin/flock -n 8; then
+          exit 0
+        fi
+        if ${pkgs.procps}/bin/pgrep -x hyprlock >/dev/null 2>&1; then
+          exit 0
+        fi
+        /run/current-system/sw/bin/rgb-theme dim 8>&- </dev/null >/dev/null 2>&1 &
+        ${lib.getExe config.programs.hyprlock.package} 8>&-
+        /run/current-system/sw/bin/rgb-theme apply 8>&- </dev/null >/dev/null 2>&1 &
+      ''
+    else "pidof hyprlock || hyprlock";
   afterSleep = pkgs.writeShellScript "hypridle-after-sleep" ''
     ${dpmsOn}
     ${optionalString config.services.configured.hyprsunset.enable "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
@@ -26,9 +44,9 @@ in {
       enable = true;
       settings = {
         general = {
-          lock_cmd = "pidof hyprlock || hyprlock"; # Do not lock if already locked
-          before_sleep_cmd = "pidof hyprlock || hyprlock"; # Do not lock if already locked
-          on_lock_cmd = "pidof hyprlock || hyprlock"; # Do not lock if already locked
+          lock_cmd = "${lockCmd}"; # Do not lock if already locked
+          before_sleep_cmd = "${lockCmd}"; # Do not lock if already locked
+          on_lock_cmd = "${lockCmd}"; # Do not lock if already locked
           # Turn on display (if turned off) and re-sync solar night light
           after_sleep_cmd = "${afterSleep}";
           ignore_dbus_inhibit = false;
