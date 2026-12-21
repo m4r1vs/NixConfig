@@ -94,7 +94,7 @@ in {
 
           # Hey Computer Integration
 
-          `hey-computer` is ${userName}'s local personal assistant daemon on this machine. Invoke it via Bash with a single-quoted heredoc to avoid zsh word-splitting and quoting issues:
+          `hey-computer` is ${userName}'s personal assistant, reached on this machine through a local Unix socket: a local daemon, or on Host Node machines a compat socket that proxies to the central server. Invoke it via Bash with a single-quoted heredoc to avoid zsh word-splitting and quoting issues:
 
           ```bash
           hey-computer ask --print --caller claude <<'EOF'

@@ -52,6 +52,8 @@ Server modules (push-deployed Bun/SvelteKit sites, Bind DNS, ACME, binary cache,
 - [Deployment & Server Architecture](./nixos-modules/server/docs/DEPLOYMENT.md)
 - [Hosting Bun/SvelteKit Apps (`bun-sites`)](./nixos-modules/server/docs/BUN-APPS.md)
 - [PostgreSQL & GCS Backups](./nixos-modules/server/docs/POSTGRES.md)
+- [Centralized `hey-computer` server (`brainix`)](./nixos-modules/server/docs/BRAINIX.md)
+- [Off-Host Alerting & Billing Protection (`nixner`)](./nixos-modules/server/docs/ALERTING.md)
 
 There are also slim Kubernetes-focused hosts `kubenix` (`./hosts/kubenix/`) that are synced to my ArgoCD App of Apps in [argo-apps](https://github.com/m4r1vs/argo-apps).
 

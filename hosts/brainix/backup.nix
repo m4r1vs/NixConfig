@@ -66,7 +66,6 @@
       }
 
       copy_if_exists /var/lib/hey-computer/state/pki "$stage/state/pki"
-      copy_if_exists /var/lib/hey-computer/state/vapid "$stage/state/vapid"
       copy_if_exists /var/lib/hey-computer/state/memory.md "$stage/state/memory.md"
       copy_if_exists /var/lib/hey-computer/state/projects "$stage/state/projects"
       copy_if_exists /var/lib/hey-computer/state/proactive "$stage/state/proactive"

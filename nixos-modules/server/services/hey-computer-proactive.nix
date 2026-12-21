@@ -6,10 +6,10 @@
 # Waybar tooling:
 # - `collect-morning-digest`: triggers after 05:30 local time once any enrolled
 #   desktop `HostNode` is online & unlocked (`hey-computer server devices --json`)
-#   OR at fallback 08:30 weekday / 09:30 weekend for mobile-only mornings (D-M3-5),
+#   OR at fallback 08:30 weekday / 09:30 weekend (D-M3-5; with no desktop online the digest only lands in history until a mobile client exists),
 #   deriving location from the active node's `location_tag` (fallback `"Hamburg"`).
 # - `collect-day-plan-checkin`: queries `server devices --json` (deferring when
-#   online desktops are locked, allowing mobile-only delivery when no desktop is
+#   online desktops are locked, delivering nothing (result stays in history only) when no desktop is
 #   online) + dual-calendar live-meeting check.
 # - `collect-pre-meeting`: refreshes a 5-min direct Google Calendar API TSV cache
 #   (`$PROACTIVE_STATE_DIR/gcal-events-cache.tsv`) via `LocalDirectoryCredentialStore`
@@ -856,8 +856,9 @@
             }
 
             # Returns 0 if at least one desktop HostNode is online and ALL online
-            # desktop HostNodes are currently locked (used to defer check-ins while
-            # allowing mobile-only delivery when zero HostNodes are online).
+            # desktop HostNodes are currently locked (used to defer check-ins; with zero
+            # HostNodes online nothing is delivered and the result stays in history only,
+            # until a mobile client exists).
             all_online_host_nodes_locked() {
               local devices_json="$1"
               jq -e '
@@ -871,7 +872,7 @@
             # D-M3-5 morning gate:
             # - Never before 05:30 local time.
             # - Trigger as soon as an enrolled desktop HostNode is online & unlocked,
-            #   OR at fallback 08:30 weekday / 09:30 weekend for mobile-only mornings.
+            #   OR at fallback 08:30 weekday / 09:30 weekend (with no desktop online nothing is delivered; history only).
             server_morning_ready() {
               local devices_json="$1"
               local now_hour now_min now_mins dow fallback_mins

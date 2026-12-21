@@ -154,8 +154,8 @@ in {
     dbus.enable = true;
 
     # Edge Nginx base configuration. `services.hey-computer.nginx` adds the
-    # `api.hc.niveri.dev` (mandatory mTLS) and `hc.niveri.dev` (Passkey PWA)
-    # vhosts with strict `X-Forwarded-For $remote_addr` (so keep
+    # `api.hc.niveri.dev` (mandatory mTLS) and `hc.niveri.dev` (Passkey-gated
+    # connections dashboard) vhosts with strict `X-Forwarded-For $remote_addr` (so keep
     # `recommendedProxySettings = false` to avoid emitting `$proxy_add_x_forwarded_for`).
     nginx = {
       enable = true;

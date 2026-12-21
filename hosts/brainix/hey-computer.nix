@@ -789,10 +789,6 @@ in {
             };
           };
         };
-        web_push = {
-          enabled = true;
-          subject = "mailto:marius.niveri@gmail.com";
-        };
       };
 
       messenger = {

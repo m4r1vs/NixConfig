@@ -976,7 +976,7 @@ in {
       default = "daemon";
       description = ''
         Runtime mode for `hey-computer`:
-        - `"daemon"` runs the full local assistant daemon (Linux default through M3b).
+        - `"daemon"` runs the full local assistant daemon (the option default; `home-manager/home.nix` defaults macOS to `"node"`, and a host may override it, e.g. `worknix`).
         - `"node"` runs the thin cross-platform workstation Host Node connecting
           outbound via mandatory-mTLS WSS to `apiUrl` (`systemd` on Linux,
           `launchd` on macOS).

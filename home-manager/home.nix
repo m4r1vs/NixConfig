@@ -76,8 +76,8 @@ in {
       ghostty.enable = host.isGraphical || host.isWSL;
       git.enable = true;
       helium.enable = usesBrowser "helium";
-      # Linux workstations default to local "daemon" mode through M3b (1-line
-      # flip to "node" in M3c); macOS (nixbook) runs as a thin Host Node now.
+      # Linux workstations default to local "daemon" mode unless a host overrides
+      # it (worknix sets "node"); macOS (nixbook) defaults to a thin Host Node.
       hey-computer = {
         enable =
           (host.isDev && host.hasSttServer && host.windowManager == "hyprland")

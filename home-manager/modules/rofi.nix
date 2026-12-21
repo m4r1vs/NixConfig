@@ -86,8 +86,8 @@ in {
           {
             id = "hey-computer-dashboard";
             name = "Hey Computer Web Dashboard";
-            subtitle = "Open Web Dashboard (hc.niveri.dev)";
-            keywords = ["hey" "computer" "web" "dashboard" "browser" "brainix" "assistant"];
+            subtitle = "Connections & devices hub (hc.niveri.dev)";
+            keywords = ["hey" "computer" "connections" "devices" "integrations" "dashboard" "brainix"];
             icon = "globe";
             exec = ["/usr/bin/open" config.programs.configured.hey-computer.dashboardUrl];
           }

@@ -1,6 +1,6 @@
 # `brainix` Dedicated `hey-computer` Server Runbook
 
-`brainix` (`brainix.niveri.dev`) is Marius's dedicated `x86_64-linux` NixOS VM on Google Cloud Platform (`europe-west1-b`, project `nixner`, `e2-standard-2`: 2 vCPU, 8 GiB RAM + zram, 80 GiB `pd-balanced`) hosting the centralized `hey-computer` harness, server-side read-only messaging bridge, `obsidian-headless` sync, isolated Meetovo GitLab-only NetBird proxy, coding sandboxes, nightly age-encrypted GCS backups, and Passkey-gated web dashboard/PWA.
+`brainix` (`brainix.niveri.dev`) is Marius's dedicated `x86_64-linux` NixOS VM on Google Cloud Platform (`europe-west1-b`, project `nixner`, `e2-standard-2`: 2 vCPU, 8 GiB RAM + zram, 80 GiB `pd-balanced`) hosting the centralized `hey-computer` harness, server-side read-only messaging bridge, `obsidian-headless` sync, isolated Meetovo GitLab-only NetBird proxy, coding sandboxes, nightly age-encrypted GCS backups, and Passkey-gated connections dashboard (integrations, device enrollment).
 
 Public web apps, authoritative BIND DNS, and PostgreSQL 18 remain isolated on **`nixner`**.
 
@@ -17,7 +17,7 @@ See also:
 | **GCP Project / Zone** | `nixner` / `europe-west1-b` |
 | **Machine Type / Disk** | `e2-standard-2` (2 vCPU, 8 GiB RAM + zram), 80 GiB `pd-balanced` |
 | **Static IPv4** | `brainix-ip` (`STANDARD` tier, see `flake.nix` `systemArgs.ipv4`) |
-| **DNS Records (`niveri.dev`)** | `brainix.niveri.dev`, `hc.niveri.dev` (Passkey dashboard/PWA), `api.hc.niveri.dev` (mandatory-mTLS API/WSS) |
+| **DNS Records (`niveri.dev`)** | `brainix.niveri.dev`, `hc.niveri.dev` (Passkey-gated connections dashboard), `api.hc.niveri.dev` (mandatory-mTLS API/WSS) |
 | **SSH Access** | **IAP-only** (`35.235.240.0/20` → TCP 22; zero public SSH) via `ssh brainix` |
 | **Backup Bucket** | `gs://nixner-hc-backups` (nightly `03:30`, `zstd \| age` public-key encrypted, 30-day lifecycle) |
 | **Alert Log Stream** | `projects/nixner/logs/brainix-alerts` + HTTPS uptime check `https://hc.niveri.dev/api/v1/auth/status` |
@@ -167,8 +167,8 @@ ssh brainix 'sudo -u hey-computer hey-computer --socket /run/hey-computer/hey-co
 
 ## M3c: Workstation Cutover, `<60s` Rollback & 48h Secret Retirement
 
-### 1-Line Cutover Flip (`worknix` → 24h soak → `desknix`)
-In `hosts/worknix/default.nix` (under `home-manager.users.${systemArgs.username}.programs.configured`), flip:
+### 1-Line Cutover Flip (`worknix` done → 24h soak → `desknix`/`nixpad` pending)
+Status: `nixbook` (macOS) defaults to Host Node mode (`home-manager/home.nix`) and `worknix` already sets `hey-computer.mode = "node"` in `hosts/worknix/default.nix`. `desknix` and `nixpad` still default to local `"daemon"` mode. To cut a workstation over, set (under `home-manager.users.${systemArgs.username}.programs.configured` in its `hosts/<host>/default.nix`):
 ```nix
 hey-computer.mode = "node";
 ```
@@ -179,7 +179,7 @@ Rebuild (`rebuild`), verify:
 - `hey-computer status` talks seamlessly through the local node socket to `brainix`
 - Voice (`npu-dictate`), Rofi (`SUPER+a`), Waybar, and `hosts/list_hosts` on `brainix` all report `worknix` online.
 
-Repeat on `hosts/desknix/default.nix` after 24h clean soak.
+Repeat on `hosts/desknix/default.nix` (and `hosts/nixpad/default.nix`) after 24h clean soak (pending).
 
 ### `<60s` Rollback Procedure
 Because workstation agenix secrets stay intact throughout M3b and the 48h M3c soak:
@@ -261,7 +261,7 @@ age -d -i ~/.ssh/id_ed25519 /tmp/hc-restore-drill/backup.tar.zst.age \
 
 # 4. Verify SQLite integrity & critical durable files (and confirm vault/sandboxes excluded)
 sqlite3 /tmp/hc-restore-drill/state/history.db 'PRAGMA integrity_check;'
-ls -la /tmp/hc-restore-drill/state/pki /tmp/hc-restore-drill/state/vapid /tmp/hc-restore-drill/state/proactive
+ls -la /tmp/hc-restore-drill/state/pki /tmp/hc-restore-drill/state/proactive
 test ! -e /tmp/hc-restore-drill/vault && test ! -e /tmp/hc-restore-drill/hc-sandboxes && echo "PASS: exclusions honored"
 rm -rf /tmp/hc-restore-drill
 ```

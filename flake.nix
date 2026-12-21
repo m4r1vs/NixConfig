@@ -107,10 +107,10 @@
       inputs.rust-overlay.follows = "rust-overlay";
     };
     hey-computer = {
-      # Voice assistant on a warm agy agent, asked through npu-dictate's
-      # "Hey Computer, …". It builds with nixpkgs' own Rust (no rust-overlay
-      # input to follow); home-manager is only used by its checks. Its
-      # obsidian-skills input stays pinned by the flake on purpose.
+      # Assistant harness: central server + host nodes on a warm agy agent. It
+      # builds with nixpkgs' own Rust (no rust-overlay input to follow);
+      # home-manager is only used by its checks. Its obsidian-skills input
+      # stays pinned by the flake on purpose.
       url = "github:m4r1vs/hey-computer";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
