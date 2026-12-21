@@ -1890,7 +1890,7 @@ in {
     })
 
     (mkIf (cfg.mode == "node") {
-      programs.configured.browser-integration.actions."hey-computer.ask" = mkIf ((!isDarwin) && hasBrowserIntegration) {
+      programs.configured.browser-integration.actions."hey-computer.ask" = mkIf hasBrowserIntegration {
         label = "Ask Computer...";
         contextLabel = "Ask Computer...";
         description = "Ask Computer about this page, selection, or link";
@@ -1922,10 +1922,10 @@ in {
           capabilities = {
             gatherContext = true;
             present = true;
-            dismiss = !isDarwin;
+            dismiss = true;
             clipboardCopy = true;
             openUrl = true;
-            openViewer = !isDarwin;
+            openViewer = true;
             exec = true;
             tts = (!isDarwin) && cfg.speak.enable;
             coding = true;
@@ -1950,7 +1950,7 @@ in {
           servers = {};
         };
 
-        viewer.command = mkIf isDarwin [];
+        viewer.package = mkIf isDarwin pkgs.hey-computer-viewer-darwin;
 
         speak =
           if (!isDarwin) && cfg.speak.enable
@@ -1974,8 +1974,8 @@ in {
             enable = false;
           };
 
-        browser.enable = (!isDarwin) && hasBrowserIntegration;
-        context.browser = (!isDarwin) && hasBrowserIntegration;
+        browser.enable = hasBrowserIntegration;
+        context.browser = hasBrowserIntegration;
 
         desktopContext =
           if !isDarwin
@@ -2029,20 +2029,17 @@ in {
 
         toolIcons.enable = !isDarwin;
 
-        settings =
-          {
-            context = {
-              time = true;
-              desktop = !isDarwin;
-            };
-            permissions.deny =
-              if isDarwin
-              then ["sudo" "su" "doas" "pkexec" "run0" "darwin-rebuild" "rebuild"]
-              else ["sudo" "su" "doas" "pkexec" "run0" "nixos-rebuild" "rebuild"];
-          }
-          // optionalAttrs (!isDarwin) {
-            present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
+        settings = {
+          context = {
+            time = true;
+            desktop = true;
           };
+          present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
+          permissions.deny =
+            if isDarwin
+            then ["sudo" "su" "doas" "pkexec" "run0" "darwin-rebuild" "rebuild"]
+            else ["sudo" "su" "doas" "pkexec" "run0" "nixos-rebuild" "rebuild"];
+        };
       };
     })
   ]);

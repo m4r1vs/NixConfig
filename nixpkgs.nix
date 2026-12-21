@@ -132,6 +132,7 @@ in {
 
       # hyprlandPlugins.macos-zoom, built against the Hyprland above
       inputs.hyprland-macos-zoom.overlays.default
+      inputs.hey-computer.overlays.default
     ];
   };
 }

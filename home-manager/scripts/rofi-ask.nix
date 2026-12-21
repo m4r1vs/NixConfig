@@ -18,19 +18,25 @@ Special commands:
   config,
   systemArgs,
   helpers,
+  host,
   ...
 }: let
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
+  wakeWatcher =
+    if host.isDarwin
+    then "${pkgs.menubar-compat}/bin/menubar-compat signal 11 >/dev/null 2>&1 || true"
+    else helpers.wakeHeyComputerWatcher;
 in {
   rofi-ask = helpers.mkScript {
     name = "rofi-ask";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.gnused
-      pkgs.jq
-      pkgs.procps
-      pkgs.systemd
-    ];
+    runtimeInputs =
+      [
+        pkgs.coreutils
+        pkgs.gnused
+        pkgs.jq
+        pkgs.procps
+      ]
+      ++ lib.optional (!host.isDarwin) pkgs.systemd;
     text =
       # bash
       ''
@@ -173,17 +179,23 @@ in {
         case "$trimmed" in
         "/speak" | "/tts")
           ${heyComputer} speak toggle >/dev/null 2>&1 || true
-          ${helpers.wakeHeyComputerWatcher}
+          ${wakeWatcher}
           exit 0
           ;;
         "/distill")
           nohup ${heyComputer} distill </dev/null >/dev/null 2>&1 &
-          ${helpers.wakeHeyComputerWatcher}
+          ${wakeWatcher}
           exit 0
           ;;
         "/memory" | "/mem")
-          nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
-            ${heyComputer} view --memory </dev/null >/dev/null 2>&1 &
+          ${
+          if host.isDarwin
+          then "nohup ${heyComputer} view --memory </dev/null >/dev/null 2>&1 &"
+          else ''
+            nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
+              ${heyComputer} view --memory </dev/null >/dev/null 2>&1 &
+          ''
+        }
           exit 0
           ;;
         esac
@@ -268,7 +280,7 @@ in {
 
         # Suppress stdout (including background task IDs) so Rofi closes cleanly
         printf '%s' "$trimmed" | ${heyComputer} "''${args[@]}" >/dev/null 2>&1 || true
-        ${helpers.wakeHeyComputerWatcher}
+        ${wakeWatcher}
       '';
   };
 }

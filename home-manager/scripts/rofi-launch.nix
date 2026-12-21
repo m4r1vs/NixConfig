@@ -8,16 +8,21 @@
   systemArgs,
   ...
 }: let
-  hasHeyComputer =
-    (!host.isDarwin)
-    && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
+  hmCfg = config.home-manager.users.${systemArgs.username};
+  hasHeyComputer = hmCfg.programs.configured.hey-computer.enable or false;
+  hasHeyComputerLinux = (!host.isDarwin) && hasHeyComputer;
+  hasHeyComputerDarwin = host.isDarwin && hasHeyComputer;
+  heyComputerViewer =
+    if (hmCfg.programs.hey-computer.viewer.package or null) != null
+    then lib.getExe hmCfg.programs.hey-computer.viewer.package
+    else "hey-computer-viewer";
   hasAirdrop =
     (!host.isDarwin)
-    && (config.home-manager.users.${systemArgs.username}.programs.configured.airdrop.enable or false);
+    && (hmCfg.programs.configured.airdrop.enable or false);
   hasRemarkable =
-    config.home-manager.users.${systemArgs.username}.programs.configured.remarkable.enable or false;
+    hmCfg.programs.configured.remarkable.enable or false;
   hasBrowserIntegration =
-    config.home-manager.users.${systemArgs.username}.programs.configured.browser-integration.enable or false;
+    hmCfg.programs.configured.browser-integration.enable or false;
   # Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
   # on a single line, so two quoted strings on one line swallow everything between them.
   emojiThemeStr = lib.concatStringsSep "\n" [
@@ -121,6 +126,7 @@ in {
           ${lib.optionalString hasHeyComputer ''
           ask)
             reply_to="''${2:-''${HEY_COMPUTER_REPLY_TO:-}}"
+            ${lib.optionalString (!host.isDarwin) ''
             yazi_tmp=""
             cleanup_yazi_tmp() {
               [ -z "''${yazi_tmp:-}" ] || ${pkgs.coreutils}/bin/rm -rf -- "$yazi_tmp"
@@ -337,9 +343,12 @@ in {
                 fi
               fi
             fi
+          ''}
 
             HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"Ask Computer...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
             ;;
+        ''}
+          ${lib.optionalString hasHeyComputerLinux ''
           history | tasks)
             ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"Ask Computer History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
@@ -351,6 +360,17 @@ in {
             ;;
           coding-history | coding)
             ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+c" -kb-custom-2 "Alt+m" -modi coding:${scripts.rofi-coding-history} -show coding -theme-str "entry {placeholder:\"Ask Computer Coding History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ;;
+        ''}
+          ${lib.optionalString hasHeyComputerDarwin ''
+          history | tasks)
+            exec ${heyComputerViewer} --history
+            ;;
+          schedules)
+            exec ${heyComputerViewer} --schedules
+            ;;
+          projects)
+            exec ${heyComputerViewer} --projects
             ;;
         ''}
           ${lib.optionalString hasBrowserIntegration ''

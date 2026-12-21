@@ -9,7 +9,8 @@
 with lib; let
   cfg = config.programs.configured.yazi;
   inherit (host) isDarwin isDesktop;
-  hasHeyComputer = (!isDarwin) && config.programs.configured.hey-computer.enable;
+  hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hasHeyComputerContext = (!isDarwin) && hasHeyComputer;
   xdgOpen = "${pkgs.xdg-utils}/bin/xdg-open";
   wlCopyFilesPlugin = pkgs.writeTextDir "main.lua" (
     builtins.replaceStrings
@@ -199,7 +200,7 @@ in {
                 run = "${lib.getExe config.programs.hey-computer.package} view --detach %s1";
                 desc = "Ask Computer Viewer";
                 orphan = true;
-                for = "linux";
+                for = "unix";
               }
             ];
           };
@@ -259,7 +260,7 @@ in {
       };
       initLua = concatStringsSep "\n" (
         [(builtins.readFile ./init.lua)]
-        ++ optional hasHeyComputer ''
+        ++ optional hasHeyComputerContext ''
           ya.emit("plugin", { "hc-context", "register" })
         ''
         ++ optional isDesktop ''
@@ -289,7 +290,7 @@ in {
           mount = pkgs.yaziPlugins.mount;
           vcs-files = pkgs.yaziPlugins.vcs-files;
         }
-        // (optionalAttrs hasHeyComputer {
+        // (optionalAttrs hasHeyComputerContext {
           hc-context = hcContextPlugin;
         })
         // (optionalAttrs isDesktop {

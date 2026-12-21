@@ -42,14 +42,56 @@ in {
         ${pkgs.yabai}/bin/yabai -m window --toggle yazi || exec ${pkgs.ghostty}/bin/ghostty --keybind='global:super+enter=unbind' --font-size=14 --title=scratchpad_yazi -e ${pkgs.yazi}/bin/yazi
       '';
       darwinEntries =
-        optional hasHeyComputer {
-          id = "hey-computer-dashboard";
-          name = "Ask Computer";
-          subtitle = "Open Hey Computer Dashboard (hc.niveri.dev)";
-          keywords = ["hey" "computer" "ask" "assistant" "ai" "dashboard" "brainix"];
-          icon = "sparkles";
-          exec = ["/usr/bin/open" config.programs.configured.hey-computer.dashboardUrl];
-        }
+        optionals hasHeyComputer [
+          {
+            id = "hey-computer-ask";
+            name = "Ask Computer";
+            subtitle = "⌘A";
+            keywords = ["hey" "computer" "ask" "assistant" "ai" "prompt"];
+            icon = "sparkles";
+            exec = ["${scripts.rofi-launch}" "ask"];
+          }
+          {
+            id = "hey-computer-viewer";
+            name = "Hey Computer Viewer";
+            subtitle = "⌘⌃A";
+            keywords = ["hey" "computer" "viewer" "resume" "answer" "assistant" "ai"];
+            icon = "macwindow";
+            exec = ["hey-computer-viewer" "--resume"];
+          }
+          {
+            id = "hey-computer-history";
+            name = "Hey Computer History";
+            subtitle = "⌘⇧A";
+            keywords = ["hey" "computer" "history" "tasks" "conversations" "recall" "assistant"];
+            icon = "clock.arrow.circlepath";
+            exec = ["hey-computer-viewer" "--history"];
+          }
+          {
+            id = "hey-computer-projects";
+            name = "Hey Computer Projects";
+            subtitle = "Browse Hey Computer Projects";
+            keywords = ["hey" "computer" "projects" "workspace" "assistant"];
+            icon = "folder.badge.gearshape";
+            exec = ["hey-computer-viewer" "--projects"];
+          }
+          {
+            id = "hey-computer-schedules";
+            name = "Hey Computer Schedules";
+            subtitle = "Manage Scheduled Actions";
+            keywords = ["hey" "computer" "schedules" "cron" "timers" "reminders" "assistant"];
+            icon = "calendar.badge.clock";
+            exec = ["hey-computer-viewer" "--schedules"];
+          }
+          {
+            id = "hey-computer-dashboard";
+            name = "Hey Computer Web Dashboard";
+            subtitle = "Open Web Dashboard (hc.niveri.dev)";
+            keywords = ["hey" "computer" "web" "dashboard" "browser" "brainix" "assistant"];
+            icon = "globe";
+            exec = ["/usr/bin/open" config.programs.configured.hey-computer.dashboardUrl];
+          }
+        ]
         ++ optional hasNetbird {
           id = "netbird-toggle";
           name = "Toggle Netbird";

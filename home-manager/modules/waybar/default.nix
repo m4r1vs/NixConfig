@@ -87,7 +87,9 @@ in {
     enable = mkEnableOption "Wayland Statusbar (or MenubarCompat on macOS)";
     darwinModules = mkOption {
       type = types.listOf types.str;
-      default = optional hasNetbird "custom/netbird";
+      default =
+        optional hasHeyComputer "custom/hey-computer"
+        ++ optional hasNetbird "custom/netbird";
       description = "List of status bar module IDs to render in the macOS menu bar via MenubarCompat.";
     };
     darwinExtraSettings = mkOption {
@@ -164,6 +166,19 @@ in {
   };
   config = mkIf cfg.enable (mkMerge [
     (mkIf host.isDarwin {
+      programs.configured.waybar.darwinExtraSettings."custom/hey-computer" = mkIf hasHeyComputer (mkDefault {
+        exec = "${scripts.waybar-hey-computer} once";
+        format = "{}";
+        interval = 5;
+        signal = 11;
+        return-type = "json";
+        tooltip = true;
+        sf-symbol = "sparkles";
+        on-click = "hey-computer-viewer --resume";
+        on-click-label = "Open Viewer";
+        on-click-right = "${scripts.rofi-launch} ask";
+        on-click-right-label = "Ask Computer";
+      });
       home.packages = [
         pkgs.menubar-compat
       ];
