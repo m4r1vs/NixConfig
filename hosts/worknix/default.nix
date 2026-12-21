@@ -1,19 +1,9 @@
 {
   systemArgs,
-  config,
   lib,
   pkgs,
   ...
 }: let
-  /*
-  The Gemini API key hey-computer's automated work runs on (Google's terms do
-  not allow the OAuth login for it). Encrypted to this host's key only, so no
-  program running as the user can decrypt the copy in this repository. Create
-  or rotate it as root, then `git add` it:
-    cd secrets && sudo agenix -e gemini-api-key.age -i /etc/ssh/ssh_host_ed25519_key
-  Until it exists, the proxy stays off and hey-computer refuses automated work.
-  */
-  hasGeminiKey = builtins.pathExists ../../secrets/gemini-api-key.age;
   hasGitlabPat = builtins.pathExists ../../secrets/gitlab-pat.age;
 in {
   imports = [
@@ -23,10 +13,6 @@ in {
   ];
 
   configured = {
-    geminiKeyProxy = lib.mkIf hasGeminiKey {
-      enable = true;
-      keyFile = config.age.secrets.gemini-api-key.path;
-    };
     laptop.enable = true;
     desktop = {
       enable = true;
@@ -226,6 +212,8 @@ in {
   home-manager.users.${systemArgs.username} = {
     services.configured.rclone-gdrive.enable = true;
     programs.configured = {
+      # M3c canary cutover: connect worknix as a thin Host Node to centralized brainix.
+      hey-computer.mode = "node";
       npu-dictate.wake = {
         micNode = "alsa_input.pci-0000_65_00.6.analog-stereo";
       };
@@ -241,21 +229,13 @@ in {
     };
   in
     {
-      hey-computer-memory = userSecret ../../secrets/hey-computer-memory.age;
-      hey-computer-notification-senders = userSecret ../../secrets/hey-computer-notification-senders.age;
-      hey-computer-whatsapp-allow = userSecret ../../secrets/hey-computer-whatsapp-allow.age;
-      hey-computer-signal-allow = userSecret ../../secrets/hey-computer-signal-allow.age;
-      hey-computer-signal-account = userSecret ../../secrets/hey-computer-signal-account.age;
-      google-workspace-client-secret = userSecret ../../secrets/google-workspace-client-secret.age;
+      # Server-only hey-computer / messenger bridge / gemini-api-key secrets are
+      # intentionally omitted on worknix in Host Node mode (AC-5); worknix keys
+      # stay in secrets/secrets.nix during the 48h soak so generation rollback
+      # still decrypts cleanly.
+      google-workspace-client-secret = userSecret ../../secrets/google-workspace-client-secret.age; # used locally by rclone-gdrive.service
       slack-mcp-xoxc = userSecret ../../secrets/slack-mcp-xoxc.age;
       slack-mcp-xoxd = userSecret ../../secrets/slack-mcp-xoxd.age;
-      # Root only: systemd hands it to gemini-key-proxy's dynamic user.
-      gemini-api-key = lib.mkIf hasGeminiKey {
-        file = ../../secrets/gemini-api-key.age;
-        owner = "root";
-        group = "root";
-        mode = "0400";
-      };
     }
     // lib.optionalAttrs hasGitlabPat {
       gitlab-pat = userSecret ../../secrets/gitlab-pat.age;
