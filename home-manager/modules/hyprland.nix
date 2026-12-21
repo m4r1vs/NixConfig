@@ -298,8 +298,8 @@ in {
       description = ''
         Add a third level to the US layout, reached with Right Alt (AltGr) or,
         where the laptop reports it, Fn: ö ä ü ß on ; ' [ - (capitals with
-        Shift), arrows on h j k l, a backtick on f and an em dash on d. Turn
-        off on a German layout.
+        Shift), arrows on h j k l, a backtick on f, an em dash on d and € on 5.
+        Turn off on a German layout.
       '';
     };
     maxVolume = mkOption {

@@ -488,6 +488,7 @@ in {
         # Other Shortcuts
         fn - f : skhd -t '`'
         fn - d : skhd -t "—"
+        fn - 0x17 : skhd -t "€"
 
         fn - h : skhd -k "left"
         fn - k : skhd -k "up"

@@ -52,6 +52,7 @@ in {
             key <AC11> { type[Group1] = "FOUR_LEVEL", [ apostrophe,  quotedbl,   adiaeresis, Adiaeresis ] };
             key <AD11> { type[Group1] = "FOUR_LEVEL", [ bracketleft, braceleft,  udiaeresis, Udiaeresis ] };
             key <AE11> { type[Group1] = "FOUR_LEVEL", [ minus,       underscore, ssharp,     U1E9E      ] };
+            key <AE05> { type[Group1] = "FOUR_LEVEL", [ 5, percent, EuroSign, EuroSign ] };
             key <AC03> { type[Group1] = "FOUR_LEVEL_SEMIALPHABETIC", [ d, D, emdash, emdash ] };
             key <AC04> { type[Group1] = "FOUR_LEVEL_SEMIALPHABETIC", [ f, F, grave,  grave  ] };
             key <AC06> { type[Group1] = "UMLAUTS_ARROW", [ h, H, Left  ] };
