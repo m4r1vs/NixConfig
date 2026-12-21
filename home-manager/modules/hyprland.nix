@@ -149,7 +149,7 @@ with lib; let
         end
       end
       if #viewers == 0 then
-        hl.exec_cmd(${toLua "${pkgs.procps}/bin/pgrep -f '[h]ey-computer-viewer' >/dev/null || ${heyComputer} view --resume"})
+        hl.exec_cmd(${toLua ''${pkgs.procps}/bin/pgrep -u "$(id -u)" -f '^([^[:space:]]*/)?[h]ey-computer-viewer([[:space:]]|$)' >/dev/null || ${heyComputer} view''})
         return
       end
       for _, w in ipairs(stray) do

@@ -4,10 +4,10 @@
 # `brightsky`, `transit`, `weather`, `newsboat-ctl`, `tornqvist-seasonal`,
 # `random-album-of-the-day`) cleanly decoupled from desktop Hyprland / SwayNC /
 # Waybar tooling:
-# - `collect-morning-digest`: triggers after 05:30 local time once any enrolled
-#   desktop `HostNode` is online & unlocked (`hey-computer server devices --json`)
-#   OR at fallback 08:30 weekday / 09:30 weekend (D-M3-5; with no desktop online the digest only lands in history until a mobile client exists),
-#   deriving location from the active node's `location_tag` (fallback `"Hamburg"`).
+# - `collect-morning-digest`: runs directly on the server's `daily 07:00`
+#   schedule with no desktop presence gate or local workstation dependency,
+#   deriving location from any online node's cached `location_tag` (fallback
+#   `"Hamburg"`).
 # - `collect-day-plan-checkin`: queries `server devices --json` (deferring when
 #   online desktops are locked, delivering nothing (result stays in history only) when no desktop is
 #   online) + dual-calendar live-meeting check.
@@ -839,22 +839,6 @@
               "$HEY_COMPUTER_BIN" --socket "$HC_SOCKET" server devices --json 2>/dev/null || printf '[]\n'
             }
 
-            # Returns 0 if at least one enrolled, non-revoked desktop HostNode is
-            # online and unlocked.
-            has_unlocked_host_node() {
-              local devices_json="$1"
-              jq -e '
-                type == "array"
-                and any(.[];
-                  type == "object"
-                  and (.role == "host_node")
-                  and ((.revoked_at // null) == null)
-                  and (.online == true)
-                  and (.locked == false)
-                )
-              ' >/dev/null 2>&1 <<<"$devices_json"
-            }
-
             # Returns 0 if at least one desktop HostNode is online and ALL online
             # desktop HostNodes are currently locked (used to defer check-ins; with zero
             # HostNodes online nothing is delivered and the result stays in history only,
@@ -867,41 +851,6 @@
                 | ($online | length) > 0
                 and all($online[]; .locked == true)
               ' >/dev/null 2>&1 <<<"$devices_json"
-            }
-
-            # D-M3-5 morning gate:
-            # - Never before 05:30 local time.
-            # - Trigger as soon as an enrolled desktop HostNode is online & unlocked,
-            #   OR at fallback 08:30 weekday / 09:30 weekend (with no desktop online nothing is delivered; history only).
-            server_morning_ready() {
-              local devices_json="$1"
-              local now_hour now_min now_mins dow fallback_mins
-              if [ -n "''${MORNING_NOW_ISO:-}" ]; then
-                now_hour=$(date -d "$MORNING_NOW_ISO" +%H)
-                now_min=$(date -d "$MORNING_NOW_ISO" +%M)
-                dow=$(date -d "$MORNING_NOW_ISO" +%u)
-              else
-                now_hour=$(date +%H)
-                now_min=$(date +%M)
-                dow=$(date +%u)
-              fi
-              now_mins=$(( 10#$now_hour * 60 + 10#$now_min ))
-
-              # Hard floor: never before 05:30 local.
-              if [ "$now_mins" -lt 330 ]; then
-                return 1
-              fi
-
-              if has_unlocked_host_node "$devices_json"; then
-                return 0
-              fi
-
-              if [ "$dow" -ge 6 ]; then
-                fallback_mins=570 # 09:30 weekend
-              else
-                fallback_mins=510 # 08:30 weekday
-              fi
-              [ "$now_mins" -ge "$fallback_mins" ]
             }
 
             classify_location() {
@@ -1464,7 +1413,6 @@
                   exit 0
                 fi
                 scheduler_job_allows_run "morning-digest" "$today" 900000 0 || exit 0
-                server_morning_ready "$devices_json" || exit 0
               fi
 
               loc=$(classify_location "$devices_json")

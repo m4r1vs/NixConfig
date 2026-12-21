@@ -826,7 +826,7 @@ in {
         enabled = true;
         jobs = {
           morning-digest = {
-            schedule = "*/5 5-14 * * *";
+            schedule = "daily 07:00";
             script = "${proactiveCli} collect-morning-digest";
             profile = "deep";
             suppress_token = "HEARTBEAT_OK";

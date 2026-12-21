@@ -38,6 +38,21 @@ See also:
 
 ---
 
+## Deploying Updates (`brainix` Closure Push)
+
+`brainix` only has **2 vCPUs** (`nix.settings.max-jobs = 1`), so compiling Rust packages like `hey-computer` directly on the VM is very slow. Always build the `brainix` system closure locally on an `x86_64-linux` workstation (`worknix`/`desknix`) and copy it to `brainix` **before** pushing `NixConfig` `main` (so `comin` finds every store path already in `/nix/store` and switches immediately without compiling):
+
+```bash
+cd ~/NixConfig
+nix build .#nixosConfigurations.brainix.config.system.build.toplevel --out-link /tmp/brainix-toplevel
+nix develop -c nix copy --no-check-sigs --to ssh-ng://brainix /tmp/brainix-toplevel
+rm -f /tmp/brainix-toplevel
+git push origin main
+nix develop -c ssh brainix 'sudo comin fetch && comin status'
+```
+
+---
+
 ## Isolated NetBird GitLab-Only Container (`containers.nb-gitlab`)
 
 Defined in [`nixos-modules/server/services/netbird-gitlab.nix`](../services/netbird-gitlab.nix):
