@@ -773,7 +773,7 @@ in {
               steps = [
                 {
                   title = "Open an SSH tunnel to brainix for the OAuth callback";
-                  detail = "Forward local port 8989 to brainix (matching login_redirect_uri http://127.0.0.1:8989/ncspot_login in app.toml).";
+                  detail = "Forward local port 8989 to brainix (matching login_redirect_uri http://127.0.0.1:8989/login in app.toml).";
                   command = "ssh -L 8989:127.0.0.1:8989 brainix";
                 }
                 {

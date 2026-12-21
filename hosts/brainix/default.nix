@@ -16,7 +16,7 @@
 
   hcSpotifyAppConfigFile = pkgs.writeText "hey-computer-spotify-player-app.toml" ''
     client_id = "d420a117a32841c2b3474932e49fb54b"
-    login_redirect_uri = "http://127.0.0.1:8989/ncspot_login"
+    login_redirect_uri = "http://127.0.0.1:8989/login"
     enable_streaming = "Never"
 
     [device]
