@@ -2094,7 +2094,7 @@ in {
 
     package = mkOption {
       type = types.package;
-      default = inputs.hey-computer.packages.${system}.default;
+      default = inputs.hey-computer.packages.${system}.server;
       description = "The `hey-computer` package used by proactive collectors.";
     };
 

@@ -125,6 +125,7 @@ in {
     comin = {
       enable = true;
       allowForcePushMain = true;
+      buildTimeout = 3600;
       exporter.listen_address = "127.0.0.1";
       remotes = [
         {
@@ -286,6 +287,9 @@ in {
     yt-dlp
     zstd
   ];
+
+  # Keep unattended comin builds gentle on 2 vCPUs so live services never thrash.
+  nix.settings.max-jobs = 1;
 
   # Avoid pinning the ~220 MiB nixpkgs source tree and HTML/info manuals.
   nixpkgs.flake = {

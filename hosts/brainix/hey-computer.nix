@@ -6,7 +6,7 @@
   ...
 }: let
   system = pkgs.stdenv.hostPlatform.system;
-  hcPkg = inputs.hey-computer.packages.${system}.default;
+  hcPkg = inputs.hey-computer.packages.${system}.server;
   bridgePkg = inputs.hey-computer.packages.${system}.messenger-bridge;
   proactiveCfg = config.configured.server.services.hey-computer-proactive;
   nbCfg = config.configured.server.services.netbird-gitlab;
@@ -220,10 +220,11 @@ in {
     pkgs.socat
   ];
 
-  # Keep user linger + interactive bash shell active on `hey-computer` even
-  # before `secrets/brainix-keyring-password.age` is created (needed for M3b
-  # manual `agy login --no-browser` over `/run/user/<uid>/bus`).
+  # Pin UID 1000 (matching live brainix) so system units resolve `/run/user/1000`
+  # and order after `user@1000.service` instead of systemd's PID 1 UID (`0`),
+  # and keep user linger + interactive bash shell active for headless OAuth.
   users.users.hey-computer = {
+    uid = 1000;
     linger = true;
     shell = pkgs.bash;
   };
