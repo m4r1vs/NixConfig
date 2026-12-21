@@ -446,7 +446,7 @@ in {
         lcmd + shift - x : open-linear-ticket
         ${optionalString hasHeyComputer ''
           lcmd - a : rofi-launch ask
-          lcmd + shift - a : hey-computer-viewer --history
+          lcmd + shift - a : rofi-launch history
           lcmd + ctrl - a : @toggle_scratchpad("hey_computer", "hey-computer-viewer --resume")
         ''}
 

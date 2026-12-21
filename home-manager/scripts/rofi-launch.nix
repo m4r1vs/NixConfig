@@ -345,13 +345,25 @@ in {
             fi
           ''}
 
-            HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"Ask Computer...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
+            ${
+            if host.isDarwin
+            then ''
+              ask_theme='entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
+              if [ -z "''${HEY_COMPUTER_DEFAULT_PROMPT:-}" ]; then
+                ask_theme="$ask_theme listview { enabled: false; }"
+              fi
+              HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "$ask_theme"
+            ''
+            else ''
+              HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"Ask Computer...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
+            ''
+          }
             ;;
-        ''}
-          ${lib.optionalString hasHeyComputerLinux ''
           history | tasks)
             ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"Ask Computer History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
+        ''}
+          ${lib.optionalString hasHeyComputerLinux ''
           schedules)
             ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+p" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi schedules:${scripts.rofi-hey-computer-schedules} -show schedules -theme-str "entry {placeholder:\"Scheduled Actions...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
@@ -363,9 +375,6 @@ in {
             ;;
         ''}
           ${lib.optionalString hasHeyComputerDarwin ''
-          history | tasks)
-            exec ${heyComputerViewer} --history
-            ;;
           schedules)
             exec ${heyComputerViewer} --schedules
             ;;

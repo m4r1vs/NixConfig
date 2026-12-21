@@ -19,28 +19,48 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
   systemArgs,
   scripts,
   helpers,
+  host,
   ...
 }: let
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
+  askThemeStr =
+    if host.isDarwin
+    then ''entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}listview { enabled: false; }''
+    else ''entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'';
 in {
   rofi-hey-computer-history = helpers.mkScript {
     name = "rofi-hey-computer-history";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.gnused
-      pkgs.jq
-      pkgs.procps
-      pkgs.systemd
-    ];
+    runtimeInputs =
+      [
+        pkgs.coreutils
+        pkgs.gnused
+        pkgs.jq
+        pkgs.procps
+      ]
+      ++ lib.optional (!host.isDarwin) pkgs.systemd;
     text =
       # bash
       ''
-        state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-hc-history-state.json"
+        ${
+          if host.isDarwin
+          then ''
+            base_dir="''${XDG_RUNTIME_DIR:-''${TMPDIR:-/tmp}}"
+            state_file="''${base_dir%/}/rofi-hc-history-state-$(id -u).json"
+          ''
+          else ''
+            state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-hc-history-state.json"
+          ''
+        }
 
         ${helpers.heyComputerMenu {
           notify = scripts.nixos-notify;
           tag = "hey-computer-history";
         }}
+        ${lib.optionalString host.isDarwin ''
+          wake_watcher() {
+            ${pkgs.menubar-compat}/bin/menubar-compat signal 11 >/dev/null 2>&1 || true
+          }
+        ''}
 
         # Fetch history JSON directly from `hey-computer history --json`.
         fetch_state() {
@@ -78,8 +98,16 @@ in {
         open_viewer_turn() {
           local turn_id="$1"
           shift || true
-          nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
-            ${heyComputer} view --turn-id "$turn_id" "$@" </dev/null >/dev/null 2>&1 &
+          ${
+          if host.isDarwin
+          then ''
+            nohup ${heyComputer} view --turn-id "$turn_id" "$@" </dev/null >/dev/null 2>&1 &
+          ''
+          else ''
+            nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
+              ${heyComputer} view --turn-id "$turn_id" "$@" </dev/null >/dev/null 2>&1 &
+          ''
+        }
         }
 
         # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix derivation cycle with rofi-launch.
@@ -91,7 +119,7 @@ in {
             nohup ${pkgs.rofi}/bin/rofi \
             -modi ask:${scripts.rofi-ask} \
             -show ask \
-            -theme-str 'entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}' \
+            -theme-str '${askThemeStr}' \
             </dev/null >/dev/null 2>&1 &
         }
 
@@ -103,20 +131,28 @@ in {
             nohup ${pkgs.rofi}/bin/rofi \
             -modi ask:${scripts.rofi-ask} \
             -show ask \
-            -theme-str 'entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}' \
+            -theme-str '${askThemeStr}' \
             </dev/null >/dev/null 2>&1 &
         }
 
         launch_rofi_schedules() {
-          nohup ${pkgs.rofi}/bin/rofi -i \
-            -kb-custom-1 "Alt+r" \
-            -kb-custom-2 "Alt+p" \
-            -kb-custom-3 "Alt+x" \
-            -kb-custom-4 "Alt+m" \
-            -modi schedules:${scripts.rofi-hey-computer-schedules} \
-            -show schedules \
-            -theme-str 'entry {placeholder:"Scheduled Actions...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}' \
-            </dev/null >/dev/null 2>&1 &
+          ${
+          if host.isDarwin
+          then ''
+            nohup ${heyComputer} view --schedules </dev/null >/dev/null 2>&1 &
+          ''
+          else ''
+            nohup ${pkgs.rofi}/bin/rofi -i \
+              -kb-custom-1 "Alt+r" \
+              -kb-custom-2 "Alt+p" \
+              -kb-custom-3 "Alt+x" \
+              -kb-custom-4 "Alt+m" \
+              -modi schedules:${scripts.rofi-hey-computer-schedules} \
+              -show schedules \
+              -theme-str 'entry {placeholder:"Scheduled Actions...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}' \
+              </dev/null >/dev/null 2>&1 &
+          ''
+        }
         }
 
         copy_prompt_for_id() {
@@ -201,12 +237,24 @@ in {
 
           set_placeholder "Search history..."
           if [ -n "$search_query" ]; then
-            set_message "Search: ''${search_query} (''${item_count} hits) • Enter open • Alt+r reply • Alt+i ID • Alt+m menu"
+            ${
+          if host.isDarwin
+          then ''set_message "Search: ''${search_query} (''${item_count} hits) • Enter open"''
+          else ''set_message "Search: ''${search_query} (''${item_count} hits) • Enter open • Alt+r reply • Alt+i ID • Alt+m menu"''
+        }
             printf '󰌍  Clear search (back to recent chats)\000info\037clear-search\037meta\037clear back reset recent\n'
           elif [ "$active_count" -gt 0 ]; then
-            set_message "''${active_count} active • /search • Enter open live • Alt+r reply • Alt+i ID • Alt+x cancel • Alt+m menu"
+            ${
+          if host.isDarwin
+          then ''set_message "''${active_count} active • /search • Enter open live"''
+          else ''set_message "''${active_count} active • /search • Enter open live • Alt+r reply • Alt+i ID • Alt+x cancel • Alt+m menu"''
+        }
           else
-            set_message "/search • Enter open • Alt+r reply • Alt+c copy • Alt+i ID • Alt+m menu"
+            ${
+          if host.isDarwin
+          then ''set_message "/search • Enter open"''
+          else ''set_message "/search • Enter open • Alt+r reply • Alt+c copy • Alt+i ID • Alt+m menu"''
+        }
           fi
 
           # Pinned top section: active & queued threads in daemon order

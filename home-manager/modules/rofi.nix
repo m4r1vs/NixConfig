@@ -65,7 +65,7 @@ in {
             subtitle = "⌘⇧A";
             keywords = ["hey" "computer" "history" "tasks" "conversations" "recall" "assistant"];
             icon = "clock.arrow.circlepath";
-            exec = ["hey-computer-viewer" "--history"];
+            exec = ["${scripts.rofi-launch}" "history"];
           }
           {
             id = "hey-computer-projects";

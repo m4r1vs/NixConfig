@@ -105,7 +105,24 @@ in {
                 else
                   "Ask Computer..."
                 end
-              ) as $placeholder
+              ) as $base_placeholder
+              | ${
+          if host.isDarwin
+          then ''
+            (
+              if (.agent == "down" or .agent == "offline") then
+                if ($base_placeholder | endswith("...")) then
+                  ($base_placeholder | sub("\\.\\.\\.$"; " (Offline)..."))
+                else
+                  "\($base_placeholder) (Offline)"
+                end
+              else
+                $base_placeholder
+              end
+            ) as $placeholder
+          ''
+          else "$base_placeholder as $placeholder"
+        }
               | (
                   [
                     (if $project != "" then "Project: \($project)" else empty end),
@@ -118,15 +135,17 @@ in {
                     ),
                     (if $active_count > 0 then "\($active_count) active" else empty end),
                     (if $needs_att > 0 then "\($needs_att) awaiting reply" else empty end),
-                    (if (.speak // false) == true then "Speak: ON" else empty end),
-                    (
-                      if .agent != "down" then
-                        if $reply_to != "" then "/steer · /deep · /fast · /carbon"
-                        else "/deep · /fast · /carbon · !new · /speak"
-                        end
-                      else empty
-                      end
-                    )
+                    (if (.speak // false) == true then "Speak: ON" else empty end)${
+          lib.optionalString (!host.isDarwin) ''            ,
+                                (
+                                  if .agent != "down" then
+                                    if $reply_to != "" then "/steer · /deep · /fast · /carbon"
+                                    else "/deep · /fast · /carbon · !new · /speak"
+                                    end
+                                  else empty
+                                  end
+                                )''
+        }
                   ]
                   | join(" • ")
                 ) as $mesg
@@ -149,6 +168,13 @@ in {
             elif [ "$attach_count" -gt 1 ]; then
               placeholder="Ask Computer about ''${attach_count} attachments..."
             fi
+            ${lib.optionalString host.isDarwin ''
+          if [[ "$placeholder" == *"..." ]]; then
+            placeholder="''${placeholder%...} (Offline)..."
+          else
+            placeholder="''${placeholder} (Offline)"
+          fi
+        ''}
             if [ -n "$project" ]; then
               mesg="Project: ''${project} • Offline"
             else
@@ -156,7 +182,11 @@ in {
             fi
           fi
           set_placeholder "$placeholder"
-          if [ -n "$mesg" ]; then
+          if ${
+          if host.isDarwin
+          then ''[ -n "$default_prompt" ] && [ -n "$mesg" ]''
+          else ''[ -n "$mesg" ]''
+        }; then
             set_message "$mesg"
           fi
           if [ -n "$default_prompt" ]; then
