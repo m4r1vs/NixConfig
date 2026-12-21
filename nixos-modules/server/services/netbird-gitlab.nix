@@ -79,8 +79,12 @@ in {
           firewall = {
             enable = true;
             # Allow only the host veth endpoint to reach the SNI HTTPS and Git SSH proxies.
-            extraInputRules = ''
-              iifname "eth0" ip saddr ${cfg.hostAddress} tcp dport { 443, ${toString cfg.sshProxyPort} } accept
+            # Note: `containers.nb-gitlab` uses the default iptables firewall backend
+            # (`networking.nftables.enable = false`), so use `extraCommands` rather than
+            # the nftables-only `extraInputRules`. `nixos-fw` is flushed on every reload.
+            extraCommands = ''
+              iptables -w -A nixos-fw -i eth0 -s ${cfg.hostAddress} -p tcp --dport 443 -j nixos-fw-accept
+              iptables -w -A nixos-fw -i eth0 -s ${cfg.hostAddress} -p tcp --dport ${toString cfg.sshProxyPort} -j nixos-fw-accept
             '';
           };
         };
