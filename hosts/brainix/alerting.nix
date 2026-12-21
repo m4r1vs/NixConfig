@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   pkgs,
   ...
 }: let
@@ -14,6 +15,10 @@
     meta="http://metadata.google.internal/computeMetadata/v1"
     token=$(${pkgs.curl}/bin/curl -fsS --max-time 10 -H "Metadata-Flavor: Google" \
       "$meta/instance/service-accounts/default/token" | ${pkgs.jq}/bin/jq -r .access_token)
+    if [ -z "$token" ] || [ "$token" = "null" ]; then
+      echo "gcp-log-event: failed to acquire GCE metadata OAuth token" >&2
+      exit 1
+    fi
     project_id=$(${pkgs.curl}/bin/curl -fsS --max-time 10 -H "Metadata-Flavor: Google" \
       "$meta/project/project-id")
     instance_id=$(${pkgs.curl}/bin/curl -fsS --max-time 10 -H "Metadata-Flavor: Google" \
@@ -56,11 +61,12 @@
 
     ${pkgs.util-linux}/bin/logger -t brainix-alert "[$severity] $event: $summary"
 
-    ${pkgs.curl}/bin/curl -fsS --max-time 15 --retry 2 -X POST \
-      -H "Authorization: Bearer $token" \
-      -H "Content-Type: application/json" \
-      --data-binary "$payload" \
-      "https://logging.googleapis.com/v2/entries:write" >/dev/null
+    printf '%s' "$payload" \
+      | ${pkgs.curl}/bin/curl -fsS --max-time 15 --retry 2 -X POST \
+        -H @<(printf 'Authorization: Bearer %s\n' "$token") \
+        -H "Content-Type: application/json" \
+        --data-binary @- \
+        "https://logging.googleapis.com/v2/entries:write" >/dev/null
   '';
 
   unitFailedScript = pkgs.writeShellScript "gcp-alert-unit-failed" ''
@@ -119,6 +125,12 @@
         fail2ban.service
         sshd.service
         container@nb-gitlab.service
+        nb-gitlab-ssh-proxy.service
+        hey-computer.service
+        hey-computer-messenger-bridge.service
+        hc-sandbox-runner.service
+        ${lib.optionalString (config.configured.geminiKeyProxy.enable or false) "gemini-key-proxy.service"}
+        ${lib.optionalString (config.services.hey-computer.headlessKeyring.enable or false) "hey-computer-keyring.service"}
       )
       for unit in "''${required_units[@]}"; do
         state=$(${pkgs.systemd}/bin/systemctl is-active "$unit" 2>/dev/null || true)

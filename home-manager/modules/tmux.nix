@@ -10,6 +10,7 @@ with lib; let
   cfg = config.programs.configured.tmux;
   inherit (host) isDarwin isWSL;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hasHeyComputerRofi = (!isDarwin) && hasHeyComputer;
   heyComputer = lib.getExe config.programs.hey-computer.package;
   tmuxAskPane = pkgs.writeShellScript "tmux-ask-pane" ''
     set -euo pipefail
@@ -340,9 +341,13 @@ in {
           bind-key x kill-pane
           bind-key Enter split-window
           ${
-            if hasHeyComputer
+            if hasHeyComputerRofi
             then ''
               bind-key a run-shell -b '${tmuxAskPane} "#{pane_id}"'
+              bind-key H run-shell -b "${tmuxHandbackPane} '#{pane_id}'"
+            ''
+            else if hasHeyComputer
+            then ''
               bind-key H run-shell -b "${tmuxHandbackPane} '#{pane_id}'"
             ''
             else ''

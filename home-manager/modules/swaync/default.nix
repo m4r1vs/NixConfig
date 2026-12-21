@@ -21,11 +21,13 @@ in {
 
     holdForHeyComputer = mkOption {
       type = types.bool;
-      default = config.programs.configured.hey-computer.enable or false;
+      default =
+        (config.programs.configured.hey-computer.enable or false)
+        && ((config.programs.configured.hey-computer.mode or "daemon") == "daemon");
       description = ''
         Enable the SwayNC hold-and-enrich pipeline (`hc-hold-enabled`) so
         normal-urgency notifications are briefly checked by `hey-computer`
-        before rendering.
+        before rendering (disabled automatically in Host Node mode).
       '';
     };
 

@@ -30,6 +30,7 @@ in {
     }
     (mkIf host.isDarwin (let
       hasNetbird = osConfig.services.netbird.enable or false;
+      hasHeyComputer = config.programs.configured.hey-computer.enable or false;
       hasRemarkable = config.programs.configured.remarkable.enable;
       hasOpenhue = config.programs.configured.openhue.enable;
       hasGitlab = systemArgs ? gitlab;
@@ -41,7 +42,15 @@ in {
         ${pkgs.yabai}/bin/yabai -m window --toggle yazi || exec ${pkgs.ghostty}/bin/ghostty --keybind='global:super+enter=unbind' --font-size=14 --title=scratchpad_yazi -e ${pkgs.yazi}/bin/yazi
       '';
       darwinEntries =
-        optional hasNetbird {
+        optional hasHeyComputer {
+          id = "hey-computer-dashboard";
+          name = "Ask Computer";
+          subtitle = "Open Hey Computer Dashboard (hc.niveri.dev)";
+          keywords = ["hey" "computer" "ask" "assistant" "ai" "dashboard" "brainix"];
+          icon = "sparkles";
+          exec = ["/usr/bin/open" config.programs.configured.hey-computer.dashboardUrl];
+        }
+        ++ optional hasNetbird {
           id = "netbird-toggle";
           name = "Toggle Netbird";
           subtitle = "Work VPN";

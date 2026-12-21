@@ -13,15 +13,23 @@
   hasHeyComputer =
     (!host.isDarwin)
     && (hmCfg.programs.configured.hey-computer.enable or false);
+  hcMode = hmCfg.programs.configured.hey-computer.mode or "daemon";
   hasNpuDictate =
     (!host.isDarwin)
     && (hmCfg.programs.configured.npu-dictate.enable or false);
   assistantUnits =
-    lib.optionals hasHeyComputer [
-      "hey-computer.service"
-      "hey-computer-tts.service"
-      "hey-computer-messenger-bridge.service"
-    ]
+    lib.optionals hasHeyComputer (
+      if hcMode == "node"
+      then [
+        "hey-computer-node.service"
+        "hey-computer-tts.service"
+      ]
+      else [
+        "hey-computer.service"
+        "hey-computer-tts.service"
+        "hey-computer-messenger-bridge.service"
+      ]
+    )
     ++ lib.optionals hasNpuDictate [
       "npu-dictate.service"
     ];

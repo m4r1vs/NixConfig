@@ -76,10 +76,18 @@ in {
       ghostty.enable = host.isGraphical || host.isWSL;
       git.enable = true;
       helium.enable = usesBrowser "helium";
-      # Only where npu-dictate can trigger it ("Hey Computer, …"). Its agent runs
-      # shell commands without confirmation, and can become root wherever this
-      # account can without a password (hey-computer's README, "Permission model").
-      hey-computer.enable = host.isDev && host.hasSttServer && host.windowManager == "hyprland";
+      # Linux workstations default to local "daemon" mode through M3b (1-line
+      # flip to "node" in M3c); macOS (nixbook) runs as a thin Host Node now.
+      hey-computer = {
+        enable =
+          (host.isDev && host.hasSttServer && host.windowManager == "hyprland")
+          || host.isDarwin;
+        mode = lib.mkDefault (
+          if host.isDarwin
+          then "node"
+          else "daemon"
+        );
+      };
       hunk.enable = host.isDev;
       hyprland = {
         enable = host.windowManager == "hyprland";

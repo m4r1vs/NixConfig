@@ -9,7 +9,7 @@
 with lib; let
   cfg = config.programs.configured.yazi;
   inherit (host) isDarwin isDesktop;
-  hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hasHeyComputer = (!isDarwin) && config.programs.configured.hey-computer.enable;
   xdgOpen = "${pkgs.xdg-utils}/bin/xdg-open";
   wlCopyFilesPlugin = pkgs.writeTextDir "main.lua" (
     builtins.replaceStrings

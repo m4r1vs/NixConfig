@@ -40,6 +40,11 @@ in {
     worknix
     brainix
   ];
+  # Boot-unlocked headless GNOME Keyring password for brainix OAuth lane (SEC-8).
+  "brainix-keyring-password.age".publicKeys = [
+    marius
+    brainix
+  ];
   # Shared multi-mic wakeword head (hey_puter) + per-host speaker voiceprints for npu-dictate.
   "npu-dictate-hey-puter.onnx.age".publicKeys = wakewordKeys;
   "npu-dictate-voiceprint-worknix.age".publicKeys = [

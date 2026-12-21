@@ -5,6 +5,15 @@
   systemArgs,
   ...
 }: let
+  hasGeminiKey = builtins.pathExists ../../secrets/gemini-api-key.age;
+  hcBin = "${config.services.hey-computer.package}/bin/hey-computer";
+
+  hcSshConfigFile = pkgs.writeText "hey-computer-ssh-config" ''
+    Host gitlab.tools.meetovo.dev
+      HostName 10.233.1.2
+      Port 2222
+  '';
+
   cominPostDeployHook = pkgs.writeShellScript "comin-post-deploy-hook" ''
     set -euo pipefail
     status="''${COMIN_STATUS:-}"
@@ -56,7 +65,7 @@
       fi
     fi
 
-    for unit in nix-optimise.service nh-clean.service; do
+    for unit in nix-optimise.service nh-clean.service hey-computer-backup.service; do
       if ${pkgs.systemd}/bin/systemctl is-active --quiet "$unit"; then
         echo "$unit is active; deferring reboot."
         exit 0
@@ -68,10 +77,36 @@
       exit 0
     fi
 
-    # M1/M3 hook: defer reboot whenever hey-computer reports active threads or coding sessions.
-    if [ -e /run/hey-computer/active-work.lock ]; then
-      echo "hey-computer reports active work; deferring reboot."
+    # M6 D5: defer whenever any coding sandbox scope, bwrap child, or git mirror prep is active.
+    if ${pkgs.systemd}/bin/systemctl list-units --state=activating,active --no-legend 'hc-sandbox*.scope' | grep -q . \
+      || ${pkgs.procps}/bin/pgrep -u hc-sandbox -x 'bwrap|git' >/dev/null 2>&1; then
+      echo "Active hc-sandbox coding workload detected; deferring reboot."
       exit 0
+    fi
+
+    # M6 D5: defer whenever hey-computer reports active/queued/running work.
+    if [ -S /run/hey-computer/hey-computer.sock ]; then
+      if hc_status=$(${pkgs.coreutils}/bin/timeout 10s ${hcBin} --socket /run/hey-computer/hey-computer.sock status --json 2>/dev/null); then
+        hc_busy=$(printf '%s' "$hc_status" | ${pkgs.jq}/bin/jq -r '
+          ((.active_threads // []) | length) > 0
+          or (.queued_threads // 0) > 0
+          or ((.running_schedules // []) | length) > 0
+          or (.speaking // false) == true
+        ' 2>/dev/null || echo "false")
+        if [ "$hc_busy" = "true" ]; then
+          echo "hey-computer reports active/queued/running work; deferring reboot."
+          exit 0
+        fi
+      fi
+    fi
+
+    # M6 D5: defer whenever active-work.lock holds a live PID.
+    if [ -f /run/hey-computer/active-work.lock ]; then
+      lock_pid=$(${pkgs.coreutils}/bin/head -n 1 /run/hey-computer/active-work.lock 2>/dev/null | ${pkgs.coreutils}/bin/tr -dc '0-9' || true)
+      if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
+        echo "hey-computer active-work.lock holds live PID $lock_pid; deferring reboot."
+        exit 0
+      fi
     fi
 
     echo "Kernel/initrd drift detected and system is idle; initiating scheduled reboot."
@@ -80,8 +115,10 @@
 in {
   imports = [
     ./alerting.nix
+    ./backup.nix
     ./disks.nix
     ./hardware-configuration.nix
+    ./hey-computer.nix
   ];
 
   services = {
@@ -106,14 +143,16 @@ in {
 
     dbus.enable = true;
 
-    # Edge Nginx base configuration. ACME vhosts for hc.niveri.dev and
-    # api.hc.niveri.dev are added once DNS records are pushed & live on nixner.
+    # Edge Nginx base configuration. `services.hey-computer.nginx` adds the
+    # `api.hc.niveri.dev` (mandatory mTLS) and `hc.niveri.dev` (Passkey PWA)
+    # vhosts with strict `X-Forwarded-For $remote_addr` (so keep
+    # `recommendedProxySettings = false` to avoid emitting `$proxy_add_x_forwarded_for`).
     nginx = {
       enable = true;
       enableReload = true;
       logError = "stderr info";
       recommendedOptimisation = true;
-      recommendedProxySettings = true;
+      recommendedProxySettings = false;
       recommendedTlsSettings = true;
       recommendedGzipSettings = true;
       virtualHosts."_" = {
@@ -130,9 +169,19 @@ in {
     };
   };
 
-  configured.server = {
-    enable = true;
-    services.netbird-gitlab.enable = true;
+  configured = {
+    geminiKeyProxy = lib.mkIf hasGeminiKey {
+      enable = true;
+      keyFile = config.age.secrets.gemini-api-key.path;
+    };
+
+    server = {
+      enable = true;
+      services = {
+        netbird-gitlab.enable = true;
+        hey-computer-proactive.enable = true;
+      };
+    };
   };
 
   networking.firewall.allowedTCPPorts = [80 443];
@@ -151,69 +200,48 @@ in {
     systemd-boot.bootCounting.enable = true;
   };
 
-  # Dedicated OS users for centralized hey-computer and isolated coding sandboxes.
-  # hey-computer is a normal user with linger so systemd --user + D-Bus Secret
-  # Service (/run/user/<uid>/bus) stay available for headless agy OAuth.
-  users = {
-    groups = {
-      hey-computer = {};
-      hc-sandbox = {};
-    };
-    users = {
-      hey-computer = {
-        isNormalUser = true;
-        group = "hey-computer";
-        home = "/var/lib/hey-computer";
-        createHome = true;
-        linger = true;
-        shell = pkgs.bash;
-      };
-      hc-sandbox = {
-        isSystemUser = true;
-        group = "hc-sandbox";
-        home = "/var/lib/hc-sandboxes";
-        createHome = true;
-        shell = pkgs.bash;
-      };
-    };
-  };
-
   systemd = {
     settings.Manager.RuntimeWatchdogSec = "60s";
 
     tmpfiles.rules = [
-      "d /var/lib/hey-computer 0700 hey-computer hey-computer -"
-      "d /var/lib/hey-computer/vault 0700 hey-computer hey-computer -"
-      "d /var/lib/hc-sandboxes 0750 hc-sandbox hc-sandbox -"
+      "d /var/lib/hey-computer/.ssh 0700 hey-computer hey-computer -"
     ];
 
-    slices."hc-sandbox".sliceConfig = {
-      MemoryHigh = "3G";
-      MemoryMax = "4.5G";
-      CPUQuota = "150%";
-      TasksMax = 512;
-    };
-
-    services.boot-health-check = {
-      description = "Verify core server services before blessing boot entry";
-      after = ["network-online.target" "sshd.service" "nginx.service"];
-      wants = ["network-online.target" "sshd.service" "nginx.service"];
-      before = ["boot-complete.target"];
-      requiredBy = ["boot-complete.target"];
-      restartIfChanged = false;
-      stopIfChanged = false;
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        ExecStart = bootHealthCheckScript;
+    services = {
+      # Route Git SSH for gitlab.tools.meetovo.dev through the isolated
+      # `containers.nb-gitlab` SNI/SSH proxy (10.233.1.2:2222).
+      hey-computer-ssh-config = {
+        description = "Install hey-computer SSH config for isolated GitLab proxy";
+        before = ["hey-computer.service"];
+        wantedBy = ["multi-user.target"];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${pkgs.coreutils}/bin/install -m 0600 -o hey-computer -g hey-computer ${hcSshConfigFile} /var/lib/hey-computer/.ssh/config";
+        };
       };
-    };
 
-    services.auto-reboot-if-needed = {
-      description = "Reboot into newly deployed kernel/initrd during nightly window if idle";
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = autoRebootScript;
+      boot-health-check = {
+        description = "Verify core server services before blessing boot entry";
+        after = ["network-online.target" "sshd.service" "nginx.service"];
+        wants = ["network-online.target" "sshd.service" "nginx.service"];
+        before = ["boot-complete.target"];
+        requiredBy = ["boot-complete.target"];
+        restartIfChanged = false;
+        stopIfChanged = false;
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = bootHealthCheckScript;
+        };
+      };
+
+      auto-reboot-if-needed = {
+        description = "Reboot into newly deployed kernel/initrd during nightly window if idle";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = autoRebootScript;
+        };
       };
     };
 
@@ -227,7 +255,7 @@ in {
     };
   };
 
-  # M0 PoC & server baseline toolchain.
+  # Centralized hey-computer server toolchain & diagnostics.
   environment.systemPackages = with pkgs; [
     age
     antigravity-cli
@@ -235,20 +263,28 @@ in {
     claude-agent-acp
     claude-code
     context7-mcp
+    defuddle
     direnv
     gh
     git
     gitlab-mcp
     gnome-keyring
+    golazo
     google-workspace-mcp
+    jq
     libsecret
     mcp-nixos
     newsboat
     nodejs_22
     obsidian-headless
+    poppler-utils
     rmapi
+    signal-cli
     slack-mcp-server
+    sqlite
     tmux
+    yt-dlp
+    zstd
   ];
 
   # Avoid pinning the ~220 MiB nixpkgs source tree and HTML/info manuals.

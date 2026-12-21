@@ -212,9 +212,9 @@ def main() -> int:
     except Exception:
         authors = []
 
-    roots_env = os.environ.get("HEY_COMPUTER_GIT_ROOTS", "").strip()
-    if roots_env:
-        roots = [r for r in roots_env.split(":") if r]
+    if "HEY_COMPUTER_GIT_ROOTS" in os.environ:
+        roots_env = os.environ["HEY_COMPUTER_GIT_ROOTS"].strip()
+        roots = [r for r in roots_env.split(":") if r] if roots_env else []
     else:
         home = os.path.expanduser("~")
         roots = [os.path.join(home, "NixConfig"), os.path.join(home, "Projects")]

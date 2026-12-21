@@ -1,0 +1,37 @@
+{
+  "displayName": "brainix: Dashboard Unreachable (Uptime Check)",
+  "documentation": {
+    "content": "The external HTTPS uptime check for `https://hc.niveri.dev/api/v1/auth/status` failed from multiple GCP regions for at least 3 minutes. This indicates a VM/network outage, Nginx/ACME TLS issue, or `hey-computer.service` downtime.\n\n**Runbook:**\n1. Check VM state: `gcloud compute instances describe brainix --zone=europe-west1-b --format='value(status)'`\n2. Inspect services via IAP SSH: `ssh brainix 'systemctl --failed; systemctl status nginx hey-computer hey-computer-messenger-bridge hc-sandbox-runner gemini-key-proxy'`",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "hc.niveri.dev uptime check failed from >1 region for 3m",
+      "conditionThreshold": {
+        "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND resource.type=\"uptime_url\" AND resource.label.host=\"hc.niveri.dev\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_NEXT_OLDER",
+            "crossSeriesReducer": "REDUCE_COUNT_FALSE",
+            "groupByFields": [
+              "resource.label.host",
+              "metric.label.check_id"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 1,
+        "duration": "180s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "1800s"
+  }
+}

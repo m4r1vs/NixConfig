@@ -961,11 +961,7 @@ with lib; let
   in
     pkgs.writeTextDir "obsidian-cli/SKILL.md" patched;
 in {
-  /*
-  The upstream flake only builds for x86_64-linux and aarch64-linux (as with
-  npu-dictate), so keep its module off the darwin hosts entirely.
-  */
-  imports = optionals (!isDarwin) [
+  imports = [
     inputs.hey-computer.homeManagerModules.default
   ];
 
@@ -974,6 +970,41 @@ in {
       hey-computer: a voice assistant that keeps one agy agent warm and
       answers "Hey Computer, …" from npu-dictate. The agent runs every
       command that does not need root without asking'';
+
+    mode = mkOption {
+      type = types.enum ["daemon" "node"];
+      default = "daemon";
+      description = ''
+        Runtime mode for `hey-computer`:
+        - `"daemon"` runs the full local assistant daemon (Linux default through M3b).
+        - `"node"` runs the thin cross-platform workstation Host Node connecting
+          outbound via mandatory-mTLS WSS to `apiUrl` (`systemd` on Linux,
+          `launchd` on macOS).
+      '';
+    };
+
+    apiUrl = mkOption {
+      type = types.str;
+      default = "https://api.hc.niveri.dev";
+      description = "Mandatory-mTLS API/WSS base URL used in Host Node mode (`client.api_url`).";
+    };
+
+    dashboardUrl = mkOption {
+      type = types.str;
+      default = "https://hc.niveri.dev";
+      description = "Passkey-gated web dashboard URL used in Host Node mode (`client.dashboard_url`).";
+    };
+
+    location = mkOption {
+      type = types.str;
+      default =
+        if systemArgs.hostname == "desknix"
+        then "home"
+        else if isDarwin
+        then "mobile"
+        else "Hamburg";
+      description = "Default location tag reported by this Host Node (`client.location` / `node.location_tag`).";
+    };
 
     personalEmail = mkOption {
       type = types.str;
@@ -1443,14 +1474,423 @@ in {
     };
   };
 
-  config = mkIf cfg.enable (optionalAttrs (!isDarwin) {
-    programs.configured = {
-      mcp = {
-        slack.enable = mkIf cfg.work.enable (mkDefault true);
-        grafana.enable = mkIf cfg.work.enable (mkDefault true);
+  config = mkIf cfg.enable (mkMerge [
+    {
+      assertions = [
+        {
+          assertion = !(isDarwin && cfg.mode == "daemon");
+          message = "programs.configured.hey-computer.mode = \"daemon\" is only supported on Linux; use mode = \"node\" on macOS.";
+        }
+      ];
+    }
+
+    (mkIf (cfg.mode == "daemon" && !isDarwin) {
+      programs.configured = {
+        mcp = {
+          slack.enable = mkIf cfg.work.enable (mkDefault true);
+          grafana.enable = mkIf cfg.work.enable (mkDefault true);
+        };
+
+        browser-integration.actions."hey-computer.ask" = mkIf hasBrowserIntegration {
+          label = "Ask Computer...";
+          contextLabel = "Ask Computer...";
+          description = "Ask Computer about this page, selection, or link";
+          input = "page-context";
+          contexts = ["page" "selection" "link"];
+          showInPopup = false;
+          command = ["${scripts.browser-ask-computer}"];
+        };
       };
 
-      browser-integration.actions."hey-computer.ask" = mkIf hasBrowserIntegration {
+      home.activation = optionalAttrs googleWorkspace.enable {
+        googleWorkspaceMcpCredDir = hm.dag.entryAfter ["writeBoundary"] ''
+          run install -d -m 700 ${escapeShellArg (dirOf googleWorkspace.credentialsDir)}
+        '';
+      };
+
+      /*
+      The agent is this account without its password: whatever the account may
+      do without typing one, the agent may do, without confirmation (see the
+      permission model in hey-computer's README). The service runs with
+      NoNewPrivileges, so sudo and other setuid programs it runs itself fail.
+      */
+      programs.hey-computer = {
+        enable = true;
+        # The agy build the interactive CLI uses (nixpkgs master, see nixpkgs.nix)
+        agent.package = config.programs.antigravity-cli.package;
+        # Readable and writable without confirmation; null where a host names
+        # no vault, which also leaves out the Obsidian skills
+        vault =
+          mapNullable (name: "${config.home.homeDirectory}/Documents/${name}")
+          (systemArgs.obsidianVault or null);
+        memory = {
+          file =
+            if (osConfig.age.secrets or {}) ? hey-computer-memory
+            then osConfig.age.secrets.hey-computer-memory.path
+            else "${config.xdg.configHome}/hey-computer/memory.md";
+          # Pair a mutable local memory file alongside read-only agenix memory so
+          # durable user facts ("remember that ...") can still be persisted.
+          extraFiles =
+            optional ((osConfig.age.secrets or {}) ? hey-computer-memory)
+            "${config.xdg.stateHome}/hey-computer/memory.md";
+        };
+        # Supply our own obsidian shim + patched obsidian-cli skill (below) so
+        # offline availability checks never hang and daily:append warns about
+        # bottom-of-file appending without colliding with upstream skill names.
+        obsidian = {
+          enable = false;
+          package = pkgs.obsidian;
+        };
+        openhue = mkIf hasOpenhue {
+          enable = true;
+          package = pkgs.openhue-cli;
+        };
+        speak = mkIf cfg.speak.enable {
+          enable = true;
+          engine = "supertonic";
+          defaultOn = cfg.speak.defaultOn;
+          voiceOnly = true;
+          mediaDuck = "lower";
+          defaultVoices = true;
+          supertonic = {
+            voice = "M1";
+            speed = 1.12;
+            steps = 8;
+            threads = 4;
+            idleTimeoutSecs = 300;
+            dspPreset = "hal2";
+          };
+        };
+        defuddle.enable = true;
+        ytDlp.enable = true;
+        gh.enable = true;
+        browser.enable = hasBrowserIntegration;
+        context.browser = hasBrowserIntegration;
+        desktopContext = {
+          enable = true;
+          copyHook = helpers.playSound "clipboard";
+          pasteCommand = "${scripts.paste-string}";
+        };
+        googleWorkspace = {
+          inherit
+            (googleWorkspace)
+            enable
+            tools
+            toolTier
+            disabledTools
+            permissions
+            singleUser
+            port
+            credentialsDir
+            clientSecretFile
+            accounts
+            ;
+          package = pkgs.google-workspace-mcp;
+          openBrowserCommand = toString openBrowser;
+        };
+        /*
+        On top of the module's basics (a shell, coreutils and the text tools,
+        curl, jq, notify-send, playerctl, wpctl): hyprctl from the Hyprland the
+        session runs, the user's own desktop scripts, and the volume and
+        brightness tools the keybinds use, so "louder" means what the volume keys
+        mean. Everything else the account has installed follows through
+        programs.hey-computer.systemPath.
+        */
+        extraPackages =
+          [desktopScriptsPkg]
+          ++ optional hasVault obsidianShim
+          ++ optional hasSwaync config.services.swaync.package
+          ++ optional hasKdeConnect config.services.kdeconnect.package
+          ++ [pkgs.golazo]
+          ++ optional hasNewsboat pkgs.newsboat
+          ++ optional hasRemarkable pkgs.rmapi
+          ++ optional hasSpotifyPlayer pkgs.spotify-player
+          ++ optionals (config.programs.configured.claude-code.enable && config.programs.claude-code.package != null) [
+            config.programs.claude-code.finalPackage
+            pkgs.claude-agent-acp
+          ]
+          ++ optionals (config.programs.configured.antigravity-cli.enable && config.programs.antigravity-cli.package != null) [
+            config.programs.antigravity-cli.package
+          ]
+          ++ (with pkgs; [
+            hyprland
+            pamixer
+            brightnessctl
+            wl-clipboard
+            gcalcli
+            nodejs
+            openssh
+            tmux
+            direnv
+          ]);
+        skills.extra =
+          [
+            desktopScriptsSkill
+            transitSkill
+            weatherSkill
+          ]
+          ++ optional host.isDev nixnerSkill
+          ++ optionals hasVault ([patchedObsidianCliSkill] ++ obsidianExtraSkills)
+          ++ optional hasOpenhue homeLightsSkill
+          ++ [golazoSkill]
+          ++ optional hasNewsboat newsboatSkill
+          ++ optional hasRemarkable remarkableSkill
+          ++ optional hasSpotifyPlayer spotifySkill
+          ++ optional hasVault coffeeSkill
+          ++ optional hasVault eveningWrapupSkill;
+        mcp = {
+          servers = mcpServers;
+        };
+        toolIcons.enable = true;
+        notifications = mkIf cfg.notifications.enable {
+          enable = true;
+          inherit
+            (cfg.notifications)
+            triageProfile
+            triageTimeoutSecs
+            profile
+            maxHoldSecs
+            maxTurnSecs
+            allowedMcpTools
+            extraInstructions
+            quietStart
+            quietEnd
+            sendersFile
+            workdayFile
+            apps
+            ;
+        };
+        messengerBridge = mkIf (cfg.messengerBridge != {}) cfg.messengerBridge;
+        projects = {
+          enable = true;
+          vaultDir = "Projects";
+          memoryMaxChars = 6000;
+          doneVisibleDays = 30;
+        };
+        caller = {
+          maxConcurrent = 4;
+          maxQueued = 32;
+          profile = "fast";
+        };
+        coding = {
+          enable = true;
+          defaultCli = "agy";
+          workCli = "claude";
+          maxConcurrent = 4;
+          claudePermissionMode = "auto";
+        };
+        settings = {
+          agent = {
+            model = "gemini-helium";
+            thought_level = "low";
+          };
+          # Automated work (scheduled jobs, notification and messenger
+          # enrichment, phone self-chat, distill) runs on a Gemini API key, never
+          # the OAuth login. The key stays in gemini-key-proxy; the agent gets a
+          # placeholder. Without the proxy, hey-computer refuses that work.
+          automation = mkIf (osConfig.configured.geminiKeyProxy.enable or false) {
+            base_url = "http://127.0.0.1:${toString osConfig.configured.geminiKeyProxy.port}";
+            fallback_model = "gemini-4-hydrogen";
+          };
+          profiles = {
+            fast = {
+              model = "gemini-helium";
+              thought_level = "low";
+              mcp_servers = fastMcpServers;
+            };
+            notify-triage = {
+              model = "gemini-3.8-flash";
+              thought_level = "low";
+              mcp_servers = [];
+            };
+            notify-enrich = {
+              model = "gemini-helium";
+              thought_level = "medium";
+              mcp_servers = optional googleWorkspace.enable "google-workspace";
+            };
+            deep = {
+              model = "gemini-4-neon";
+              thought_level = "high";
+              thinking_label = "Pondering Hard…";
+            };
+            carbon = {
+              model = "gemini-4-carbon";
+              thought_level = "high";
+              thinking_label = "Diving deep into this rabbit hole...";
+            };
+          };
+          routing = {
+            enabled = true;
+            fast_profile = "fast";
+            deep_profile = "deep";
+            escalate_on_failure = true;
+            triage_non_voice = true;
+            triage_timeout_secs = 8;
+          };
+          threads = {
+            max_concurrent = 4;
+            max_queued = 32;
+            warm_sessions = 8;
+            warm_ttl_secs = 1800;
+            fast_return_secs = 8.0;
+            question_timeout_secs = 3600;
+          };
+          scheduler = {
+            enabled = true;
+            jobs =
+              optionalAttrs (cfg.proactive.enable && cfg.proactive.morningDigest.enable) {
+                morning-digest = {
+                  schedule = "*/5 5-14 * * *";
+                  script = "${scripts.hey-computer-proactive} collect-morning-digest";
+                  profile = "deep";
+                  suppress_token = "HEARTBEAT_OK";
+                  failure_deliver = "notify";
+                  prompt = cfg.proactive.prompts.morningDigest;
+                };
+              }
+              // optionalAttrs (cfg.proactive.enable && cfg.proactive.preDaily.enable) {
+                pre-daily = {
+                  schedule = cfg.proactive.preDaily.schedule;
+                  script = "${scripts.hey-computer-proactive} collect-pre-daily";
+                  profile = "deep";
+                  suppress_token = "HEARTBEAT_OK";
+                  failure_deliver = "notify";
+                  prompt = cfg.proactive.prompts.preDaily;
+                };
+              }
+              // optionalAttrs (cfg.proactive.enable && cfg.proactive.weeklyDistill.enable) {
+                weekly-distill = {
+                  schedule = cfg.proactive.weeklyDistill.schedule;
+                  script = "${getExe config.programs.hey-computer.package} distill --since 7d --detach >/dev/null";
+                  no_agent = true;
+                  failure_deliver = "notify";
+                };
+              }
+              // optionalAttrs (cfg.proactive.enable && cfg.proactive.tornqvistMonthly.enable && hasVault) {
+                tornqvist-monthly = {
+                  schedule = cfg.proactive.tornqvistMonthly.schedule;
+                  script = "${scripts.hey-computer-proactive} collect-tornqvist-monthly";
+                  profile = "deep";
+                  suppress_token = "HEARTBEAT_OK";
+                  failure_deliver = "notify";
+                  prompt = cfg.proactive.prompts.tornqvistMonthly;
+                };
+              }
+              // optionalAttrs (cfg.proactive.enable && cfg.proactive.preMeeting.enable) {
+                pre-meeting = {
+                  schedule = cfg.proactive.preMeeting.schedule;
+                  script = "${scripts.hey-computer-proactive} collect-pre-meeting";
+                  profile = "fast";
+                  suppress_token = "HEARTBEAT_OK";
+                  failure_deliver = "notify";
+                  prompt = cfg.proactive.prompts.preMeeting;
+                };
+              }
+              // optionalAttrs (cfg.proactive.enable && cfg.proactive.eveningWrapup.enable && hasVault) {
+                evening-wrapup = {
+                  schedule = cfg.proactive.eveningWrapup.schedule;
+                  script = "${scripts.hey-computer-proactive} collect-evening-wrapup";
+                  profile = "deep";
+                  suppress_token = "HEARTBEAT_OK";
+                  failure_deliver = "notify";
+                  prompt = cfg.proactive.prompts.eveningWrapup;
+                };
+              }
+              // optionalAttrs (cfg.proactive.enable && cfg.proactive.newsboatReload.enable && hasNewsboat) {
+                newsboat-reload = {
+                  inherit (cfg.proactive.newsboatReload) schedule;
+                  script = "${scripts.newsboat-ctl} reload --timeout 40 >/dev/null || true";
+                  no_agent = true;
+                  failure_deliver = "silent";
+                };
+              };
+          };
+          present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
+          notifications = mkIf (cfg.notifications.enable && cfg.notifications.extraSettings != {}) cfg.notifications.extraSettings;
+          context = {
+            time = true;
+            desktop = true;
+          };
+          permissions.deny = ["sudo" "su" "doas" "pkexec" "run0" "nixos-rebuild" "rebuild"];
+          instructions.extra = let
+            domainSkillRouting = filter (s: s != "") [
+              "`weather` (`brightsky` DWD local weather, hourly rain/gusts, bike-commute & DWD warnings, over web search)"
+              "`golazo` (football, over web search)"
+              (optionalString host.isDev "`nixner` (`nixner-ctl` / `ssh nixner` GCP NixOS server: health, `comin` GitOps, sites, BIND DNS, PostgreSQL, logs)")
+              (optionalString hasNewsboat "`newsboat` (RSS/YouTube)")
+              (optionalString hasRemarkable "`remarkable` (reMarkable Cloud/PDFs)")
+              (optionalString hasSpotifyPlayer "`spotify` (keeps active device via `spotify-ctl ensure-device`; Album of the Day)")
+              (optionalString hasVault "`coffee` (Törnqvist → Obsidian)")
+              (optionalString hasVault "`evening-wrapup` (`\"wrap up my day\"` / `\"Tagesrückblick\"`)")
+            ];
+
+            browserDetail =
+              if browser.supportsProfiles
+              then "work `${browserCfg.resolved.workProfile}`, personal `${browserCfg.resolved.personalProfile}`"
+              else "workspace 1; Zen Spaces split work/personal${optionalString (browserCfg.resolved.side != null) "; ${browserCfg.resolved.side.title} on F12"}";
+
+            openBrowserCmd =
+              if browser.supportsProfiles
+              then "open-browser work|personal [url]"
+              else "open-browser [url...]";
+
+            googleAccountNote = optionalString (googleWorkspace.enable && googleWorkspace.accounts != []) " Always pass `user_google_email` (${concatStringsSep ", " (map (a: "`${a}`") googleWorkspace.accounts)}); only accounts with `<email>.json` in `${googleWorkspace.credentialsDir}` are authenticated (never trigger OAuth mid-turn; suggest `google-workspace-auth <email> <personal|work>` if scopes are missing).";
+
+            mkSection = heading: lines:
+              "## ${heading}\n\n" + concatStringsSep "\n" (filter (s: s != "") lines);
+
+            sections = filter (s: s != "") [
+              (mkSection "Tone & language" [
+                "- Friendly, concise, lightly humorous; never sycophantic — push back directly when wrong. Niche facts welcome while keeping voice answers brief."
+                "- Reply in German (with English tech terms) only when asked in German; otherwise English."
+              ])
+              (mkSection "Conventions, locale & skills" [
+                "- Metric (°C, km, m, kg, L), 24-hour clock, default ${weatherLocation}, Germany (CET/CEST). Stack: NixOS, `nix-darwin`, Neovim, Obsidian, Spotify, Google Maps/Workspace/Calendar."
+                "- Browser: ${browser.title} (${browserDetail}). Use `${openBrowserCmd}` or `voice-command browser|site <domain>` — never spawn browsers directly."
+                "- Desktop & web: prefer `desktop-scripts` (apps, workspaces, power/nightlight/theme${optionalString hasKdeConnect ", phone"}) over raw `hyprctl`; `desktop-context` for selection/clipboard/screen; `defuddle` for public web pages${optionalString hasBrowserIntegration "; `browser` (`hey-computer browser`) for open tabs, Zen Split View, authenticated/subscribed pages (NYT, GitLab, Linear, Grafana), PDFs, history, and `localhost` errors (Zen = Work/Personal, Helium = AI sandbox)"}."
+                "- Domain skills: ${concatStringsSep "; " domainSkillRouting}."
+                "- `google-workspace` MCP: Calendar, **personal** Gmail, Contacts, Drive (offload exports >16 KB to `$HEY_COMPUTER_ARTIFACTS_DIR`; mutate/share only when asked), and **personal** Tasks (`${personalGoogleEmail}`).${googleAccountNote} `gcalcli` is read-only fallback only."
+                (optionalString workEnabled "- **Work email (`${workGoogleEmail}` — Strato via Slack, read-only):** Never call Gmail for `${workGoogleEmail}` (empty). Forwarded to Slack DM **`${workSlackEmailDmChannel}`** (`USLACK`/`@slack`, NOT `@slackbot`/`D0BJAMZETT3`). Browse: `conversations_history(channel_id=\"${workSlackEmailDmChannel}\", limit=\"7d\")`. Search: `conversations_search_messages(filter_in_im_or_mpim=\"@slack\", search_query=\"<keywords>\")` (never channel ID, `@USLACK`, or `from:`), hydrate via `conversations_replies(channel_id=\"${workSlackEmailDmChannel}\", thread_ts=\"<MsgID>\")`, read body via `attachment_get_data(file_id=\"Fxxxxxxxxxx\")` after skipping bot/newsletter noise.")
+              ])
+              (optionalString workEnabled (mkSection "Work & personal boundaries" [
+                "- **Work tools:** Linear (rw), GitLab (`gitlab.tools.meetovo.dev`, rw without confirmation; never merge/push unless asked), Slack (ro + work email DM `${workSlackEmailDmChannel}`), Grafana (`grafana.tools.meetovo.dev`, ro, short windows/single service; `logs` is VictoriaLogs / `victoriametrics-logs-datasource`, not Loki — `query_loki_*` won't match, use `grafana_api_request`), work Calendar & Drive (`${workGoogleEmail}`)."
+                "- **Personal tools:** `${personalGoogleEmail}` (Gmail, Calendar, Contacts, Drive, Tasks), WhatsApp/Signal (`messenger`, ro), GitHub (`gh`), Philips Hue (`openhue`/`home-lights`), Obsidian vault."
+                "- **Workday boundary:** On weekends or weekdays without `\"Arbeit\"` on `${personalGoogleEmail}` (or vacation/OOO override), broad prompts stay personal-only unless work is explicitly asked."
+              ]))
+              (mkSection "Obsidian daily notes, reminders & Google Tasks" [
+                "- `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), 6 TODO sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`) with `- [ ]` and `\\t`-indented sub-TODOs (no `# TODOs` heading), then `## Day Plan`, `## Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`)."
+                "- **Undated TODOs/reminders → Obsidian:** Insert `- [ ] …` under the matching `##` TODO section in today's `Journal/YYYY-MM-DD.md` (default `## Personal`, or after frontmatter if no TODO sections exist yet), using `\\t` tabs for nested checkboxes. Never use `obsidian daily:append` for TODOs (appends to EOF after `## Morning Brief`/`## Evening Wrap-Up`)."
+                "- **Dated/timed reminders or explicit tasks → Personal Google Tasks (`${personalGoogleEmail}`):** `manage_task` on `${personalGoogleEmail}` (never work), list `\"@default\"` unless specified (`list_task_lists`), RFC 3339 due date + put any clock time in title/notes."
+              ])
+              (mkSection "Day planning & projects" [
+                "- **Day planning (`day-plan`):** Propose first with `day_plan` widget and zero side effects; enact only after confirmation; reply drafts are strictly read-only. ${
+                  if workEnabled
+                  then "Work focus blocks: `${workGoogleEmail}` (`opaque`, `Focus: ` prefix, inside `work_windows`); personal"
+                  else "Personal"
+                } blocks: `${personalGoogleEmail}`; tag `[hey-computer:day-plan:YYYY-MM-DD:<id>]`. Register check-ins as dated one-shots (`--schedule \"at YYYY-MM-DD HH:MM\"`) with `--script \"hey-computer-proactive collect-day-plan-checkin <slot>\" --suppress-token HEARTBEAT_OK`."
+                "- **Projects & coding (`projects`, `coding`):** Keep project `memory.md` and concise Obsidian hub notes updated (detailed plans/reports go in linked sub-pages). Default CLI: `agy` globally, `claude` for work; never force worktrees — respect project `workflow_instructions` and repo `CLAUDE.md`/`AGENTS.md`."
+              ])
+              (mkSection "Speech-recognition glossary" [
+                "Expect Whisper STT mishearings (DE/EN) of:"
+                "- **Hosts:** `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`"
+                "- **Projects:** `hey-computer`, `npu-dictate`, `NixConfig`, `hyprland-which-key`, `hyprland-macos-zoom`, `stummumschalterung`, `slidecontrol`, `golazo`, `atai`, `TerraTracker`, `JosisArt`"
+                "- **Stack & terms:** NixOS, `nix-darwin`, Hyprland, `hyprctl`, Waybar, Rofi, Ghostty, Neovim, Yazi, Newsboat, reMarkable, `rmapi`, Bandcamp, NetBird, `gcalcli`, Galaxy Buds, HVV, SEV, Deutschlandticket, FastFlowLM, `agy`, `swaync`, `cliphist`, `hyprsunset`, `hyprlock`, `Lumms`, `Törnqvist`, `Fantano`, `theneedledrop`"
+              ])
+              (mkSection "Off-limits" [
+                "- Never run `rebuild`, `nixos-rebuild`, `nh`, or `home-manager switch` (leave system activation to Marius)."
+                "- Do not directly edit, create, or delete files in `${host.flakePath}` from the voice assistant itself (reading is fine); delegate NixConfig and code repo chores to a coding CLI via `hey-computer coding` (works directly in `${host.flakePath}`; verify with `nix flake check` / `nix build .#nixosConfigurations.<host>.config.system.build.toplevel`) rather than leaving trivial follow-ups to Marius."
+                "- **Git pushes & flake inputs:** In delegated coding sessions on personal repos (`hey-computer`, `NixConfig`, `npu-dictate`, `golazo`, etc.), once verified (tests / `nix flake check` / `nix build`), automatically commit and normal-push to `origin`; after pushing a personal flake-input repo, have the delegated coding session also run `nix flake update <input>` in `${host.flakePath}`, verify, commit, and push `origin main`. Never force-push without explicit approval, never push to `yannix`, and never push or merge in work repos (Meetovo / GitLab) unless explicitly asked."
+                (optionalString ((osConfig.age.secrets or {}) ? hey-computer-memory) "- **Memory & agenix secrets:** `${osConfig.age.secrets.hey-computer-memory.path}` is read-only — persist ordinary durable facts/preferences to `${config.xdg.stateHome}/hey-computer/memory.md`. To fix or update base memory (`secrets/hey-computer-memory.age`) or other personal agenix secrets in `${host.flakePath}`, delegate to a coding CLI using non-interactive piped `agenix -e <file>` + `agenix -c`, commit, and push.")
+              ])
+            ];
+          in
+            concatStringsSep "\n\n" sections + "\n";
+        };
+      };
+    })
+
+    (mkIf (cfg.mode == "node") {
+      programs.configured.browser-integration.actions."hey-computer.ask" = mkIf ((!isDarwin) && hasBrowserIntegration) {
         label = "Ask Computer...";
         contextLabel = "Ask Computer...";
         description = "Ask Computer about this page, selection, or link";
@@ -1459,392 +1899,151 @@ in {
         showInPopup = false;
         command = ["${scripts.browser-ask-computer}"];
       };
-    };
 
-    home.activation = optionalAttrs googleWorkspace.enable {
-      googleWorkspaceMcpCredDir = hm.dag.entryAfter ["writeBoundary"] ''
-        run install -d -m 700 ${escapeShellArg (dirOf googleWorkspace.credentialsDir)}
-      '';
-    };
-
-    /*
-    The agent is this account without its password: whatever the account may
-    do without typing one, the agent may do, without confirmation (see the
-    permission model in hey-computer's README). The service runs with
-    NoNewPrivileges, so sudo and other setuid programs it runs itself fail.
-    */
-    programs.hey-computer = {
-      enable = true;
-      # The agy build the interactive CLI uses (nixpkgs master, see nixpkgs.nix)
-      agent.package = config.programs.antigravity-cli.package;
-      # Readable and writable without confirmation; null where a host names
-      # no vault, which also leaves out the Obsidian skills
-      vault =
-        mapNullable (name: "${config.home.homeDirectory}/Documents/${name}")
-        (systemArgs.obsidianVault or null);
-      memory = {
-        file =
-          if (osConfig.age.secrets or {}) ? hey-computer-memory
-          then osConfig.age.secrets.hey-computer-memory.path
-          else "${config.xdg.configHome}/hey-computer/memory.md";
-        # Pair a mutable local memory file alongside read-only agenix memory so
-        # durable user facts ("remember that ...") can still be persisted.
-        extraFiles =
-          optional ((osConfig.age.secrets or {}) ? hey-computer-memory)
-          "${config.xdg.stateHome}/hey-computer/memory.md";
-      };
-      # Supply our own obsidian shim + patched obsidian-cli skill (below) so
-      # offline availability checks never hang and daily:append warns about
-      # bottom-of-file appending without colliding with upstream skill names.
-      obsidian = {
-        enable = false;
-        package = pkgs.obsidian;
-      };
-      openhue = mkIf hasOpenhue {
+      programs.hey-computer = {
         enable = true;
-        package = pkgs.openhue-cli;
-      };
-      speak = mkIf cfg.speak.enable {
-        enable = true;
-        engine = "supertonic";
-        defaultOn = cfg.speak.defaultOn;
-        voiceOnly = true;
-        mediaDuck = "lower";
-        defaultVoices = true;
-        supertonic = {
-          voice = "M1";
-          speed = 1.12;
-          steps = 8;
-          threads = 4;
-          idleTimeoutSecs = 300;
-          dspPreset = "hal2";
-        };
-      };
-      defuddle.enable = true;
-      ytDlp.enable = true;
-      gh.enable = true;
-      browser.enable = hasBrowserIntegration;
-      context.browser = hasBrowserIntegration;
-      desktopContext = {
-        enable = true;
-        copyHook = helpers.playSound "clipboard";
-        pasteCommand = "${scripts.paste-string}";
-      };
-      googleWorkspace = {
-        inherit
-          (googleWorkspace)
-          enable
-          tools
-          toolTier
-          disabledTools
-          permissions
-          singleUser
-          port
-          credentialsDir
-          clientSecretFile
-          accounts
-          ;
-        package = pkgs.google-workspace-mcp;
-        openBrowserCommand = toString openBrowser;
-      };
-      /*
-      On top of the module's basics (a shell, coreutils and the text tools,
-      curl, jq, notify-send, playerctl, wpctl): hyprctl from the Hyprland the
-      session runs, the user's own desktop scripts, and the volume and
-      brightness tools the keybinds use, so "louder" means what the volume keys
-      mean. Everything else the account has installed follows through
-      programs.hey-computer.systemPath.
-      */
-      extraPackages =
-        [desktopScriptsPkg]
-        ++ optional hasVault obsidianShim
-        ++ optional hasSwaync config.services.swaync.package
-        ++ optional hasKdeConnect config.services.kdeconnect.package
-        ++ [pkgs.golazo]
-        ++ optional hasNewsboat pkgs.newsboat
-        ++ optional hasRemarkable pkgs.rmapi
-        ++ optional hasSpotifyPlayer pkgs.spotify-player
-        ++ optionals (config.programs.configured.claude-code.enable && config.programs.claude-code.package != null) [
-          config.programs.claude-code.finalPackage
-          pkgs.claude-agent-acp
-        ]
-        ++ optionals (config.programs.configured.antigravity-cli.enable && config.programs.antigravity-cli.package != null) [
-          config.programs.antigravity-cli.package
-        ]
-        ++ (with pkgs; [
-          hyprland
-          pamixer
-          brightnessctl
-          wl-clipboard
-          gcalcli
-          nodejs
-          openssh
-          tmux
-          direnv
-        ]);
-      skills.extra =
-        [
-          desktopScriptsSkill
-          transitSkill
-          weatherSkill
-        ]
-        ++ optional host.isDev nixnerSkill
-        ++ optionals hasVault ([patchedObsidianCliSkill] ++ obsidianExtraSkills)
-        ++ optional hasOpenhue homeLightsSkill
-        ++ [golazoSkill]
-        ++ optional hasNewsboat newsboatSkill
-        ++ optional hasRemarkable remarkableSkill
-        ++ optional hasSpotifyPlayer spotifySkill
-        ++ optional hasVault coffeeSkill
-        ++ optional hasVault eveningWrapupSkill;
-      mcp = {
-        servers = mcpServers;
-      };
-      toolIcons.enable = true;
-      notifications = mkIf cfg.notifications.enable {
-        enable = true;
-        inherit
-          (cfg.notifications)
-          triageProfile
-          triageTimeoutSecs
-          profile
-          maxHoldSecs
-          maxTurnSecs
-          allowedMcpTools
-          extraInstructions
-          quietStart
-          quietEnd
-          sendersFile
-          workdayFile
-          apps
-          ;
-      };
-      messengerBridge = mkIf (cfg.messengerBridge != {}) cfg.messengerBridge;
-      projects = {
-        enable = true;
-        vaultDir = "Projects";
-        memoryMaxChars = 6000;
-        doneVisibleDays = 30;
-      };
-      caller = {
-        maxConcurrent = 4;
-        maxQueued = 32;
-        profile = "fast";
-      };
-      coding = {
-        enable = true;
-        defaultCli = "agy";
-        workCli = "claude";
-        maxConcurrent = 4;
-        claudePermissionMode = "auto";
-      };
-      settings = {
+        mode = "node";
+        # All LLM/ACP orchestration runs centrally on `brainix`.
         agent = {
-          model = "gemini-helium";
-          thought_level = "low";
+          package = null;
+          waitForKeyring = false;
         };
-        # Automated work (scheduled jobs, notification and messenger
-        # enrichment, phone self-chat, distill) runs on a Gemini API key, never
-        # the OAuth login. The key stays in gemini-key-proxy; the agent gets a
-        # placeholder. Without the proxy, hey-computer refuses that work.
-        automation = mkIf (osConfig.configured.geminiKeyProxy.enable or false) {
-          base_url = "http://127.0.0.1:${toString osConfig.configured.geminiKeyProxy.port}";
-          fallback_model = "gemini-4-hydrogen";
+        client = {
+          inherit (cfg) apiUrl dashboardUrl location;
+          preferLocalSocket = true;
+          hostName = systemArgs.hostname;
         };
-        profiles = {
-          fast = {
-            model = "gemini-helium";
-            thought_level = "low";
-            mcp_servers = fastMcpServers;
-          };
-          notify-triage = {
-            model = "gemini-3.8-flash";
-            thought_level = "low";
-            mcp_servers = [];
-          };
-          notify-enrich = {
-            model = "gemini-helium";
-            thought_level = "medium";
-            mcp_servers = optional googleWorkspace.enable "google-workspace";
-          };
-          deep = {
-            model = "gemini-4-neon";
-            thought_level = "high";
-            thinking_label = "Pondering Hard…";
-          };
-          carbon = {
-            model = "gemini-4-carbon";
-            thought_level = "high";
-            thinking_label = "Diving deep into this rabbit hole...";
+        node = {
+          allowExec = true;
+          locationTag = cfg.location;
+          # Linux uses Hyprland + systemd-logind presence probe; macOS uses
+          # hey-computer's built-in ioreg + JXA presence collector.
+          presenceCmd = optionals (!isDarwin) ["${scripts.hey-computer-presence}"];
+          capabilities = {
+            gatherContext = true;
+            present = true;
+            dismiss = !isDarwin;
+            clipboardCopy = true;
+            openUrl = true;
+            openViewer = !isDarwin;
+            exec = true;
+            tts = (!isDarwin) && cfg.speak.enable;
+            coding = true;
           };
         };
-        routing = {
-          enabled = true;
-          fast_profile = "fast";
-          deep_profile = "deep";
-          escalate_on_failure = true;
-          triage_non_voice = true;
-          triage_timeout_secs = 8;
+
+        # Explicitly omit server-owned services & MCP servers on Host Nodes.
+        vault = null;
+        memory.file = null;
+        skills.enable = false;
+        obsidian.enable = false;
+        openhue.enable = false;
+        defuddle.enable = false;
+        ytDlp.enable = false;
+        gh.enable = false;
+        googleWorkspace.enable = false;
+        notifications.enable = false;
+        messengerBridge.enable = false;
+        coding.enable = false;
+        mcp = {
+          oauthTokensFile = null;
+          servers = {};
         };
-        threads = {
-          max_concurrent = 4;
-          max_queued = 32;
-          warm_sessions = 8;
-          warm_ttl_secs = 1800;
-          fast_return_secs = 8.0;
-          question_timeout_secs = 3600;
-        };
-        scheduler = {
-          enabled = true;
-          jobs =
-            optionalAttrs (cfg.proactive.enable && cfg.proactive.morningDigest.enable) {
-              morning-digest = {
-                schedule = "*/5 5-14 * * *";
-                script = "${scripts.hey-computer-proactive} collect-morning-digest";
-                profile = "deep";
-                suppress_token = "HEARTBEAT_OK";
-                failure_deliver = "notify";
-                prompt = cfg.proactive.prompts.morningDigest;
-              };
-            }
-            // optionalAttrs (cfg.proactive.enable && cfg.proactive.preDaily.enable) {
-              pre-daily = {
-                schedule = cfg.proactive.preDaily.schedule;
-                script = "${scripts.hey-computer-proactive} collect-pre-daily";
-                profile = "deep";
-                suppress_token = "HEARTBEAT_OK";
-                failure_deliver = "notify";
-                prompt = cfg.proactive.prompts.preDaily;
-              };
-            }
-            // optionalAttrs (cfg.proactive.enable && cfg.proactive.weeklyDistill.enable) {
-              weekly-distill = {
-                schedule = cfg.proactive.weeklyDistill.schedule;
-                script = "${getExe config.programs.hey-computer.package} distill --since 7d --detach >/dev/null";
-                no_agent = true;
-                failure_deliver = "notify";
-              };
-            }
-            // optionalAttrs (cfg.proactive.enable && cfg.proactive.tornqvistMonthly.enable && hasVault) {
-              tornqvist-monthly = {
-                schedule = cfg.proactive.tornqvistMonthly.schedule;
-                script = "${scripts.hey-computer-proactive} collect-tornqvist-monthly";
-                profile = "deep";
-                suppress_token = "HEARTBEAT_OK";
-                failure_deliver = "notify";
-                prompt = cfg.proactive.prompts.tornqvistMonthly;
-              };
-            }
-            // optionalAttrs (cfg.proactive.enable && cfg.proactive.preMeeting.enable) {
-              pre-meeting = {
-                schedule = cfg.proactive.preMeeting.schedule;
-                script = "${scripts.hey-computer-proactive} collect-pre-meeting";
-                profile = "fast";
-                suppress_token = "HEARTBEAT_OK";
-                failure_deliver = "notify";
-                prompt = cfg.proactive.prompts.preMeeting;
-              };
-            }
-            // optionalAttrs (cfg.proactive.enable && cfg.proactive.eveningWrapup.enable && hasVault) {
-              evening-wrapup = {
-                schedule = cfg.proactive.eveningWrapup.schedule;
-                script = "${scripts.hey-computer-proactive} collect-evening-wrapup";
-                profile = "deep";
-                suppress_token = "HEARTBEAT_OK";
-                failure_deliver = "notify";
-                prompt = cfg.proactive.prompts.eveningWrapup;
-              };
-            }
-            // optionalAttrs (cfg.proactive.enable && cfg.proactive.newsboatReload.enable && hasNewsboat) {
-              newsboat-reload = {
-                inherit (cfg.proactive.newsboatReload) schedule;
-                script = "${scripts.newsboat-ctl} reload --timeout 40 >/dev/null || true";
-                no_agent = true;
-                failure_deliver = "silent";
-              };
+
+        viewer.command = mkIf isDarwin [];
+
+        speak =
+          if (!isDarwin) && cfg.speak.enable
+          then {
+            enable = true;
+            engine = "supertonic";
+            defaultOn = cfg.speak.defaultOn;
+            voiceOnly = true;
+            mediaDuck = "lower";
+            defaultVoices = true;
+            supertonic = {
+              voice = "M1";
+              speed = 1.12;
+              steps = 8;
+              threads = 4;
+              idleTimeoutSecs = 300;
+              dspPreset = "hal2";
             };
-        };
-        present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
-        notifications = mkIf (cfg.notifications.enable && cfg.notifications.extraSettings != {}) cfg.notifications.extraSettings;
-        context = {
-          time = true;
-          desktop = true;
-        };
-        permissions.deny = ["sudo" "su" "doas" "pkexec" "run0" "nixos-rebuild" "rebuild"];
-        instructions.extra = let
-          domainSkillRouting = filter (s: s != "") [
-            "`weather` (`brightsky` DWD local weather, hourly rain/gusts, bike-commute & DWD warnings, over web search)"
-            "`golazo` (football, over web search)"
-            (optionalString host.isDev "`nixner` (`nixner-ctl` / `ssh nixner` GCP NixOS server: health, `comin` GitOps, sites, BIND DNS, PostgreSQL, logs)")
-            (optionalString hasNewsboat "`newsboat` (RSS/YouTube)")
-            (optionalString hasRemarkable "`remarkable` (reMarkable Cloud/PDFs)")
-            (optionalString hasSpotifyPlayer "`spotify` (keeps active device via `spotify-ctl ensure-device`; Album of the Day)")
-            (optionalString hasVault "`coffee` (Törnqvist → Obsidian)")
-            (optionalString hasVault "`evening-wrapup` (`\"wrap up my day\"` / `\"Tagesrückblick\"`)")
+          }
+          else {
+            enable = false;
+          };
+
+        browser.enable = (!isDarwin) && hasBrowserIntegration;
+        context.browser = (!isDarwin) && hasBrowserIntegration;
+
+        desktopContext =
+          if !isDarwin
+          then {
+            enable = true;
+            copyHook = helpers.playSound "clipboard";
+            pasteCommand = "${scripts.paste-string}";
+          }
+          else {
+            enable = false;
+          };
+
+        extraPackages =
+          (
+            if isDarwin
+            then
+              with pkgs;
+                [
+                  direnv
+                  gh
+                  openssh
+                  tmux
+                ]
+                ++ optional hasOpenhue pkgs.openhue-cli
+            else
+              [desktopScriptsPkg]
+              ++ optional hasOpenhue pkgs.openhue-cli
+              ++ optional hasSwaync config.services.swaync.package
+              ++ optional hasKdeConnect config.services.kdeconnect.package
+              ++ optional hasRemarkable pkgs.rmapi
+              ++ optional hasSpotifyPlayer pkgs.spotify-player
+              ++ (with pkgs; [
+                brightnessctl
+                direnv
+                golazo
+                hyprland
+                nodejs
+                openssh
+                pamixer
+                tmux
+                wl-clipboard
+              ])
+          )
+          ++ optionals (config.programs.configured.claude-code.enable && config.programs.claude-code.package != null) [
+            config.programs.claude-code.finalPackage
+            pkgs.claude-agent-acp
+          ]
+          ++ optionals (config.programs.configured.antigravity-cli.enable && config.programs.antigravity-cli.package != null) [
+            config.programs.antigravity-cli.package
           ];
 
-          browserDetail =
-            if browser.supportsProfiles
-            then "work `${browserCfg.resolved.workProfile}`, personal `${browserCfg.resolved.personalProfile}`"
-            else "workspace 1; Zen Spaces split work/personal${optionalString (browserCfg.resolved.side != null) "; ${browserCfg.resolved.side.title} on F12"}";
+        toolIcons.enable = !isDarwin;
 
-          openBrowserCmd =
-            if browser.supportsProfiles
-            then "open-browser work|personal [url]"
-            else "open-browser [url...]";
-
-          googleAccountNote = optionalString (googleWorkspace.enable && googleWorkspace.accounts != []) " Always pass `user_google_email` (${concatStringsSep ", " (map (a: "`${a}`") googleWorkspace.accounts)}); only accounts with `<email>.json` in `${googleWorkspace.credentialsDir}` are authenticated (never trigger OAuth mid-turn; suggest `google-workspace-auth <email> <personal|work>` if scopes are missing).";
-
-          mkSection = heading: lines:
-            "## ${heading}\n\n" + concatStringsSep "\n" (filter (s: s != "") lines);
-
-          sections = filter (s: s != "") [
-            (mkSection "Tone & language" [
-              "- Friendly, concise, lightly humorous; never sycophantic — push back directly when wrong. Niche facts welcome while keeping voice answers brief."
-              "- Reply in German (with English tech terms) only when asked in German; otherwise English."
-            ])
-            (mkSection "Conventions, locale & skills" [
-              "- Metric (°C, km, m, kg, L), 24-hour clock, default ${weatherLocation}, Germany (CET/CEST). Stack: NixOS, `nix-darwin`, Neovim, Obsidian, Spotify, Google Maps/Workspace/Calendar."
-              "- Browser: ${browser.title} (${browserDetail}). Use `${openBrowserCmd}` or `voice-command browser|site <domain>` — never spawn browsers directly."
-              "- Desktop & web: prefer `desktop-scripts` (apps, workspaces, power/nightlight/theme${optionalString hasKdeConnect ", phone"}) over raw `hyprctl`; `desktop-context` for selection/clipboard/screen; `defuddle` for public web pages${optionalString hasBrowserIntegration "; `browser` (`hey-computer browser`) for open tabs, Zen Split View, authenticated/subscribed pages (NYT, GitLab, Linear, Grafana), PDFs, history, and `localhost` errors (Zen = Work/Personal, Helium = AI sandbox)"}."
-              "- Domain skills: ${concatStringsSep "; " domainSkillRouting}."
-              "- `google-workspace` MCP: Calendar, **personal** Gmail, Contacts, Drive (offload exports >16 KB to `$HEY_COMPUTER_ARTIFACTS_DIR`; mutate/share only when asked), and **personal** Tasks (`${personalGoogleEmail}`).${googleAccountNote} `gcalcli` is read-only fallback only."
-              (optionalString workEnabled "- **Work email (`${workGoogleEmail}` — Strato via Slack, read-only):** Never call Gmail for `${workGoogleEmail}` (empty). Forwarded to Slack DM **`${workSlackEmailDmChannel}`** (`USLACK`/`@slack`, NOT `@slackbot`/`D0BJAMZETT3`). Browse: `conversations_history(channel_id=\"${workSlackEmailDmChannel}\", limit=\"7d\")`. Search: `conversations_search_messages(filter_in_im_or_mpim=\"@slack\", search_query=\"<keywords>\")` (never channel ID, `@USLACK`, or `from:`), hydrate via `conversations_replies(channel_id=\"${workSlackEmailDmChannel}\", thread_ts=\"<MsgID>\")`, read body via `attachment_get_data(file_id=\"Fxxxxxxxxxx\")` after skipping bot/newsletter noise.")
-            ])
-            (optionalString workEnabled (mkSection "Work & personal boundaries" [
-              "- **Work tools:** Linear (rw), GitLab (`gitlab.tools.meetovo.dev`, rw without confirmation; never merge/push unless asked), Slack (ro + work email DM `${workSlackEmailDmChannel}`), Grafana (`grafana.tools.meetovo.dev`, ro, short windows/single service; `logs` is VictoriaLogs / `victoriametrics-logs-datasource`, not Loki — `query_loki_*` won't match, use `grafana_api_request`), work Calendar & Drive (`${workGoogleEmail}`)."
-              "- **Personal tools:** `${personalGoogleEmail}` (Gmail, Calendar, Contacts, Drive, Tasks), WhatsApp/Signal (`messenger`, ro), GitHub (`gh`), Philips Hue (`openhue`/`home-lights`), Obsidian vault."
-              "- **Workday boundary:** On weekends or weekdays without `\"Arbeit\"` on `${personalGoogleEmail}` (or vacation/OOO override), broad prompts stay personal-only unless work is explicitly asked."
-            ]))
-            (mkSection "Obsidian daily notes, reminders & Google Tasks" [
-              "- `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), 6 TODO sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`) with `- [ ]` and `\\t`-indented sub-TODOs (no `# TODOs` heading), then `## Day Plan`, `## Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`)."
-              "- **Undated TODOs/reminders → Obsidian:** Insert `- [ ] …` under the matching `##` TODO section in today's `Journal/YYYY-MM-DD.md` (default `## Personal`, or after frontmatter if no TODO sections exist yet), using `\\t` tabs for nested checkboxes. Never use `obsidian daily:append` for TODOs (appends to EOF after `## Morning Brief`/`## Evening Wrap-Up`)."
-              "- **Dated/timed reminders or explicit tasks → Personal Google Tasks (`${personalGoogleEmail}`):** `manage_task` on `${personalGoogleEmail}` (never work), list `\"@default\"` unless specified (`list_task_lists`), RFC 3339 due date + put any clock time in title/notes."
-            ])
-            (mkSection "Day planning & projects" [
-              "- **Day planning (`day-plan`):** Propose first with `day_plan` widget and zero side effects; enact only after confirmation; reply drafts are strictly read-only. ${
-                if workEnabled
-                then "Work focus blocks: `${workGoogleEmail}` (`opaque`, `Focus: ` prefix, inside `work_windows`); personal"
-                else "Personal"
-              } blocks: `${personalGoogleEmail}`; tag `[hey-computer:day-plan:YYYY-MM-DD:<id>]`. Register check-ins as dated one-shots (`--schedule \"at YYYY-MM-DD HH:MM\"`) with `--script \"hey-computer-proactive collect-day-plan-checkin <slot>\" --suppress-token HEARTBEAT_OK`."
-              "- **Projects & coding (`projects`, `coding`):** Keep project `memory.md` and concise Obsidian hub notes updated (detailed plans/reports go in linked sub-pages). Default CLI: `agy` globally, `claude` for work; never force worktrees — respect project `workflow_instructions` and repo `CLAUDE.md`/`AGENTS.md`."
-            ])
-            (mkSection "Speech-recognition glossary" [
-              "Expect Whisper STT mishearings (DE/EN) of:"
-              "- **Hosts:** `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`"
-              "- **Projects:** `hey-computer`, `npu-dictate`, `NixConfig`, `hyprland-which-key`, `hyprland-macos-zoom`, `stummumschalterung`, `slidecontrol`, `golazo`, `atai`, `TerraTracker`, `JosisArt`"
-              "- **Stack & terms:** NixOS, `nix-darwin`, Hyprland, `hyprctl`, Waybar, Rofi, Ghostty, Neovim, Yazi, Newsboat, reMarkable, `rmapi`, Bandcamp, NetBird, `gcalcli`, Galaxy Buds, HVV, SEV, Deutschlandticket, FastFlowLM, `agy`, `swaync`, `cliphist`, `hyprsunset`, `hyprlock`, `Lumms`, `Törnqvist`, `Fantano`, `theneedledrop`"
-            ])
-            (mkSection "Off-limits" [
-              "- Never run `rebuild`, `nixos-rebuild`, `nh`, or `home-manager switch` (leave system activation to Marius)."
-              "- Do not directly edit, create, or delete files in `${host.flakePath}` from the voice assistant itself (reading is fine); delegate NixConfig and code repo chores to a coding CLI via `hey-computer coding` (works directly in `${host.flakePath}`; verify with `nix flake check` / `nix build .#nixosConfigurations.<host>.config.system.build.toplevel`) rather than leaving trivial follow-ups to Marius."
-              "- **Git pushes & flake inputs:** In delegated coding sessions on personal repos (`hey-computer`, `NixConfig`, `npu-dictate`, `golazo`, etc.), once verified (tests / `nix flake check` / `nix build`), automatically commit and normal-push to `origin`; after pushing a personal flake-input repo, have the delegated coding session also run `nix flake update <input>` in `${host.flakePath}`, verify, commit, and push `origin main`. Never force-push without explicit approval, never push to `yannix`, and never push or merge in work repos (Meetovo / GitLab) unless explicitly asked."
-              (optionalString ((osConfig.age.secrets or {}) ? hey-computer-memory) "- **Memory & agenix secrets:** `${osConfig.age.secrets.hey-computer-memory.path}` is read-only — persist ordinary durable facts/preferences to `${config.xdg.stateHome}/hey-computer/memory.md`. To fix or update base memory (`secrets/hey-computer-memory.age`) or other personal agenix secrets in `${host.flakePath}`, delegate to a coding CLI using non-interactive piped `agenix -e <file>` + `agenix -c`, commit, and push.")
-            ])
-          ];
-        in
-          concatStringsSep "\n\n" sections + "\n";
+        settings =
+          {
+            context = {
+              time = true;
+              desktop = !isDarwin;
+            };
+            permissions.deny =
+              if isDarwin
+              then ["sudo" "su" "doas" "pkexec" "run0" "darwin-rebuild" "rebuild"]
+              else ["sudo" "su" "doas" "pkexec" "run0" "nixos-rebuild" "rebuild"];
+          }
+          // optionalAttrs (!isDarwin) {
+            present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
+          };
       };
-    };
-  });
+    })
+  ]);
 }

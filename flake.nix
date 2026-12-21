@@ -375,6 +375,7 @@
 
               inputs.comin.nixosModules.comin
               inputs.disko.nixosModules.disko
+              inputs.hey-computer.nixosModules.server
               inputs.nix-index-database.nixosModules.nix-index
               inputs.home-manager.nixosModules.home-manager
 
