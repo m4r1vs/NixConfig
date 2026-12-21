@@ -21,7 +21,7 @@
         # evdev keycode 1 / XKB Escape) and destroys it immediately, racing GTK3/Gecko
         # (Zen) with Hyprland's keymap restore so Zen sees Escape instead of Ctrl+V.
         # Fall back to XKB keycode 55 (evdev KEY_V = 47) if a transient virtual
-        # keyboard (e.g. wtype umlaut binds) lacks "v" in its keymap (Hyprland#15897).
+        # keyboard (e.g. wtype) lacks "v" in its keymap (Hyprland#15897).
         paste_lua() {
           local key="$1"
           ${pkgs.hyprland}/bin/hyprctl eval \

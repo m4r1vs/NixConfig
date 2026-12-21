@@ -295,7 +295,12 @@ in {
     umlautBinds = mkOption {
       type = types.bool;
       default = true;
-      description = "Type German umlauts from a US layout with CTRL or SUPER plus ; ' [ and -. Turn off on a German layout, where they take CTRL+minus away from the apps.";
+      description = ''
+        Add a third level to the US layout, reached with Right Alt (AltGr) or,
+        where the laptop reports it, Fn: ö ä ü ß on ; ' [ - (capitals with
+        Shift), arrows on h j k l, a backtick on f and an em dash on d. Turn
+        off on a German layout.
+      '';
     };
     maxVolume = mkOption {
       type = types.ints.between 100 150;
@@ -568,8 +573,9 @@ in {
               zoom_rigid = false;
             };
           input = {
-            kb_layout = "us,de";
-            kb_options = "caps:escape";
+            kb_layout = "us";
+            # umlauts:* come from hyprland-umlauts.nix
+            kb_options = concatStringsSep "," (["caps:escape"] ++ optionals cfg.umlautBinds ["lv3:ralt_switch" "umlauts:keys" "umlauts:fn_switch"]);
             touchpad = {
               natural_scroll = true;
               scroll_factor = 0.2;
@@ -911,7 +917,6 @@ in {
               grep = "ghostty.yazi_scratchpad";
             }}"))
             (bindd "SUPER + m" "Emoji Picker" (exec "${scripts.rofi-launch} emoji"))
-            (bindd "SUPER + SPACE" "Switch keyboard layout" (exec "${scripts.switch-kb-layout}"))
             (bindd "SUPER + c" "Query Wolfram|Alpha with ChatGPT fallback" (exec "${scripts.rofi-launch} calc"))
 
             (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')
@@ -1037,25 +1042,6 @@ in {
             (bindde "SUPER + ALT + h" "Resize window left" ''hl.dsp.window.resize({ x = -30, y = 0, relative = true })'')
             (bindde "SUPER + ALT + k" "Resize window up" ''hl.dsp.window.resize({ x = 0, y = -30, relative = true })'')
             (bindde "SUPER + ALT + j" "Resize window down" ''hl.dsp.window.resize({ x = 0, y = 30, relative = true })'')
-          ]
-          ++ lib.optionals cfg.umlautBinds [
-            (bindde "CTRL + semicolon" "Type ö" (exec "${pkgs.wtype}/bin/wtype ö"))
-            (bindde "CTRL + apostrophe" "Type ä" (exec "${pkgs.wtype}/bin/wtype ä"))
-            (bindde "CTRL + bracketleft" "Type ü" (exec "${pkgs.wtype}/bin/wtype ü"))
-            (bindde "CTRL + minus" "Type ß" (exec "${pkgs.wtype}/bin/wtype ß"))
-
-            (bindde "CTRL + SHIFT + semicolon" "Type Ö" (exec "${pkgs.wtype}/bin/wtype Ö"))
-            (bindde "CTRL + SHIFT + apostrophe" "Type Ä" (exec "${pkgs.wtype}/bin/wtype Ä"))
-            (bindde "CTRL + SHIFT + bracketleft" "Type Ü" (exec "${pkgs.wtype}/bin/wtype Ü"))
-
-            (bindde "SUPER + semicolon" "Type ö" (exec "${pkgs.wtype}/bin/wtype ö"))
-            (bindde "SUPER + apostrophe" "Type ä" (exec "${pkgs.wtype}/bin/wtype ä"))
-            (bindde "SUPER + bracketleft" "Type ü" (exec "${pkgs.wtype}/bin/wtype ü"))
-            (bindde "SUPER + minus" "Type ß" (exec "${pkgs.wtype}/bin/wtype ß"))
-
-            (bindde "SUPER + SHIFT + semicolon" "Type Ö" (exec "${pkgs.wtype}/bin/wtype Ö"))
-            (bindde "SUPER + SHIFT + apostrophe" "Type Ä" (exec "${pkgs.wtype}/bin/wtype Ä"))
-            (bindde "SUPER + SHIFT + bracketleft" "Type Ü" (exec "${pkgs.wtype}/bin/wtype Ü"))
           ];
       };
       extraConfig =

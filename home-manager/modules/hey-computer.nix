@@ -337,7 +337,6 @@ with lib; let
         toggle-zen
         spotify-like
         random-album-of-the-day
-        switch-kb-layout
         transit
         open-linear-ticket
         ;
@@ -429,7 +428,6 @@ with lib; let
     ```bash
     caffeinate toggle              # toggle sleep/idle inhibition (Waybar icon updates immediately)
     toggle-zen                     # toggle zen mode (hides/shows Waybar and toggles swaync DND)
-    switch-kb-layout               # cycle keyboard layout (US / DE)
     hey-computer speak on          # enable spoken TTS answers for voice requests (or: off | toggle | status)
     pamixer --get-volume-human     # current volume% or "muted" (matches desktop volume keys)
     pamixer -i 5                   # volume +5% (or: pamixer -d 5 | pamixer --set-volume <0-100> | pamixer -t)
