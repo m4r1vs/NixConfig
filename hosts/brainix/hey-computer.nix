@@ -231,9 +231,9 @@ in {
 
   systemd.services = {
     # Prevent Day-1 alert storm until Marius runs `ob login && ob sync-setup`
-    # during M3b, after which `sudo systemctl restart hey-computer-obsidian-sync.service`
-    # brings continuous vault sync online cleanly.
-    hey-computer-obsidian-sync.unitConfig.ConditionPathExists = "${vaultDir}/.obsidian";
+    # during M3b, after which continuous vault sync comes online cleanly once
+    # obsidian-headless creates its sync config directory.
+    hey-computer-obsidian-sync.unitConfig.ConditionPathExists = "/var/lib/hey-computer/obsidian/config/obsidian-headless/sync";
 
     # Narrow AF_UNIX -> TCP proxy to the isolated nb-gitlab Git SSH forwarder
     # (SEC-6 / SEC-7: exposes strictly GitLab SSH on 10.233.1.2:2222 to group
@@ -599,6 +599,8 @@ in {
           claude_oauth_token_file = "${stateDir}/claude-oauth-token";
           bridge_socket = "${runtimeDir}/bridge.sock";
           obsidian_vault_dir = vaultDir;
+          obsidian_status_cmd = ["${pkgs.systemd}/bin/systemctl" "is-active" "--quiet" "hey-computer-obsidian-sync.service"];
+          tablet_pairing_status_cmd = ["${pkgs.bash}/bin/bash" "-c" "test -s /var/lib/hey-computer/.config/rmapi/rmapi.conf || test -s /var/lib/hey-computer/.rmapi"];
           vpn_gitlab_health_url = "https://gitlab.tools.meetovo.dev/users/sign_in";
           vpn_gitlab_login_url = "https://gitlab.tools.meetovo.dev";
           whatsapp_session_dir = "/var/lib/hey-computer/bridge/whatsapp/session";
