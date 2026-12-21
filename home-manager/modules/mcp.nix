@@ -377,6 +377,19 @@ in {
         description = "Which subset of the GitLab MCP tools is exposed.";
       };
 
+      toolsets = mkOption {
+        type = types.listOf types.str;
+        default = ["core" "merge_requests" "pipelines" "users"];
+        example = ["core" "merge_requests"];
+        description = ''
+          Toolsets loaded at startup (`GITLAB_TOOLSETS`). Without it the server
+          loads only its default toolsets, and every other tool needs a
+          `discover_tools` call first: `upload_markdown` and
+          `download_attachment` sit in `users`, MR notes, draft notes and MR
+          pipelines in `merge_requests`, job logs in `pipelines`.
+        '';
+      };
+
       patFile = mkOption {
         type = types.str;
         default =
@@ -555,6 +568,7 @@ in {
             env = {
               GITLAB_API_URL = gitlab.apiUrl;
               GITLAB_PERMISSION_MODE = gitlab.permissionMode;
+              GITLAB_TOOLSETS = concatStringsSep "," gitlab.toolsets;
               GITLAB_PERSONAL_ACCESS_TOKEN.file = gitlab.patFile;
             };
           };
