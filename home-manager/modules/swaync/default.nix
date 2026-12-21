@@ -110,6 +110,7 @@ in {
         notification-icon-size = 64;
         notification-body-image-height = 100;
         notification-body-image-width = 200;
+        notification-summary-lines = 6;
         hc-hold-enabled = cfg.holdForHeyComputer;
         hc-hold-max-seconds = cfg.holdMaxSeconds;
         hc-hold-apps = cfg.holdApps;
