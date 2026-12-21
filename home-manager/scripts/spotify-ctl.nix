@@ -2,18 +2,23 @@
   pkgs,
   lib,
   host,
-  scripts,
+  scripts ? {},
   ...
 }: let
   inherit (host) isDarwin;
-  playerctlPath = lib.optionalString (!isDarwin) "${pkgs.playerctl}/bin/playerctl";
-  hyprctlPath = lib.optionalString (!isDarwin) "${pkgs.hyprland}/bin/hyprctl";
-  spotifyPlayerLaunch = scripts.launch-once {
-    command = "${lib.getExe pkgs.ghostty} --font-size=9.6 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
-    grep = "ghostty.spotify_player";
-    processGrep = "(--class=ghostty\\.spotify_player|(^|/)spotify_player$)";
-  };
-  spotifyPlayerLaunchPath = lib.optionalString (!isDarwin) (toString spotifyPlayerLaunch);
+  isDesktop = host.isDesktop or (!isDarwin);
+  playerctlPath = lib.optionalString (isDesktop && !isDarwin) "${pkgs.playerctl}/bin/playerctl";
+  hyprctlPath = lib.optionalString (isDesktop && !isDarwin) "${pkgs.hyprland}/bin/hyprctl";
+  spotifyPlayerLaunch =
+    if isDesktop && !isDarwin
+    then
+      scripts.launch-once {
+        command = "${lib.getExe pkgs.ghostty} --font-size=9.6 --class=ghostty.spotify_player -e ${pkgs.spotify-player}/bin/spotify_player";
+        grep = "ghostty.spotify_player";
+        processGrep = "(--class=ghostty\\.spotify_player|(^|/)spotify_player$)";
+      }
+    else "";
+  spotifyPlayerLaunchPath = lib.optionalString (isDesktop && !isDarwin) (toString spotifyPlayerLaunch);
 in {
   spotify-player-launch = spotifyPlayerLaunch;
   spotify-ctl =

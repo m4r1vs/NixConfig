@@ -39,7 +39,7 @@
   multiHostSkill = pkgs.writeTextDir "multi-host/SKILL.md" ''
     ---
     name: multi-host
-    description: Routes desktop, LAN, VPN-only Grafana, browser, Spotify, Philips Hue, KDE Connect, and workstation-local actions from centralized `brainix` to connected workstation Host Nodes (`worknix`, `desknix`, `nixbook`) via the `hosts` MCP tools. Use whenever a request targets a specific machine, local desktop/window/clipboard/browser/audio/Hue/phone state, or Meetovo Grafana metrics/logs.
+    description: Routes desktop, LAN, VPN-only Grafana, browser, Philips Hue, KDE Connect, waking desktop Spotify Connect clients, and workstation-local actions from centralized `brainix` to connected workstation Host Nodes (`worknix`, `desknix`, `nixbook`) via the `hosts` MCP tools. Use whenever a request targets a specific machine, local desktop/window/clipboard/browser/audio/Hue/phone state, or Meetovo Grafana metrics/logs.
     ---
 
     # Multi-Host Routing (`hosts/*` MCP Tools)
@@ -57,11 +57,11 @@
 
     - **`worknix`** *(NixOS Linux, Hyprland, Ryzen AI laptop — primary work + personal laptop)*:
       - Full work **NetBird VPN** (`grafana.tools.meetovo.dev`, Dex, internal Meetovo services — **`brainix` intentionally has NO Grafana MCP / L3 NetBird route (`SEC-6`)**, so always delegate Grafana / VictoriaLogs / Prometheus queries to `worknix` via `hosts/host_exec` or a `local:worknix` coding session when `worknix` is online!).
-      - Desktop scripts (`voice-command`, `open-browser`, `open-yazi`, `caffeinate`, `toggle-zen`, `nightlight`, `powermode`, `darkman`, `netbird-vpn`, `phone` KDE Connect, `spotify-ctl` / `spotify_player`, `hue-lights` / `openhue` when on home LAN, `nixos-browser-ctl` / `hey-computer browser`, `remarkable-ctl stream`).
+      - Desktop scripts (`voice-command`, `open-browser`, `open-yazi`, `caffeinate`, `toggle-zen`, `nightlight`, `powermode`, `darkman`, `netbird-vpn`, `phone` KDE Connect, `spotify-ctl ensure-device --here` to wake desktop Spotify Connect playback, `hue-lights` / `openhue` when on home LAN, `nixos-browser-ctl` / `hey-computer browser`, `remarkable-ctl stream`).
       - Local Supertonic 3 TTS + GTK4 `hey-computer-viewer` + local coding sessions (`local:worknix`).
     - **`desknix`** *(NixOS Linux, Hyprland, home desktop GPU)*:
       - Home LAN **Philips Hue** (`hue-lights` / `openhue`) even when `worknix` is away/asleep.
-      - Desktop scripts (`voice-command`, `open-browser`, `spotify-ctl`, `phone` KDE Connect, `darkman`, `nixos-browser-ctl`).
+      - Desktop scripts (`voice-command`, `open-browser`, `spotify-ctl ensure-device --here`, `phone` KDE Connect, `darkman`, `nixos-browser-ctl`).
       - Local Supertonic 3 TTS + GTK4 `hey-computer-viewer` + local coding sessions (`local:desknix`).
     - **`nixbook`** *(macOS `aarch64-darwin`, Apple Silicon)*:
       - macOS native tools (`open`, `pbcopy`, `yabai`, `netbird`), local coding sessions (`local:nixbook`).
@@ -69,11 +69,75 @@
 
     ## Routing Rules
 
-    1. **Check `hosts/list_hosts` first** when a task requires workstation-local state (desktop apps, clipboard, open browser tabs, Philips Hue on home LAN, Spotify playback, KDE Connect phone actions, or Meetovo Grafana).
-    2. **Origin affinity:** If the user asked from a specific Host Node (see `[Origin context]`), default desktop/clipboard/browser/URL actions to that originating host unless the user names another host.
-    3. **Grafana delegation (`SEC-6`):** `brainix` has strict GitLab-only NetBird containment. For Grafana metrics, dashboards, alerts, or VictoriaLogs queries, check if `worknix` is online via `hosts/list_hosts` and delegate there; if `worknix` is offline, tell Marius clearly that Grafana requires `worknix` to be online on NetBird.
-    4. **Offline degradation:** If the required Host Node is offline or locked, report that cleanly instead of guessing or fabricating local state.
-    5. **Automated turns (`SEC-4`):** Never attempt `hosts/host_exec` during scheduled, proactive, notification, or messenger-bridge automated turns.
+    1. **Check `hosts/list_hosts` first** when a task requires workstation-local state (desktop apps, clipboard, open browser tabs, Philips Hue on home LAN, KDE Connect phone actions, local desktop MPRIS audio, or Meetovo Grafana).
+    2. **Spotify runs directly on `brainix`:** Spotify Web API playback control, search, queueing, likes, lyrics, taste lookups, and active Spotify Connect device transfers run directly on `brainix` via the `spotify` skill (`spotify_player` + `spotify-ctl`). Only use `hosts/host_exec` on an online workstation when **no** Spotify Connect device is active and you need to wake that workstation's desktop Spotify Connect client.
+    3. **Origin affinity:** If the user asked from a specific Host Node (see `[Origin context]`), default desktop/clipboard/browser/URL actions to that originating host unless the user names another host.
+    4. **Grafana delegation (`SEC-6`):** `brainix` has strict GitLab-only NetBird containment. For Grafana metrics, dashboards, alerts, or VictoriaLogs queries, check if `worknix` is online via `hosts/list_hosts` and delegate there; if `worknix` is offline, tell Marius clearly that Grafana requires `worknix` to be online on NetBird.
+    5. **Offline degradation:** If the required Host Node is offline or locked, report that cleanly instead of guessing or fabricating local state.
+    6. **Automated turns (`SEC-4`):** Never attempt `hosts/host_exec` during scheduled, proactive, notification, or messenger-bridge automated turns.
+  '';
+
+  spotifySkill = pkgs.writeTextDir "spotify/SKILL.md" ''
+    ---
+    name: spotify
+    description: Controls Spotify playback, search, queueing, Connect device selection, playlists, likes, lyrics (`spotify-ctl` + `spotify_player`), Bandcamp Album of the Day (`random-album-of-the-day`), and taste-grounded music & `@theneedledrop` discovery via Newsboat directly from `brainix`. Use whenever the user asks to play/queue music, switch Spotify devices, identify current track info, spin an Album of the Day, or get music/Fantano recommendations.
+    ---
+
+    # Spotify Playback, Discovery & Bandcamp Rotation (`spotify_player` + `spotify-ctl`)
+
+    `spotify_player`, `spotify-ctl`, and `random-album-of-the-day` are directly on `brainix`'s `PATH`. Spotify Web API control runs directly on `brainix` (`enable_streaming = "Never"` — `brainix` is headless and controls active Spotify Connect devices such as `Marius' Phone`, `Marius' Shield`, `worknix`, or `desknix`). Act directly without confirmation prompts.
+
+    ## 1. Device Safety & Connect Routing Rules (CRITICAL)
+
+    - **Always keep an already-active Spotify Connect device by default:** before running `spotify_player playback start ...` or `spotify_player queue ...`, run `spotify-ctl ensure-device`.
+      - If another device (e.g. `Marius' Phone`, `Marius' Shield`, `worknix`, or `desknix`) is already active, `spotify-ctl ensure-device` leaves it active unless the user explicitly asks for a specific device (`spotify-ctl ensure-device --device "<name>"`).
+      - Because `brainix` is headless (`enable_streaming = "Never"`), `brainix` itself is not a Spotify Connect output device. If **no** Spotify Connect device is active:
+        - On interactive Human turns only (never automated turns per `SEC-4`), check `hosts/list_hosts` and if the user's workstation (`worknix`, `desknix`, or `nixbook`) is online and unlocked, wake its Connect client via `hosts/host_exec` (e.g. `spotify-ctl ensure-device --here`), then run playback directly on `brainix`.
+        - Otherwise, let Marius know no Spotify Connect device is currently awake (ask him to open Spotify on his phone or speaker).
+    - **NEVER start `spotify_player -d` on `brainix`** (headless server, streaming disabled).
+
+    ## 2. Verified CLI Reference (`spotify_player 0.25.2`)
+
+    ```bash
+    spotify-ctl ensure-device [--device <name|id>] [--json]
+    spotify-ctl now [--json]                 # active Spotify Connect playback across Phone/Shield/PC
+    spotify-ctl taste [--limit 25] [--json]  # safe snapshot: user-top-tracks, followed artists, playlists
+
+    spotify_player playlist list             # compact `id: name` lines (check user's playlists FIRST for mood/focus!)
+    spotify_player search 'album:"<album>" artist:"<artist>"'   # fielded query avoids IPC buffer truncation & false positives
+    spotify_player search "<query>" | jq '{tracks: [.tracks[:5][] | {id, name, artists: [.artists[].name]}], albums: [.albums[:5][] | {id, name, artists: [.artists[].name]}], playlists: [.playlists[:5][] | {id, name}]}'
+
+    spotify_player playback start context --id <id> <album|playlist|artist> [-s]
+    spotify_player playback start track --id <id>
+    spotify_player playback start radio --id <id> <track|album|artist|playlist>
+    spotify_player playback start liked --limit 50 --random
+    spotify_player playback <play-pause|next|previous|shuffle|repeat|volume <0-100>>
+    spotify_player queue --id <id> <track|album|episode>
+    spotify_player connect --id <id>
+    spotify_player like [-u]
+    spotify_player lyrics
+    spotify_player get key <playback|devices|queue|user-top-tracks|user-followed-artists>
+
+    random-album-of-the-day --play-current
+    random-album-of-the-day --spin --play --json
+    random-album-of-the-day --current --json
+    ```
+
+    ## 3. Known `spotify_player 0.25.2` Bugs to Avoid
+
+    - **NEVER call `spotify_player get key user-liked-tracks` or `user-saved-albums`** — both fail on `rspotify` `u8` deserialization (`playback start liked` works fine!).
+    - **NEVER dump raw `spotify_player get key user-playlists`** (~331 KB JSON) — use `spotify_player playlist list` or `spotify-ctl taste`.
+    - **Always quote fielded search terms** (`album:"..." artist:"..."`) or check results carefully instead of blindly taking `.albums[0].id`.
+
+    ## 4. Music, New Releases & `@theneedledrop` Discovery Workflow
+
+    1. **Ground in real taste:** Run `spotify-ctl taste` (plus `spotify-ctl now` if asking about what's on).
+    2. **Check fresh feeds:** Run `newsboat-ctl reload --timeout 20` (ignore `skipped_locked`), then `newsboat-ctl items --tag music --no-shorts --since 14d --limit 30 --snippet --json` (or `--tag fantano` for Anthony Fantano `@theneedledrop`).
+    3. **Read efficiently:**
+       - `@theneedledrop` YouTube Atom snippets already preserve review takes, `FAV TRACKS`, and scores when present; only run `yt-dlp --skip-download --dump-single-json` or `--write-auto-subs` into `$HEY_COMPUTER_ARTIFACTS_DIR/` if the user wants full spoken-review commentary.
+       - For Pitchfork, The Quietus, or Stereogum features/reviews, chain into `defuddle parse "<url>" --md`.
+       - For **Bandcamp Daily**, rely on the Newsboat snippet / `random-album-of-the-day` metadata + clickable links (never `defuddle`, which hits an anti-bot stub).
+    4. Present picks with direct clickable links (Bandcamp / YouTube / Spotify / article) and offer or immediately execute `spotify-ctl ensure-device` + `spotify_player` playback/queue actions when asked.
   '';
 
   transitSkill = pkgs.writeTextDir "transit/SKILL.md" ''
@@ -229,11 +293,30 @@ in {
     shell = pkgs.bash;
   };
 
+  systemd.paths.hey-computer-obsidian-sync = {
+    description = "Start hey-computer-obsidian-sync once obsidian-headless sync config exists";
+    wantedBy = ["multi-user.target"];
+    pathConfig = {
+      PathExists = "/var/lib/hey-computer/obsidian/config/obsidian-headless/sync";
+    };
+  };
+
   systemd.services = {
     # Prevent Day-1 alert storm until Marius runs `ob login && ob sync-setup`
     # during M3b, after which continuous vault sync comes online cleanly once
     # obsidian-headless creates its sync config directory.
     hey-computer-obsidian-sync.unitConfig.ConditionPathExists = "/var/lib/hey-computer/obsidian/config/obsidian-headless/sync";
+
+    # Order after nb-gitlab-auth-helper and spotify config installer, and allow
+    # connecting to /run/nb-gitlab-auth/helper.sock while preserving SEC-5
+    # (NoNewPrivileges=yes).
+    hey-computer = {
+      after = ["nb-gitlab-auth-helper.service" "hey-computer-spotify-config.service"];
+      wants = ["nb-gitlab-auth-helper.service" "hey-computer-spotify-config.service"];
+      serviceConfig = {
+        ReadWritePaths = ["-/run/nb-gitlab-auth"];
+      };
+    };
 
     # Narrow AF_UNIX -> TCP proxy to the isolated nb-gitlab Git SSH forwarder
     # (SEC-6 / SEC-7: exposes strictly GitLab SSH on 10.233.1.2:2222 to group
@@ -322,6 +405,7 @@ in {
         rmapi
         signal-cli
         socat
+        spotify-player
         tmux
         yt-dlp
       ]);
@@ -465,6 +549,7 @@ in {
       enable = true;
       extra = [
         multiHostSkill
+        spotifySkill
         transitSkill
         weatherSkill
         golazoSkill
@@ -598,15 +683,111 @@ in {
         integrations = {
           claude_oauth_token_file = "${stateDir}/claude-oauth-token";
           spotify_credentials_file = "/var/lib/hey-computer/.cache/spotify-player/credentials.json";
+          google_workspace_client_secret_file = config.age.secrets.google-workspace-client-secret.path;
+          google_workspace_accounts = [
+            "marius.niveri@gmail.com"
+            "marius@meetovo.de"
+          ];
           bridge_socket = "${runtimeDir}/bridge.sock";
           obsidian_vault_dir = vaultDir;
-          obsidian_status_cmd = ["${pkgs.systemd}/bin/systemctl" "is-active" "--quiet" "hey-computer-obsidian-sync.service"];
-          tablet_pairing_status_cmd = ["${pkgs.bash}/bin/bash" "-c" "test -s /var/lib/hey-computer/.config/rmapi/rmapi.conf || test -s /var/lib/hey-computer/.rmapi"];
+          obsidian_status_cmd = ["${proactiveCfg.toolsPackage}/bin/obsidian-sync-health"];
+          tablet_pairing_status_cmd = [
+            "${pkgs.bash}/bin/bash"
+            "-c"
+            "${pkgs.gnugrep}/bin/grep -qE '^\\s*(device|user)token\\s*:\\s*\\S+' /var/lib/hey-computer/.config/rmapi/rmapi.conf /var/lib/hey-computer/.rmapi 2>/dev/null"
+          ];
+          tablet_register_url = "https://my.remarkable.com/device/browser/connect";
+          tablet_register_cmd = ["${proactiveCfg.toolsPackage}/bin/rmapi-register-stdin"];
           vpn_gitlab_health_url = "https://gitlab.tools.meetovo.dev/users/sign_in";
           vpn_gitlab_login_url = "https://gitlab.tools.meetovo.dev";
+          vpn_gitlab_auth_socket = nbCfg.authHelper.socketPath;
           whatsapp_session_dir = "/var/lib/hey-computer/bridge/whatsapp/session";
           signal_config_dir = "/var/lib/hey-computer/bridge/signal";
           signal_device_name = "brainix";
+          slack_probe_auth_test = true;
+          guides = {
+            vpn_gitlab = {
+              title = "NetBird GitLab Container (SSH Fallback)";
+              summary = "Use these commands over SSH on brainix if the automatic NetBird SSO helper cannot reach the container.";
+              steps = [
+                {
+                  title = "Check NetBird status inside nb-gitlab";
+                  detail = "Inspect management connectivity and session expiry inside the isolated container.";
+                  command = "ssh brainix \"sudo machinectl shell root@nb-gitlab /run/current-system/sw/bin/netbird status\"";
+                }
+                {
+                  title = "Extend or re-authenticate NetBird SSO";
+                  detail = "Run login --extend when connected or up --no-browser when disconnected, then open the printed SSO URL.";
+                  command = "ssh brainix \"sudo machinectl shell root@nb-gitlab /run/current-system/sw/bin/netbird up --no-browser\"";
+                }
+                {
+                  title = "Re-check VPN / GitLab health";
+                  detail = "After completing SSO in your browser, click Re-check Health to confirm GitLab HTTPS reachability.";
+                }
+              ];
+            };
+            obsidian = {
+              title = "Obsidian Headless Sync Setup";
+              summary = "Authenticate obsidian-headless over SSH on brainix; systemd automatically starts hey-computer-obsidian-sync once sync config exists.";
+              steps = [
+                {
+                  title = "Sign in to Obsidian Sync as hey-computer";
+                  detail = "Run ob login using the dedicated obsidian-headless XDG config directory.";
+                  command = "ssh brainix \"sudo -u hey-computer XDG_CONFIG_HOME=/var/lib/hey-computer/obsidian/config XDG_DATA_HOME=/var/lib/hey-computer/obsidian/data ob login\"";
+                }
+                {
+                  title = "Link the server vault directory";
+                  detail = "Bind your remote Obsidian vault to /var/lib/hey-computer/vault.";
+                  command = "ssh brainix \"sudo -u hey-computer XDG_CONFIG_HOME=/var/lib/hey-computer/obsidian/config XDG_DATA_HOME=/var/lib/hey-computer/obsidian/data ob sync-setup --path /var/lib/hey-computer/vault\"";
+                }
+                {
+                  title = "Verify continuous sync service";
+                  detail = "Confirm hey-computer-obsidian-sync.service is active (auto-triggered by systemd path unit), then click Re-check Health.";
+                  command = "ssh brainix \"systemctl status hey-computer-obsidian-sync.service\"";
+                }
+              ];
+            };
+            mcp_slack = {
+              title = "Slack MCP Secret Rotation (agenix)";
+              summary = "Slack tokens stay strictly read-only under /run/agenix/slack-mcp-{xoxc,xoxd}. Rotate them from your workstation and push.";
+              steps = [
+                {
+                  title = "Copy fresh xoxc and xoxd tokens from browser DevTools";
+                  detail = "Open Slack in your browser: copy cookie d (xoxd-...) from Application -> Cookies and the xoxc-... token from local session state or an authenticated API request.";
+                }
+                {
+                  title = "Re-encrypt both Slack agenix secrets";
+                  detail = "Update secrets/slack-mcp-xoxc.age and secrets/slack-mcp-xoxd.age inside NixConfig.";
+                  command = "agenix -e secrets/slack-mcp-xoxc.age && agenix -e secrets/slack-mcp-xoxd.age";
+                }
+                {
+                  title = "Push NixConfig and trigger comin deploy";
+                  detail = "Commit and push main, then let comin deploy on brainix and click Re-check Health.";
+                  command = "git add secrets/slack-mcp-xoxc.age secrets/slack-mcp-xoxd.age && git commit -m 'chore(secrets): rotate Slack MCP tokens' && git push && ssh brainix 'sudo comin fetch'";
+                }
+              ];
+            };
+            spotify = {
+              title = "Headless Spotify Web API Authentication";
+              summary = "Run a 1-time SSH-forwarded OAuth login on brainix so spotify_player caches both credentials.json and the Web API *_token.json.";
+              steps = [
+                {
+                  title = "Open an SSH tunnel to brainix for the OAuth callback";
+                  detail = "Forward local port 8989 to brainix (matching login_redirect_uri http://127.0.0.1:8989/ncspot_login in app.toml).";
+                  command = "ssh -L 8989:127.0.0.1:8989 brainix";
+                }
+                {
+                  title = "Authenticate spotify_player as the hey-computer user";
+                  detail = "Inside that SSH session, run spotify_player authenticate and open the printed Spotify URL in your local browser.";
+                  command = "sudo -u hey-computer HOME=/var/lib/hey-computer spotify_player authenticate";
+                }
+                {
+                  title = "Verify Spotify Connect health";
+                  detail = "Once authenticated, close the SSH tunnel and click Re-check Health to confirm Spotify shows OK.";
+                }
+              ];
+            };
+          };
         };
         web_push = {
           enabled = true;
@@ -727,13 +908,14 @@ in {
         ## Centralized server & multi-host routing
 
         - You run centrally on `brainix` (headless GCP NixOS server) with continuous bidirectional Obsidian sync (`${vaultDir}`) and a strictly read-only WhatsApp/Signal bridge.
-        - Use `hosts/*` MCP tools (`multi-host` skill) whenever a request needs workstation-local state or tools (`worknix`, `desknix`, `nixbook`): desktop apps, clipboard, open browser tabs, Philips Hue on home LAN, Spotify playback, KDE Connect phone actions, or Meetovo **Grafana** (delegated exclusively to `worknix` per `SEC-6`).
+        - Spotify Web API control (`spotify` skill: `spotify-ctl` / `spotify_player`, `random-album-of-the-day`) runs directly on `brainix`; only use `hosts/host_exec` on a workstation when waking a desktop Spotify Connect client because no Connect device is currently active.
+        - Use `hosts/*` MCP tools (`multi-host` skill) whenever a request needs workstation-local state or tools (`worknix`, `desknix`, `nixbook`): desktop apps, clipboard, open browser tabs, Philips Hue on home LAN, waking a desktop Spotify Connect client, KDE Connect phone actions, or Meetovo **Grafana** (delegated exclusively to `worknix` per `SEC-6`).
         - Never invoke `hosts/host_exec` on automated or scheduled turns (`SEC-4`).
 
         ## Conventions, locale & tools
 
         - Metric (°C, km, m, kg, L), 24-hour clock, default Hamburg, Germany (CET/CEST). Stack: NixOS, `nix-darwin`, Neovim, Obsidian, Spotify, Google Workspace.
-        - Domain skills: `weather` (`brightsky`), `transit` (HVV/DB), `golazo` (football), `newsboat` (RSS/YouTube), `coffee` (Törnqvist → Obsidian), `evening-wrapup`, `multi-host`, `defuddle`, `gh`, `yt-dlp`.
+        - Domain skills: `spotify` (`spotify-ctl` / `spotify_player`, Album of the Day), `weather` (`brightsky`), `transit` (HVV/DB), `golazo` (football), `newsboat` (RSS/YouTube), `coffee` (Törnqvist → Obsidian), `evening-wrapup`, `multi-host`, `defuddle`, `gh`, `yt-dlp`.
         - `google-workspace` MCP: Calendar, **personal** Gmail, Contacts, Drive, and **personal** Tasks (`marius.niveri@gmail.com`). Always pass `user_google_email` (`marius.niveri@gmail.com` or `marius@meetovo.de`).
         - **Work email (`marius@meetovo.de` — Strato via Slack, read-only):** Never call Gmail for `marius@meetovo.de` (empty). Forwarded to Slack DM `D0BKG91AAAJ` (`USLACK`/`@slack`). Search via `conversations_search_messages(filter_in_im_or_mpim="@slack", ...)`, hydrate via `conversations_replies` + `attachment_get_data`.
 

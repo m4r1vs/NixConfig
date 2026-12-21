@@ -126,6 +126,7 @@
         sshd.service
         container@nb-gitlab.service
         nb-gitlab-ssh-proxy.service
+        ${lib.optionalString (config.configured.server.services.netbird-gitlab.authHelper.enable or false) "nb-gitlab-auth-helper.service"}
         hey-computer.service
         hey-computer-messenger-bridge.service
         hc-sandbox-runner.service

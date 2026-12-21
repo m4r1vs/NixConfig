@@ -14,6 +14,15 @@
       Port 2222
   '';
 
+  hcSpotifyAppConfigFile = pkgs.writeText "hey-computer-spotify-player-app.toml" ''
+    client_id = "d420a117a32841c2b3474932e49fb54b"
+    login_redirect_uri = "http://127.0.0.1:8989/ncspot_login"
+    enable_streaming = "Never"
+
+    [device]
+    name = "brainix"
+  '';
+
   cominPostDeployHook = pkgs.writeShellScript "comin-post-deploy-hook" ''
     set -euo pipefail
     status="''${COMIN_STATUS:-}"
@@ -179,7 +188,13 @@ in {
     server = {
       enable = true;
       services = {
-        netbird-gitlab.enable = true;
+        netbird-gitlab = {
+          enable = true;
+          authHelper = {
+            enable = true;
+            group = "hey-computer";
+          };
+        };
         hey-computer-proactive.enable = true;
       };
     };
@@ -206,6 +221,9 @@ in {
 
     tmpfiles.rules = [
       "d /var/lib/hey-computer/.ssh 0700 hey-computer hey-computer -"
+      "d /var/lib/hey-computer/.config/spotify-player 0700 hey-computer hey-computer -"
+      "d /var/lib/hey-computer/.cache 0700 hey-computer hey-computer -"
+      "d /var/lib/hey-computer/.cache/spotify-player 0700 hey-computer hey-computer -"
     ];
 
     services = {
@@ -219,6 +237,20 @@ in {
           Type = "oneshot";
           RemainAfterExit = true;
           ExecStart = "${pkgs.coreutils}/bin/install -m 0600 -o hey-computer -g hey-computer ${hcSshConfigFile} /var/lib/hey-computer/.ssh/config";
+        };
+      };
+
+      # Declaratively install headless spotify-player app.toml (`ncspot` client ID,
+      # `enable_streaming = "Never"`, loopback callback on :8989).
+      hey-computer-spotify-config = {
+        description = "Install hey-computer headless spotify-player app.toml";
+        before = ["hey-computer.service"];
+        wantedBy = ["multi-user.target"];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStartPre = "${pkgs.coreutils}/bin/install -d -m 0700 -o hey-computer -g hey-computer /var/lib/hey-computer/.config /var/lib/hey-computer/.config/spotify-player /var/lib/hey-computer/.cache /var/lib/hey-computer/.cache/spotify-player";
+          ExecStart = "${pkgs.coreutils}/bin/install -m 0600 -o hey-computer -g hey-computer ${hcSpotifyAppConfigFile} /var/lib/hey-computer/.config/spotify-player/app.toml";
         };
       };
 
@@ -282,6 +314,7 @@ in {
     rmapi
     signal-cli
     slack-mcp-server
+    spotify-player
     sqlite
     tmux
     yt-dlp

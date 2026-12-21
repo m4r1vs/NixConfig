@@ -328,12 +328,26 @@
     exec ${tornqvistSeasonalPy} "$@"
   '';
 
+  spotifyCtlPy =
+    (import ../../../home-manager/scripts/spotify-ctl.nix {
+      inherit pkgs lib;
+      host = {
+        isDarwin = false;
+        isDesktop = false;
+      };
+      scripts = {};
+    }).spotify-ctl;
+
+  spotifyCtlBin = pkgs.writeShellScriptBin "spotify-ctl" ''
+    exec ${spotifyCtlPy} "$@"
+  '';
+
   aotdPy =
     (import ../../../home-manager/scripts/random-album-of-the-day.nix {
       host = {isDarwin = false;};
       inherit lib pkgs;
       scripts = {
-        spotify-ctl = "";
+        spotify-ctl = spotifyCtlPy;
         nixos-notify = "${pkgs.coreutils}/bin/true";
       };
     }).random-album-of-the-day;
@@ -341,6 +355,79 @@
   aotdBin = pkgs.writeShellScriptBin "random-album-of-the-day" ''
     export AOTD_STATE_FILE="''${AOTD_STATE_FILE:-${cfg.proactiveStateDir}/album-of-the-day.json}"
     exec ${aotdPy} "$@"
+  '';
+
+  # Hardened reMarkable registration helper (`rmapi-register-stdin`): reads an
+  # 8-character one-time code strictly from stdin (never argv), registers into
+  # a private temp config, validates token presence, and atomically installs
+  # `/var/lib/hey-computer/.config/rmapi/rmapi.conf` (`0600`) without logging
+  # the code or tokens.
+  rmapiRegisterStdinBin = pkgs.writeShellScriptBin "rmapi-register-stdin" ''
+    set -euo pipefail
+    umask 077
+
+    conf_dir="/var/lib/hey-computer/.config/rmapi"
+    conf="$conf_dir/rmapi.conf"
+
+    if [ -L "/var/lib/hey-computer/.config" ] || [ -L "$conf_dir" ] || [ -L "$conf" ]; then
+      echo "Refusing symlink in rmapi config path" >&2
+      exit 1
+    fi
+
+    IFS= read -r -n 65 raw_code || true
+    code=$(printf '%s' "$raw_code" | ${pkgs.coreutils}/bin/tr -d '\r\n[:space:]')
+    unset raw_code
+
+    if ! [[ "$code" =~ ^[A-Za-z0-9]{8}$ ]]; then
+      unset code
+      echo "Invalid reMarkable one-time registration code (expected 8 alphanumeric characters)" >&2
+      exit 2
+    fi
+
+    ${pkgs.coreutils}/bin/mkdir -p -m 700 "$conf_dir"
+    tmp_dir=$(${pkgs.coreutils}/bin/mktemp -d "$conf_dir/.rmapi-reg.XXXXXX")
+    cleanup() {
+      ${pkgs.coreutils}/bin/rm -rf "$tmp_dir"
+    }
+    trap cleanup EXIT
+
+    tmp_conf="$tmp_dir/rmapi.conf"
+    if ! printf '%s\n' "$code" | RMAPI_CONFIG="$tmp_conf" ${pkgs.rmapi}/bin/rmapi ls / >/dev/null 2>&1; then
+      unset code
+      echo "rmapi registration failed" >&2
+      exit 1
+    fi
+    unset code
+
+    if [ ! -f "$tmp_conf" ] || [ -L "$tmp_conf" ]; then
+      echo "rmapi did not produce a valid config file" >&2
+      exit 1
+    fi
+
+    ${pkgs.coreutils}/bin/chmod 600 "$tmp_conf"
+    if ! ${pkgs.gnugrep}/bin/grep -qE '^\s*(device|user)token\s*:\s*\S+' "$tmp_conf"; then
+      echo "rmapi config missing authentication token" >&2
+      exit 1
+    fi
+
+    ${pkgs.coreutils}/bin/mv -f "$tmp_conf" "$conf"
+    ${pkgs.coreutils}/bin/chmod 600 "$conf"
+  '';
+
+  # Obsidian headless sync health probe:
+  # - exit 2 -> AuthRequired (obsidian-headless sync config missing)
+  # - exit 0 -> Ok (hey-computer-obsidian-sync.service active)
+  # - exit 1 -> Warn (configured, but sync unit not active)
+  obsidianSyncHealthBin = pkgs.writeShellScriptBin "obsidian-sync-health" ''
+    set -euo pipefail
+    sync_path="/var/lib/hey-computer/obsidian/config/obsidian-headless/sync"
+    if [ ! -e "$sync_path" ]; then
+      exit 2
+    fi
+    if ${pkgs.systemd}/bin/systemctl is-active --quiet hey-computer-obsidian-sync.service; then
+      exit 0
+    fi
+    exit 1
   '';
 
   # Headless server OAuth helper for Google Workspace (`google-workspace-auth`).
@@ -2072,8 +2159,11 @@
       weatherBin
       newsboatCtlBin
       tornqvistSeasonalBin
+      spotifyCtlBin
       aotdBin
       googleWorkspaceAuthBin
+      rmapiRegisterStdinBin
+      obsidianSyncHealthBin
     ];
   };
 in {
