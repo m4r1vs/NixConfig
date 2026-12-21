@@ -474,6 +474,7 @@ in {
         fn + shift - 0x29 : skhd -t "Ö"
         fn + shift - 0x27 : skhd -t "Ä"
         fn + shift - 0x21 : skhd -t "Ü"
+        fn + shift - 0x1B : skhd -t "ẞ"
 
         lcmd - 0x29 : skhd -t "ö"
         lcmd - 0x27 : skhd -t "ä"
@@ -482,13 +483,11 @@ in {
         lcmd + shift - 0x29 : skhd -t "Ö"
         lcmd + shift - 0x27 : skhd -t "Ä"
         lcmd + shift - 0x21 : skhd -t "Ü"
+        lcmd + shift - 0x1B : skhd -t "ẞ"
 
         # Other Shortcuts
-        fn - f : skhd -t "\`\`\`"
-        fn - m : skhd -t "marius.niveri@gmail.com"
-        fn - 0x2C : skhd -t "–"
-        fn + shift - 0x2C : skhd -t "—"
-        fn - e : skhd -t "€"
+        fn - f : skhd -t '`'
+        fn - d : skhd -t "—"
 
         fn - h : skhd -k "left"
         fn - k : skhd -k "up"
