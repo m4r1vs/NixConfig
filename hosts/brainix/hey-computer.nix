@@ -597,6 +597,7 @@ in {
       server = {
         integrations = {
           claude_oauth_token_file = "${stateDir}/claude-oauth-token";
+          spotify_credentials_file = "/var/lib/hey-computer/.cache/spotify-player/credentials.json";
           bridge_socket = "${runtimeDir}/bridge.sock";
           obsidian_vault_dir = vaultDir;
           obsidian_status_cmd = ["${pkgs.systemd}/bin/systemctl" "is-active" "--quiet" "hey-computer-obsidian-sync.service"];
