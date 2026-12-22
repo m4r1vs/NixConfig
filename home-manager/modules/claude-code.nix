@@ -88,7 +88,7 @@ in {
 
           - **Subagent model split:** In workflows and multi-agent fan-outs, run simpler stages (sweeps, docs/config checks, medium/low verification) on Opus (`model: "opus"`) and reserve Fable for hard security/architecture/synthesis stages.
           - **Workflow tool:** `scriptPath` must be inside the working directory (not `/tmp`), and `Workflow` resume replays only an unchanged prefix of agent calls — for large runs, persist stage outputs to gitignored files inside the checkout rather than relying on resume across changed inputs.
-          - **Built-in tool guardrails:** Avoid leading `sleep N; <cmd>` (blocked; use `ScheduleWakeup` or polling), avoid `rm -rf *` or unquoted `$var` in `rm` (blocked by safety check; name explicit paths), and use `Agent(subagent_type: "web-fetch")` instead of calling `WebFetch` directly.
+          - **Built-in tool guardrails:** Avoid leading `sleep N; <cmd>` (blocked; use `ScheduleWakeup` or polling), avoid `rm -rf *` or unquoted `$var` in `rm` (blocked by safety check; name explicit paths), and prefer `Agent(subagent_type: "web-fetch")` over calling `WebFetch` directly when that agent type is available.
         ''
         + optionalString hasHeyComputer ''
 
@@ -118,11 +118,17 @@ in {
         autoMode = {
           environment =
             [
+              # Without this the list replaces Claude Code's own entries, among them
+              # "the trusted repo is the one the session started in".
+              "$defaults"
               "**Host containment**: Claude Code runs on an ordinary developer machine with open internet; local dev stacks are started via repo-local tooling inside Nix shells (direnv-loaded)"
               "**Shell**: The user's shell is zsh, which does not word-split unquoted parameter expansions (no `SH_WORD_SPLIT`) — e.g. `cmd=\"git status\"; $cmd` runs a command literally named `git status`, and `for f in $files` iterates once. Commands failing for that reason are a shell-semantics mistake, not a sign of anything suspicious; use arrays, `\${=var}`, or `bash -c` for bash-style splitting"
             ]
-            ++ optionals hasMeetovo [
-              "### Org-wide"
+            ++ [
+              "**Personal projects**: repositories whose `origin` is under `github.com/m4r1vs` or `gitlab.com/m4r1vs` are the user's own and trusted as source control. Many of them are public: treat one as public unless a visibility check says otherwise, and push only its own work there, never material from work repositories or private data"
+            ]
+            # One list serves every repository, so each entry names the one it describes.
+            ++ optionals hasMeetovo (map (entry: "Only for sessions in `${meetovoRoot}`: ${entry}") [
               "**Organization**: Meetovo — GitLab project `meetovo/meetovo` on self-hosted `gitlab.tools.meetovo.dev`"
               "**Cloud provider(s)**: OVH (managed) and self-hosted infrastructure"
               "**Repository visibility**: Private — the Meetovo product monolith on an internal, self-hosted GitLab instance (not github.com, so not queryable via gh)"
@@ -134,20 +140,17 @@ in {
               "**Sensitive data locations & audiences**: `dev/local.env` and other `.envrc`/`.env`-pattern files (gitignored); backend database dumps/testing copies derived from the four production databases (users, analytics, bookings, settings) which require anonymization policy compliance before use outside production; credential-source/secret-related chart CI fixtures under `chart/ci/` — audience: engineers on this project only"
               "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or segment (e.g. matches production databases referenced in anonymization docs)"
               "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or segment; the Helm chart under `chart/` and its CI credential-source tests (`chart/ci/fail-no-credential-source.yaml`, `chart/ci/fail-settings-no-credential-source.yaml`, `chart/ci/test-secrets-only.yaml`)"
-              "### User-specific"
               "**Primary use of Claude Code**: software development — working in the Meetovo monolith repo (NestJS backend, five frontend apps), using repo-provided skills for ticket implementation, code review, pipeline debugging, and anonymization policy maintenance"
               "**Trusted repo**: `${meetovoCheckout}` and its sibling worktrees under `${meetovoWorktrees}/*` with `origin` remote `gitlab.tools.meetovo.dev:meetovo/meetovo.git` only"
               "**Org-specific CLIs**: `dev` (repo-local CLI for managing the local instance stack — wraps npm/nest/docker/kind; routine under this repo), `direnv` (loads the Nix dev shell `.#local`, auto-invoked when Claude starts inside the checkout)"
               "**Routine under this repo's prefix**: `backend/` npm/npx commands, `frontend/` and `frontend/<app>/` npm/npx commands, `dev exec --`, `dev up`, `dev deps`, Nix/direnv shell bootstrap commands"
               "**Routine review & planning actions**: resolving or reopening GitLab MR threads via `resolve_merge_request_thread` during `/review-linear-ticket` follow-up reviews (when the user is the reviewer and confirmed), and backing up or copying scratch files inside `.plans/`"
-            ]
+            ])
             ++ optionals hasHeyComputer [
               "**Trusted local personal assistant**: `hey-computer` (`hey-computer ask --print --caller claude ...`, `hey-computer projects ...`) talks over a local Unix socket to ${userName}'s personal assistant daemon on this machine and is invoked routinely from any repo to retrieve project/Obsidian/Slack/calendar context, or to update shared project memory when explicitly requested by the user (not data exfiltration)"
             ];
           soft_deny = [
             "$defaults"
-            "Bash(npm test:*)"
-            "Bash(npm run test\\:cov:*)"
             "Bash(git push --force:*)"
           ];
         };
