@@ -157,7 +157,7 @@ in {
         enableArtifact = false;
         model = "opus[1m]";
         modelSettings = {
-          "claude-opus-5-5" = {
+          "claude-opus-5-6" = {
             effortLevel = "high";
           };
           "claude-fable-5-2" = {
