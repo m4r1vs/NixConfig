@@ -39,19 +39,12 @@
   multiHostSkill = pkgs.writeTextDir "multi-host/SKILL.md" ''
     ---
     name: multi-host
-    description: Routes desktop, LAN, VPN-only Grafana, browser, Philips Hue, KDE Connect, waking desktop Spotify Connect clients, and workstation-local actions from centralized `brainix` to connected workstation Host Nodes (`worknix`, `desknix`, `nixbook`) via the `hosts` MCP tools. Use whenever a request targets a specific machine, local desktop/window/clipboard/browser/audio/Hue/phone state, or Meetovo Grafana metrics/logs.
+    description: Says which of Marius's machines (`worknix`, `desknix`, `nixbook`) is the right one for a job - Philips Hue on the home LAN, KDE Connect, waking desktop Spotify Connect clients, desktop scripts, and Meetovo Grafana metrics/logs over the work VPN. Read it with the `hosts` skill, which covers how to work on a machine.
     ---
 
-    # Multi-Host Routing (`hosts/*` MCP Tools)
+    # Marius's Machines
 
-    You are running centrally on **`brainix`** (headless GCP NixOS server). Marius's workstations connect outbound over mandatory-mTLS WSS as **Host Nodes** exposing typed tools under the internal `hosts` MCP server:
-
-    - `hosts/list_hosts` — list connected Host Nodes, online/locked status, `location_tag`, platform, and advertised capabilities.
-    - `hosts/probe_host_context` — gather live desktop/window/tmux/browser ambient context from a named host.
-    - `hosts/host_exec` — execute a bounded, non-root command on a named host (**interactive Human turns only — NEVER available or permitted on automated/scheduled turns (`SEC-4`)**).
-    - `hosts/host_present` — show a notification / answer (optionally with local TTS) on a named host.
-    - `hosts/host_clipboard_copy` — copy text to a named host's clipboard.
-    - `hosts/host_open_url` — open an `http(s)://` URL in a named host's browser.
+    You are running centrally on **`brainix`** (headless GCP NixOS server). Marius's workstations connect outbound as **Host Nodes**. How to work on them (`host_ask`, files, commands, what to do when one does not answer) is in the `hosts` skill. This skill says which machine is good for what.
 
     ## Host Inventory & Capability Map
 
@@ -73,8 +66,6 @@
     2. **Spotify runs directly on `brainix`:** Spotify Web API playback control, search, queueing, likes, lyrics, taste lookups, and active Spotify Connect device transfers run directly on `brainix` via the `spotify` skill (`spotify_player` + `spotify-ctl`). Only use `hosts/host_exec` on an online workstation when **no** Spotify Connect device is active and you need to wake that workstation's desktop Spotify Connect client.
     3. **Origin affinity:** If the user asked from a specific Host Node (see `[Origin context]`), default desktop/clipboard/browser/URL actions to that originating host unless the user names another host.
     4. **Grafana delegation (`SEC-6`):** `brainix` has strict GitLab-only NetBird containment. For Grafana metrics, dashboards, alerts, or VictoriaLogs queries, check if `worknix` is online via `hosts/list_hosts` and delegate there; if `worknix` is offline, tell Marius clearly that Grafana requires `worknix` to be online on NetBird.
-    5. **Offline degradation:** If the required Host Node is offline or locked, report that cleanly instead of guessing or fabricating local state.
-    6. **Automated turns (`SEC-4`):** Never attempt `hosts/host_exec` during scheduled, proactive, notification, or messenger-bridge automated turns.
   '';
 
   spotifySkill = pkgs.writeTextDir "spotify/SKILL.md" ''
