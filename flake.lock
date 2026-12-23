@@ -138,11 +138,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798018603,
-        "narHash": "sha256-frQhEill07dZvEWtaVkKRIFlf54zB/zX6jorbyk4RBY=",
+        "lastModified": 1798019899,
+        "narHash": "sha256-aMmCjQsd775b/FANuTh6EQ/N9y15Da98UT5gPkf4rhA=",
         "owner": "m4r1vs",
         "repo": "DarwinShims",
-        "rev": "00bb911e242eaa3dde1c792e5b34f6c3f9e72568",
+        "rev": "728d98353376c249be8d3461db80ea387e84bb54",
         "type": "github"
       },
       "original": {
