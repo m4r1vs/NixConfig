@@ -55,7 +55,16 @@ in {
       then
         # bash
         ''
-          # Accept notify-send's arguments: skip options (and their values),
+          # DarwinShims takes notify-send's arguments. It finds the mascots by
+          # name, as SwayNC does on Linux.
+          if XDG_DATA_DIRS="${pkgs.nix-mascot-icons}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}" \
+            ${pkgs.darwin-shims}/bin/darwin-shims notify --app-name="${systemArgs.hostname}" "$@"; then
+            exit 0
+          fi
+
+          # It could not show it, e.g. because notifications are not allowed yet:
+          # fall back to a plain one from AppleScript, without answers to --action.
+          # Skip options (and their values),
           # the first positional is the summary, the second the body.
           pos=()
           while [ "$#" -gt 0 ]; do

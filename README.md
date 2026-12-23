@@ -37,7 +37,7 @@ That is managed in `./nixpkgs.nix`. All overlays are defined there.
 ## Scripts
 
 I make heavy use of bash scripts for all kinds of purposes. They are all placed in `./home-manager/scripts/` and `scripts` is available
-across all home-manager modules. A good example is `nixos-notify` which, depending on platform, uses libnotify or AppleScript to show a notification.
+across all home-manager modules. A good example is `nixos-notify` which, depending on platform, uses libnotify or [DarwinShims](https://github.com/m4r1vs/DarwinShims) to show a notification.
 
 ## Color Schemes
 

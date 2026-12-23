@@ -14,7 +14,8 @@ in {
       type = types.bool;
       default = host.isDarwin && (configured.rofi.enable || configured.waybar.enable);
       description = ''
-        DarwinShims, the resident macOS app behind `rofi` and the menu bar items.
+        DarwinShims, the resident macOS app behind `rofi`, the menu bar items and
+        the notifications of `nixos-notify`.
         It shows what rofi.nix (launcher.json) and waybar (menubar.json) write to
         ~/.config/darwin-shims; without its file a part stays off.
       '';

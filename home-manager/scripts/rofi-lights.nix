@@ -1,6 +1,5 @@
 {
   pkgs,
-  lib,
   host,
   scripts,
   helpers,
@@ -20,14 +19,14 @@
     text =
       # bash
       ''
-        ${lib.optionalString (!host.isDarwin) ''icon="nix-mascot-with-lantern"''}
+        icon="nix-mascot-with-lantern"
         state_file="''${XDG_RUNTIME_DIR:-/tmp}/rofi-lights-state.json"
 
         notify() {
           local urgency="$1"
           local summary="$2"
           local body="$3"
-          ${scripts.nixos-notify} -u "$urgency" -e -t 4000 ${lib.optionalString (!host.isDarwin) ''-n "$icon" ''}-h string:synchronous:manage-lights "$summary" "$body"
+          ${scripts.nixos-notify} -u "$urgency" -e -t 4000 -n "$icon" -h string:synchronous:manage-lights "$summary" "$body"
         }
 
         ${helpers.rofiPlaceholder}
