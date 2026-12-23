@@ -1927,7 +1927,16 @@ in {
             exec = true;
             tts = (!isDarwin) && cfg.speak.enable;
             coding = true;
+            # Read and write files for the assistant, instead of base64 through
+            # shell commands.
+            fileRead = true;
+            fileWrite = true;
           };
+          # `host_ask`: an agent on this machine that does whole tasks for the
+          # assistant on brainix, with this user's own agy login. `agy` is on the
+          # node's PATH through `extraPackages`. Not on macOS until its login
+          # there is checked.
+          agent.enable = !isDarwin && config.programs.configured.antigravity-cli.enable;
         };
 
         # Explicitly omit server-owned services & MCP servers on Host Nodes.
@@ -2028,6 +2037,21 @@ in {
         toolIcons.enable = !isDarwin;
 
         settings = {
+          # The models of the node's own agent. brainix keeps its own list.
+          agent = mkIf (!isDarwin) {
+            model = "gemini-helium";
+            thought_level = "low";
+          };
+          profiles = mkIf (!isDarwin) {
+            fast = {
+              model = "gemini-helium";
+              thought_level = "low";
+            };
+            deep = {
+              model = "gemini-4-neon";
+              thought_level = "high";
+            };
+          };
           context = {
             time = true;
             desktop = true;
