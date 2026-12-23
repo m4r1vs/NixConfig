@@ -402,11 +402,11 @@
         "obsidian-skills": "obsidian-skills"
       },
       "locked": {
-        "lastModified": 1798032683,
-        "narHash": "sha256-7Fz1dhl+Y0aMOtAHwhHvKRlk7bl2FihSGJeQbVUt2/w=",
+        "lastModified": 1798047901,
+        "narHash": "sha256-Mn6aWnNawoSnP5lYF7z32yNpInjz1EZI2gd78vMx3lI=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "196f216f6ac239d9457ef88ef8755e6d1fb0b0be",
+        "rev": "4282948734c9cb037058d542a401695f739cebf3",
         "type": "github"
       },
       "original": {
