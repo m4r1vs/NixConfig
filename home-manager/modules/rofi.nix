@@ -49,6 +49,7 @@ in {
             subtitle = "⌘A";
             keywords = ["hey" "computer" "ask" "assistant" "ai" "prompt"];
             icon = "sparkles";
+            color = "purple";
             exec = ["${scripts.rofi-launch}" "ask"];
           }
           {
@@ -57,6 +58,7 @@ in {
             subtitle = "⌘⌃A";
             keywords = ["hey" "computer" "viewer" "resume" "answer" "assistant" "ai"];
             icon = "macwindow";
+            color = "purple";
             exec = ["hey-computer-viewer" "--resume"];
           }
           {
@@ -65,6 +67,7 @@ in {
             subtitle = "⌘⇧A";
             keywords = ["hey" "computer" "history" "tasks" "conversations" "recall" "assistant"];
             icon = "clock.arrow.circlepath";
+            color = "purple";
             exec = ["${scripts.rofi-launch}" "history"];
           }
           {
@@ -73,6 +76,7 @@ in {
             subtitle = "Browse Hey Computer Projects";
             keywords = ["hey" "computer" "projects" "workspace" "assistant"];
             icon = "folder.badge.gearshape";
+            color = "purple";
             exec = ["hey-computer-viewer" "--projects"];
           }
           {
@@ -81,6 +85,7 @@ in {
             subtitle = "Manage Scheduled Actions";
             keywords = ["hey" "computer" "schedules" "cron" "timers" "reminders" "assistant"];
             icon = "calendar.badge.clock";
+            color = "purple";
             exec = ["hey-computer-viewer" "--schedules"];
           }
           {
@@ -89,6 +94,7 @@ in {
             subtitle = "Connections & devices hub (hc.niveri.dev)";
             keywords = ["hey" "computer" "connections" "devices" "integrations" "dashboard" "brainix"];
             icon = "globe";
+            color = "purple";
             exec = ["/usr/bin/open" config.programs.configured.hey-computer.dashboardUrl];
           }
         ]
@@ -98,6 +104,7 @@ in {
           subtitle = "Work VPN";
           keywords = ["vpn" "netbird" "work" "network" "connect" "disconnect"];
           icon = "network.badge.shield.half.filled";
+          color = "orange";
           exec = ["${scripts.netbird-vpn}" "toggle"];
         }
         ++ optionals hasRemarkable [
@@ -107,6 +114,7 @@ in {
             subtitle = "Active Tab or URL to PDF";
             keywords = ["remarkable" "browser" "zen" "helium" "web" "article" "pdf" "defuddle" "read" "send" "tablet" "reforma" "eink"];
             icon = "doc.richtext";
+            color = "graphite";
             exec = ["${scripts.send-to-remarkable}"];
           }
           {
@@ -115,6 +123,7 @@ in {
             subtitle = "Send Articles, Files & Browse Cloud";
             keywords = ["remarkable" "tablet" "eink" "rmapi" "pdf" "epub" "reading" "send" "pull" "cloud" "notes" "stream" "screen" "share"];
             icon = "book.pages";
+            color = "graphite";
             exec = ["${scripts.rofi-launch}" "remarkable"];
           }
         ]
@@ -124,6 +133,7 @@ in {
           subtitle = "⌘⇧G";
           keywords = ["gitlab" "mr" "merge" "request" "git" "meetovo" "review" "work"];
           icon = "arrow.triangle.merge";
+          color = "orange";
           exec = ["${scripts.rofi-launch}" "gitlab"];
         }
         ++ optional hasOpenhue {
@@ -132,6 +142,7 @@ in {
           subtitle = "Philips Hue Rooms & Scenes";
           keywords = ["hue" "philips" "lights" "lamp" "room" "scene" "brightness" "smart" "home" "openhue"];
           icon = "lightbulb.fill";
+          color = "yellow";
           exec = ["${scripts.rofi-launch}" "lights"];
         }
         ++ [
@@ -141,6 +152,7 @@ in {
             subtitle = "⌘⇧Q";
             keywords = ["power" "shutdown" "reboot" "restart" "sleep" "suspend" "lock" "screensaver" "system"];
             icon = "power";
+            color = "red";
             exec = ["${scripts.rofi-launch}" "power"];
           }
           {
@@ -149,6 +161,7 @@ in {
             subtitle = "⌘⇧V";
             keywords = ["clipboard" "cliphist" "paste" "copy" "history"];
             icon = "doc.on.clipboard";
+            color = "blue";
             exec = ["${scripts.rofi-launch}" "cliphist"];
           }
           {
@@ -157,6 +170,7 @@ in {
             subtitle = "⌘M";
             keywords = ["emoji" "emojis" "smiley" "unicode" "picker" "rofimoji"];
             icon = "face.smiling";
+            color = "yellow";
             exec = ["${scripts.rofi-launch}" "emoji"];
           }
           {
@@ -165,6 +179,7 @@ in {
             subtitle = "Calculator with ChatGPT Fallback";
             keywords = ["calc" "calculator" "math" "wolfram" "alpha" "convert" "units" "question" "ask" "chatgpt"];
             icon = "function";
+            color = "orange";
             exec = ["${scripts.rofi-launch}" "calc"];
           }
           {
@@ -173,6 +188,7 @@ in {
             subtitle = "Translate Clipboard or Typed Text";
             keywords = ["translate" "translation" "translator" "language" "english" "german" "deutsch" "clipboard"];
             icon = "translate";
+            color = "blue";
             exec = ["${scripts.rofi-launch}" "translate"];
           }
         ]
@@ -182,6 +198,7 @@ in {
           subtitle = "⌘⇧O";
           keywords = ["obsidian" "notes" "vault" "markdown" "knowledge" "search"];
           icon = "note.text";
+          color = "indigo";
           exec = ["${scripts.rofi-launch}" "obsidian"];
         }
         ++ [
@@ -191,6 +208,7 @@ in {
             subtitle = "⌘⇧W";
             keywords = ["wallpaper" "background" "theme" "desktop" "picture"];
             icon = "photo.on.rectangle.angled";
+            color = "cyan";
             exec = ["${scripts.rofi-launch}" "wallpaper"];
           }
         ]
@@ -200,6 +218,7 @@ in {
           subtitle = "⌘N";
           keywords = ["zen" "browser" "pins" "pinned" "tabs" "spaces" "essentials" "switcher"];
           icon = "pin.fill";
+          color = "teal";
           exec = ["${scripts.rofi-launch}" "pins"];
         }
         ++ [
@@ -209,6 +228,7 @@ in {
             subtitle = "⌘⇧↩";
             keywords = ["ssh" "server" "remote" "host" "terminal" "connect"];
             icon = "terminal";
+            color = "graphite";
             exec = ["${scripts.rofi-launch}" "ssh"];
           }
         ]
@@ -218,6 +238,7 @@ in {
           subtitle = "⌘⇧X";
           keywords = ["linear" "ticket" "issue" "meetovo" "clipboard" "open"];
           icon = "ticket";
+          color = "indigo";
           exec = ["${scripts.open-linear-ticket}"];
         }
         ++ optionals hasSpotify [
@@ -227,6 +248,7 @@ in {
             subtitle = "⇧F8";
             keywords = ["music" "album" "bandcamp" "spotify" "random" "daily"];
             icon = "opticaldisc";
+            color = "pink";
             exec = ["${scripts.random-album-of-the-day}"];
           }
           {
@@ -235,6 +257,7 @@ in {
             subtitle = "⌘F8";
             keywords = ["spotify" "music" "like" "heart" "favorite" "track" "song"];
             icon = "heart.fill";
+            color = "green";
             exec = ["${scripts.spotify-like}"];
           }
         ]
@@ -245,6 +268,7 @@ in {
             subtitle = "Copy active interface IP";
             keywords = ["ip" "address" "network" "local" "lan" "wifi" "copy"];
             icon = "network";
+            color = "blue";
             exec = ["${scripts.copy-local-ip}"];
           }
           {
@@ -253,6 +277,7 @@ in {
             subtitle = "⌘⇧D";
             keywords = ["dark" "light" "theme" "appearance" "mode" "toggle"];
             icon = "circle.lefthalf.filled";
+            color = "graphite";
             exec = ["${scripts.custom-dark-light-theme}" "toggle"];
           }
         ]
@@ -262,6 +287,7 @@ in {
           subtitle = "Apple XDR ↔ HDR Video (P3-ST 2084)";
           keywords = ["hdr" "xdr" "reference" "mode" "preset" "display" "screen" "color" "p3" "2084" "1600" "nits" "toggle"];
           icon = "display";
+          color = "teal";
           exec = ["${scripts.toggle-hdr-reference-mode}"];
         }
         ++ optional hasYazi {
@@ -270,6 +296,7 @@ in {
           subtitle = "⌘E · Terminal File Manager";
           keywords = ["yazi" "files" "file" "manager" "finder" "terminal" "scratchpad"];
           icon = "folder.fill";
+          color = "cyan";
           exec = ["${toggleYaziScratchpad}"];
         };
     in {
