@@ -197,7 +197,6 @@ in {
         pkgs.hyprland
         pkgs.iproute2
         pkgs.jq
-        pkgs.libnotify
         pkgs.procps
       ]
       ++ lib.optional hasGolazo pkgs.golazo;
@@ -300,7 +299,7 @@ in {
                   fi
                   if [ $((now - last)) -ge "$ALERT_COOLDOWN_SECS" ]; then
                     printf '%s\n' "$now" > "$stamp"
-                    notify-send -e --app-name=hey-computer -n nix-mascot-panicked --urgency=normal \
+                    ${heyComputer} notify --icon nix-mascot-panicked \
                       "Proactive check failed ($check)" "$msg" >/dev/null 2>&1 || true
                   fi
                 }

@@ -23,7 +23,6 @@ Subcommands:
   lib,
   config,
   systemArgs,
-  scripts,
   helpers,
   host,
   ...
@@ -207,9 +206,9 @@ in {
           if speak_json=$(${heyComputer} speak toggle --json 2>/dev/null); then
             enabled=$(jq -r '.enabled // false' <<<"$speak_json" 2>/dev/null || printf 'false')
             if [ "$enabled" = "true" ]; then
-              ${scripts.nixos-notify} -e --app-name=hey-computer -n nix-mascot-with-microphone --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: ON" || true
+              ${heyComputer} notify --urgency low --icon nix-mascot-with-microphone "Spoken answers on" || true
             else
-              ${scripts.nixos-notify} -e --app-name=hey-computer -n nix-mascot-muted --urgency=low --expire-time=2500 "Ask Computer" "Spoken voice answers: OFF" || true
+              ${heyComputer} notify --urgency low --icon nix-mascot-muted "Spoken answers off" || true
             fi
           fi
           wake_watcher
