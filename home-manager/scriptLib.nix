@@ -64,8 +64,10 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   clipboard =
     if isDarwin
     then {
-      copy = "/usr/bin/pbcopy";
-      paste = "/usr/bin/pbpaste";
+      # Without a UTF-8 locale, which skhd and launchd agents lack, they mangle
+      # emojis and umlauts. `env` because some scripts run this without a shell.
+      copy = "/usr/bin/env LC_ALL=en_US.UTF-8 /usr/bin/pbcopy";
+      paste = "/usr/bin/env LC_ALL=en_US.UTF-8 /usr/bin/pbpaste";
     }
     else if isWSL
     then {
