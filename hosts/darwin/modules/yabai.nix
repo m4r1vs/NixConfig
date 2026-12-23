@@ -256,6 +256,32 @@ with lib; let
   ghosttyApp = "${hmCfg.programs.ghostty.package}/Applications/Ghostty.app";
   hasHeyComputer = hmCfg.programs.configured.hey-computer.enable or false;
 
+  # Ctrl does in Mac apps what it does on Linux: skhd forwards it as Command.
+  # Left Command is SUPER, so this is the left hand's way to an app's own
+  # shortcuts (right Command always reaches them, also in password fields, where
+  # macOS hides the keys from skhd).
+  # Left out on purpose: h/m/q (hide, minimize and quit on macOS), shift+s and
+  # shift+g (hotkeys 31 and 260 in symbolic-hotkeys.nix), and d/e/j/y, which
+  # mean something else in most Mac apps.
+  ctrlAsCmd = let
+    chars = stringToCharacters;
+    forward = from: to: ''
+      ${from} [
+        @native_ctrl ~
+        * | ${to}
+      ]
+    '';
+    same = mods: map (key: forward "ctrl${mods} - ${key}" "cmd${mods} - ${key}");
+  in
+    concatStrings (
+      same "" (chars "abcfgiklnoprstuvwxz1234567890"
+        # - = \ , / and Return
+        ++ ["0x1B" "0x18" "0x2A" "0x2B" "0x2C" "return"])
+      ++ same " + shift" (chars "abcfklnoprtvwxz" ++ ["0x18"])
+      # Moving and deleting by word
+      ++ map (key: forward "ctrl - ${key}" "alt - ${key}") ["left" "right" "backspace" "delete"]
+    );
+
   # The side browser (Linux: special workspace on F12) as a yabai scratchpad on F3
   sideBrowser = hmCfg.programs.configured.browser.resolved.side;
   sideBrowserBundle = let
@@ -422,6 +448,10 @@ in {
           "digital color meter"
         ]
 
+        # Apps that want the real Ctrl: terminals, the launcher (ctrl+h/j/k/l),
+        # virtual machines, and apps whose Mac version uses Ctrl like on Linux
+        .define native_ctrl ["ghostty", "terminal", "nix", "utm", "vmware fusion", "screen sharing", "blender", "league of legends", "leagueoflegends"]
+
         .define toggle_scratchpad : yabai -m window --toggle {{1}} || {{2}}
 
         lcmd - return : open -na "${ghosttyApp}" --args --window-save-state=never --quit-after-last-window-closed=true
@@ -553,8 +583,15 @@ in {
         lcmd + lshift - f: yabai -m window --toggle native-fullscreen
         lcmd + ctrl - f: yabai -m window --toggle zoom-fullscreen
 
-        shift + fn - right | lcmd - right
-        shift + fn - left | lcmd - left
+        # Previous/next Space. The mouse wheel tilts send shift+ctrl+arrow, which
+        # the Ctrl/Fn swap turns into shift+fn
+        lcmd - right | ctrl + alt + shift + cmd - right
+        lcmd - left | ctrl + alt + shift + cmd - left
+        shift + fn - right | ctrl + alt + shift + cmd - right
+        shift + fn - left | ctrl + alt + shift + cmd - left
+
+        # Native Space hotkeys, see symbolic-hotkeys.nix
+        ${concatMapStringsSep "\n" (n: "lcmd - ${toString n} | ctrl + alt + shift + cmd - ${toString n}") (range 1 9)}
 
         lcmd - 0 : yabai -m space --focus "$(yabai -m query --spaces | jq '(map(select(."has-focus" or .focused == 1))[0].index) as $i | if $i < 10 and length > 9 then 10 elif $i >= 10 and $i < length then $i + 1 else 9 end')" && ${focusUnderCursor}
 
@@ -587,6 +624,9 @@ in {
         lcmd + ctrl + shift - 7 : yabai -m window --space 16 && yabai -m space --focus 16 && ${focusUnderCursor}; ${zoomedOut} sync
         lcmd + ctrl + shift - 8 : yabai -m window --space 17 && yabai -m space --focus 17 && ${focusUnderCursor}; ${zoomedOut} sync
         lcmd + ctrl + shift - 9 : yabai -m window --space 18 && yabai -m space --focus 18 && ${focusUnderCursor}; ${zoomedOut} sync
+
+        # Linux-style Ctrl shortcuts in Mac apps
+        ${ctrlAsCmd}
       '';
     };
   };

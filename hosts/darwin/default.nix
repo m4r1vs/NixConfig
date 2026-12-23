@@ -394,6 +394,28 @@ in {
         remapCapsLockToEscape = true;
         swapLeftCtrlAndFn = true;
       };
+      # Swap left Option and Command on the built-in keyboard only, so its bottom row
+      # reads Ctrl, Fn, SUPER (left Command, see modules/yabai.nix), Alt like the
+      # laptops running Hyprland. swapLeftCommandAndLeftAlt would also swap them on
+      # external keyboards, which have that order already. A device's mapping replaces
+      # the global one set just before, so it repeats that one's entries.
+      activationScripts.keyboard.text = let
+        leftAlt = 30064771298;
+        leftCommand = 30064771299;
+        swap = src: dst: {
+          HIDKeyboardModifierMappingSrc = src;
+          HIDKeyboardModifierMappingDst = dst;
+        };
+        builtIn = {
+          "Built-In" = 1;
+          PrimaryUsagePage = 1;
+          PrimaryUsage = 6;
+        };
+        mapping = config.system.keyboard.userKeyMapping ++ [(swap leftAlt leftCommand) (swap leftCommand leftAlt)];
+      in
+        mkAfter ''
+          hidutil property --matching '${builtins.toJSON builtIn}' --set '{"UserKeyMapping":${builtins.toJSON mapping}}' > /dev/null
+        '';
     };
 
     programs = {

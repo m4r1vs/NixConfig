@@ -3,6 +3,9 @@
 # an entry left out falls back to the macOS default.
 # parameters = [charCode keyCode modifierMask]; masks: 0x20000 shift, 0x40000 ctrl,
 # 0x80000 opt, 0x100000 cmd, 0x800000 function-key flag (arrows, F-keys).
+# The Space hotkeys (79, 81, 118-126) sit on ctrl+opt+shift+cmd, which skhd sends for
+# left Command (modules/yabai.nix): a mask cannot tell left from right Command, and
+# cmd+1..9 and cmd+arrows belong to the apps.
 {
   "7" = {
     enabled = false;
@@ -176,91 +179,91 @@
     enabled = true;
     value = {
       type = "standard";
-      parameters = [65535 123 9437184];
+      parameters = [65535 123 10354688];
     };
   }; # move left a space
   "80" = {
-    enabled = true;
+    enabled = false;
     value = {
       type = "standard";
       parameters = [65535 123 9568256];
     };
-  }; # move left a space (slow)
+  }; # move left a space (slow) (⇧⌘ arrows select text)
   "81" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [65535 124 9437184];
+      parameters = [65535 124 10354688];
     };
   }; # move right a space
   "82" = {
-    enabled = true;
+    enabled = false;
     value = {
       type = "standard";
       parameters = [65535 124 9568256];
     };
-  }; # move right a space (slow)
+  }; # move right a space (slow) (⇧⌘ arrows select text)
   "118" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [49 18 1048576];
+      parameters = [49 18 1966080];
     };
   }; # switch to Desktop 1
   "119" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [50 19 1048576];
+      parameters = [50 19 1966080];
     };
   }; # switch to Desktop 2
   "120" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [51 20 1048576];
+      parameters = [51 20 1966080];
     };
   }; # switch to Desktop 3
   "121" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [52 21 1048576];
+      parameters = [52 21 1966080];
     };
   }; # switch to Desktop 4
   "122" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [53 23 1048576];
+      parameters = [53 23 1966080];
     };
   }; # switch to Desktop 5
   "123" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [54 22 1048576];
+      parameters = [54 22 1966080];
     };
   }; # switch to Desktop 6
   "124" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [55 26 1048576];
+      parameters = [55 26 1966080];
     };
   }; # switch to Desktop 7
   "125" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [56 28 1048576];
+      parameters = [56 28 1966080];
     };
   }; # switch to Desktop 8
   "126" = {
     enabled = true;
     value = {
       type = "standard";
-      parameters = [57 25 1048576];
+      parameters = [57 25 1966080];
     };
   }; # switch to Desktop 9
   "127" = {
