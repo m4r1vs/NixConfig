@@ -32,6 +32,14 @@ in {
         else pkgs.darwin-shims
       )
     ];
+    # Every mascot on a notification is an app of its own to macOS. The profile
+    # allows them all, but only the user can install it.
+    home.activation.darwinShimsNotifications = hm.dag.entryAfter ["writeBoundary"] ''
+      if ! /usr/bin/profiles list 2>/dev/null | /usr/bin/grep dev.niveri.DarwinShims.senders >/dev/null; then
+        echo "To get mascot icons on notifications, install the profile in System Settings > General > Device Management after:"
+        echo "  open ${pkgs.darwin-shims}/share/darwin-shims/notifications.mobileconfig"
+      fi
+    '';
     launchd.agents.darwin-shims = {
       enable = true;
       config = {

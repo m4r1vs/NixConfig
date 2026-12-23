@@ -55,8 +55,8 @@ in {
       then
         # bash
         ''
-          # DarwinShims takes notify-send's arguments. It finds the mascots by
-          # name, as SwayNC does on Linux.
+          # DarwinShims takes notify-send's arguments. It has its own icons for
+          # the mascots; the PNGs are for when macOS does not allow those.
           if XDG_DATA_DIRS="${pkgs.nix-mascot-icons}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}" \
             ${pkgs.darwin-shims}/bin/darwin-shims notify --app-name="${systemArgs.hostname}" "$@"; then
             exit 0
