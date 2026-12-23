@@ -20,6 +20,7 @@
       STATE_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/auto-upgrade"
       STAMP_FILE="$STATE_DIR/last-success"
       MIN_INTERVAL_SECS="''${AUTO_UPGRADE_MIN_INTERVAL_SECS:-0}"
+      IS_SCHEDULED="''${AUTO_UPGRADE_SCHEDULED:-0}"
 
       mark_success() {
         mkdir -p -- "$STATE_DIR"
@@ -43,6 +44,85 @@
           fi
         fi
       }
+
+      # Run a git command that may authenticate over SSH while keeping its
+      # output in the journal. Returns 75 on temporary SSH agent failures
+      # (locked, refused, or timed out waiting for approval) so scheduled
+      # runs can defer cleanly to the next tick.
+      run_git_ssh() {
+        local log_file status
+        log_file="$(mktemp)"
+        status=0
+        "$@" >"$log_file" 2>&1 || status=$?
+        cat "$log_file" >&2
+        if [ "$status" -eq 0 ]; then
+          rm -f -- "$log_file"
+          return 0
+        fi
+        if grep -qE 'communication with agent failed|agent refused operation|Error connecting to agent|Permission denied \(publickey\)' "$log_file"; then
+          rm -f -- "$log_file"
+          return 75
+        fi
+        rm -f -- "$log_file"
+        return "$status"
+      }
+
+      fetch_upstream() {
+        local upstream="$1"
+        local remote url
+        remote="''${upstream%%/*}"
+        url="$(git remote get-url "$remote" 2>/dev/null || true)"
+        case "$url" in
+          git@github.com:* | ssh://git@github.com/*)
+            # Public GitHub repos can fetch anonymously over HTTPS without
+            # waking 1Password's SSH agent; fall back to SSH for private repos.
+            if GIT_TERMINAL_PROMPT=0 git \
+              -c "url.https://github.com/.insteadOf=git@github.com:" \
+              -c "url.https://github.com/.insteadOf=ssh://git@github.com/" \
+              fetch --quiet "$remote" 2>/dev/null; then
+              return 0
+            fi
+            ;;
+        esac
+        run_git_ssh git fetch "$remote"
+      }
+
+      ${lib.optionalString (!isDarwin) ''
+        session_is_locked() {
+          if pgrep -x hyprlock >/dev/null 2>&1; then
+            return 0
+          fi
+          local current_user session_id fallback_sid active_graphical_sid graphical_sid sid stype sstate locked_hint
+          current_user="''${USER:-$(id -un)}"
+          session_id="''${XDG_SESSION_ID:-}"
+          if [ -z "$session_id" ]; then
+            fallback_sid=""
+            active_graphical_sid=""
+            graphical_sid=""
+            while IFS= read -r sid; do
+              [ -n "$sid" ] || continue
+              [ -n "$fallback_sid" ] || fallback_sid="$sid"
+              stype="$(loginctl show-session "$sid" -p Type --value 2>/dev/null || true)"
+              sstate="$(loginctl show-session "$sid" -p State --value 2>/dev/null || true)"
+              if [ "$stype" = "wayland" ] || [ "$stype" = "x11" ]; then
+                [ -n "$graphical_sid" ] || graphical_sid="$sid"
+                if [ "$sstate" = "active" ]; then
+                  active_graphical_sid="$sid"
+                  break
+                fi
+              fi
+            done < <(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$current_user" '$3 == u {print $1}' || true)
+            session_id="''${active_graphical_sid:-''${graphical_sid:-$fallback_sid}}"
+          fi
+          if [ -n "$session_id" ]; then
+            locked_hint="$(loginctl show-session "$session_id" -p LockedHint --value 2>/dev/null || true)"
+            if [ "$locked_hint" = "yes" ]; then
+              return 0
+            fi
+          fi
+          return 1
+        }
+      ''}
 
       resolve_remote_host() {
         local upstream remote url host
@@ -107,6 +187,7 @@ in {
         runtimeInputs = [
           pkgs.coreutils
           pkgs.git
+          pkgs.gnugrep
           pkgs.openssh
           config.nix.package
         ];
@@ -142,15 +223,28 @@ in {
           OLD_HEAD=$(git rev-parse HEAD)
 
           # A checkout without an upstream branch has nothing to pull or to push to
+          UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
           HAS_UPSTREAM=0
-          if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+          if [ -n "$UPSTREAM" ]; then
             HAS_UPSTREAM=1
           fi
 
-          # --autostash: local edits to other tracked files must not stall the update
-          if [ "$HAS_UPSTREAM" -eq 1 ] && ! git pull --rebase --autostash; then
-            notify_failure "Flake Auto-Update Failed" "git pull --rebase failed in ${host.flakePath}."
-            exit 1
+          if [ "$HAS_UPSTREAM" -eq 1 ]; then
+            FETCH_STATUS=0
+            fetch_upstream "$UPSTREAM" || FETCH_STATUS=$?
+            if [ "$FETCH_STATUS" -eq 75 ] && [ "$IS_SCHEDULED" = "1" ]; then
+              echo "auto-upgrade: SSH agent unavailable or unapproved during git fetch; deferring to next run" >&2
+              exit 0
+            elif [ "$FETCH_STATUS" -ne 0 ]; then
+              notify_failure "Flake Auto-Update Failed" "git fetch failed in ${host.flakePath}."
+              exit 1
+            fi
+
+            # --autostash: local edits to other tracked files must not stall the update
+            if ! git rebase --autostash "$UPSTREAM"; then
+              notify_failure "Flake Auto-Update Failed" "git rebase failed in ${host.flakePath}."
+              exit 1
+            fi
           fi
 
           # A local edit that clashes with the pulled commits is left as a conflict
@@ -215,10 +309,13 @@ in {
         name = "auto-upgrade";
         runtimeInputs = [
           pkgs.coreutils
+          pkgs.gawk
           pkgs.git
           pkgs.glibc.getent
+          pkgs.gnugrep
           pkgs.jq
           pkgs.openssh
+          pkgs.procps
           pkgs.systemd
           config.nix.package
         ];
@@ -261,6 +358,11 @@ in {
           ''}
           cadence_skip_if_recent "$WAS_PENDING"
 
+          if [ "$IS_SCHEDULED" = "1" ] && session_is_locked; then
+            echo "auto-upgrade: session is locked; deferring to next run" >&2
+            exit 0
+          fi
+
           cd ${flakeDir}
 
           # Compared against HEAD so a staged edit is caught as well: the lock
@@ -277,17 +379,32 @@ in {
           OLD_HEAD="$(git rev-parse HEAD)"
 
           # A checkout without an upstream branch has nothing to pull or to push to
+          UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
           HAS_UPSTREAM=0
-          if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+          if [ -n "$UPSTREAM" ]; then
             HAS_UPSTREAM=1
           fi
 
-          # --autostash: local edits to other tracked files must not stall the update
-          if [ "$HAS_UPSTREAM" -eq 1 ] && ! git pull --rebase --autostash; then
-            notify_failure \
-              "NixOS Auto-Update Failed" \
-              "git pull --rebase failed in ${host.flakePath}."
-            exit 1
+          if [ "$HAS_UPSTREAM" -eq 1 ]; then
+            FETCH_STATUS=0
+            fetch_upstream "$UPSTREAM" || FETCH_STATUS=$?
+            if [ "$FETCH_STATUS" -eq 75 ] && [ "$IS_SCHEDULED" = "1" ]; then
+              echo "auto-upgrade: SSH agent unavailable or unapproved during git fetch; deferring to next run" >&2
+              exit 0
+            elif [ "$FETCH_STATUS" -ne 0 ]; then
+              notify_failure \
+                "NixOS Auto-Update Failed" \
+                "git fetch failed in ${host.flakePath}."
+              exit 1
+            fi
+
+            # --autostash: local edits to other tracked files must not stall the update
+            if ! git rebase --autostash "$UPSTREAM"; then
+              notify_failure \
+                "NixOS Auto-Update Failed" \
+                "git rebase failed in ${host.flakePath}."
+              exit 1
+            fi
           fi
 
           # A local edit that clashes with the pulled commits is left as a conflict
@@ -367,11 +484,18 @@ in {
               fi
 
               # A pending lock commit from an earlier run may not be pushed yet
-              if { [ "$LOCK_CHANGED" -eq 1 ] || [ "$WAS_PENDING" -eq 1 ]; } && ! git push; then
-                notify_failure \
-                  "NixOS Auto-Update Not Installed" \
-                  "flake.lock was committed, but git push failed. Push manually, then run auto-upgrade again."
-                exit 1
+              if [ "$LOCK_CHANGED" -eq 1 ] || [ "$WAS_PENDING" -eq 1 ]; then
+                PUSH_STATUS=0
+                run_git_ssh git push || PUSH_STATUS=$?
+                if [ "$PUSH_STATUS" -eq 75 ] && [ "$IS_SCHEDULED" = "1" ]; then
+                  echo "auto-upgrade: SSH agent unavailable or unapproved during git push; deferring to next run" >&2
+                  exit 0
+                elif [ "$PUSH_STATUS" -ne 0 ]; then
+                  notify_failure \
+                    "NixOS Auto-Update Not Installed" \
+                    "flake.lock was committed, but git push failed. Push manually, then run auto-upgrade again."
+                  exit 1
+                fi
               fi
 
               # Installing is only right if root will build exactly this commit.

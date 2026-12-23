@@ -7,18 +7,23 @@
   ...
 }: let
   cfg = config.services.configured.auto-upgrade;
-  # Weekly/monthly timers with Persistent=true and ConditionACPower=true skip an
-  # entire period whenever a laptop wakes up on battery. Trigger daily and let
-  # the script enforce the minimum interval via its last-success timestamp.
+  # Daily/weekly/monthly timers with Persistent=true and ConditionACPower=true
+  # skip an entire period on a battery wake, a locked screen, or an unapproved
+  # 1Password SSH prompt. Trigger hourly and let the script enforce the cadence
+  # via its last-success timestamp (with a 1h margin so runs do not drift).
   cadence =
     {
+      daily = {
+        timer = "hourly";
+        minIntervalSecs = 82800;
+      };
       weekly = {
-        timer = "daily";
-        minIntervalSecs = 604800;
+        timer = "hourly";
+        minIntervalSecs = 601200;
       };
       monthly = {
-        timer = "daily";
-        minIntervalSecs = 2592000;
+        timer = "hourly";
+        minIntervalSecs = 2588400;
       };
     }.${
       cfg.schedule
@@ -53,7 +58,9 @@ in {
       Service = {
         ExecStart = "${scripts.auto-upgrade}";
         Type = "oneshot";
-        Environment = lib.optional (cadence.minIntervalSecs > 0) "AUTO_UPGRADE_MIN_INTERVAL_SECS=${toString cadence.minIntervalSecs}";
+        Environment =
+          ["AUTO_UPGRADE_SCHEDULED=1"]
+          ++ lib.optional (cadence.minIntervalSecs > 0) "AUTO_UPGRADE_MIN_INTERVAL_SECS=${toString cadence.minIntervalSecs}";
       };
     };
 
