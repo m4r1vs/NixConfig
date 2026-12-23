@@ -138,11 +138,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798025460,
-        "narHash": "sha256-Q7K6JZa6gWaMdvIPngLs6nTy6dlZXFn7pIdVRlqpRX8=",
+        "lastModified": 1798029744,
+        "narHash": "sha256-KXrgvNC0Fw5Kz84EFv2FqbOhfiOq2qleH04ze81LsU0=",
         "owner": "m4r1vs",
         "repo": "DarwinShims",
-        "rev": "da32f200e7b8a471914366587188f86d5de0c13d",
+        "rev": "9bc7f7bfd749c207a2b9972445d227bf174fa1ef",
         "type": "github"
       },
       "original": {
@@ -402,11 +402,11 @@
         "obsidian-skills": "obsidian-skills"
       },
       "locked": {
-        "lastModified": 1797938733,
-        "narHash": "sha256-kXBim+Iirw25Qj7ItsM3/XA3B5oSFzM2mie3y6jIHbA=",
+        "lastModified": 1798032683,
+        "narHash": "sha256-7Fz1dhl+Y0aMOtAHwhHvKRlk7bl2FihSGJeQbVUt2/w=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "1dfd8c5a8e8bb24eb7e49431cf751bd10ee72642",
+        "rev": "196f216f6ac239d9457ef88ef8755e6d1fb0b0be",
         "type": "github"
       },
       "original": {
