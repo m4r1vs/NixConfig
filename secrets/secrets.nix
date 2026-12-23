@@ -35,6 +35,11 @@ in {
   "slack-mcp-xoxc.age".publicKeys = worknixKeys;
   "slack-mcp-xoxd.age".publicKeys = worknixKeys;
   "gitlab-pat.age".publicKeys = gitlabKeys;
+  # Read only by root while activating, see hosts/darwin/modules/code-signing.nix
+  "nix-code-signing.age".publicKeys = [
+    marius
+    nixbook
+  ];
   # Host keys only: the user's key is readable by every program the user runs.
   "gemini-api-key.age".publicKeys = [
     worknix

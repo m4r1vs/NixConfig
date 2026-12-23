@@ -6,6 +6,7 @@
   hasGitlabPat = builtins.pathExists ../../../secrets/gitlab-pat.age;
 in {
   configured.darwin.enable = true;
+  configured.codeSigning.enable = true;
 
   homebrew.casks = [
     "middleclick"

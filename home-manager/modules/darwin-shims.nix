@@ -3,11 +3,13 @@
   config,
   pkgs,
   host,
+  osConfig,
   ...
 }:
 with lib; let
   cfg = config.programs.configured.darwin-shims;
   configured = config.programs.configured;
+  signing = osConfig.configured.codeSigning;
 in {
   options.programs.configured.darwin-shims = {
     enable = mkOption {
@@ -22,13 +24,23 @@ in {
     };
   };
   config = mkIf cfg.enable {
-    # darwin-shims and rofi
-    home.packages = [pkgs.darwin-shims];
+    # darwin-shims and rofi, plus the app unless a signed copy is installed
+    home.packages = [
+      (
+        if signing.enable
+        then pkgs.darwin-shims-cli
+        else pkgs.darwin-shims
+      )
+    ];
     launchd.agents.darwin-shims = {
       enable = true;
       config = {
         ProgramArguments = [
-          "${pkgs.darwin-shims}/Applications/Nix.app/Contents/MacOS/DarwinShims"
+          "${
+            if signing.enable
+            then signing.programs.nix.target
+            else "${pkgs.darwin-shims}/Applications/Nix.app"
+          }/Contents/MacOS/DarwinShims"
         ];
         KeepAlive = true;
         RunAtLoad = true;

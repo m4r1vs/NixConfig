@@ -7,6 +7,7 @@
 }:
 with lib; let
   cfg = config.services.configured.yabai;
+  signing = config.configured.codeSigning;
   focusUnderCursor = pkgs.writeShellScript "focus_under_cursor" ''
     if yabai -m query --windows --space |
         ${pkgs.jq}/bin/jq -er 'map(select(."has-focus")) | length == 0' >/dev/null; then
@@ -379,6 +380,16 @@ in {
           '';
         enableScriptingAddition = true;
       };
+    };
+
+    # The daemon runs from the signed copy. The scripting addition and its
+    # sudoers rule stay on the store path, which only root can write to.
+    launchd.user.agents.yabai.serviceConfig.Program = mkIf signing.enable signing.programs.yabai.target;
+    configured.codeSigning.programs.yabai = {
+      source = "${config.services.yabai.package}/bin/yabai";
+      target = "/usr/local/libexec/yabai";
+      identifier = "yabai";
+      agent = "org.nixos.yabai";
     };
 
     # skhdConfig stays empty, so skhd reads the home-manager skhdrc below.

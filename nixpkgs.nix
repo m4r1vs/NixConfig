@@ -68,9 +68,20 @@ in {
           then inputs.darwin-shims.packages.${system}.default
           else null;
 
+        # Only the commands, for profiles: the app bundle would be copied to
+        # the Applications folder next to the signed one (code-signing.nix)
+        darwin-shims-cli =
+          if isDarwin
+          then
+            final.runCommand "darwin-shims-cli" {meta.mainProgram = "darwin-shims";} ''
+              mkdir -p "$out/bin"
+              ln -s ${final.darwin-shims}/bin/* "$out/bin/"
+            ''
+          else null;
+
         rofi =
           if isDarwin
-          then final.darwin-shims
+          then final.darwin-shims-cli
           else prev.rofi;
 
         /*
