@@ -617,6 +617,9 @@ in {
         triage_timeout_secs = 8;
       };
 
+      # For the notifications of its Linux nodes. A Mac or phone never gets them.
+      present.tool_icons.enabled = true;
+
       threads = {
         max_concurrent = 4;
         max_queued = 32;
