@@ -28,7 +28,7 @@ in {
       enable = true;
       config = {
         ProgramArguments = [
-          "${pkgs.darwin-shims}/Applications/DarwinShims.app/Contents/MacOS/DarwinShims"
+          "${pkgs.darwin-shims}/Applications/Nix.app/Contents/MacOS/DarwinShims"
         ];
         KeepAlive = true;
         RunAtLoad = true;
