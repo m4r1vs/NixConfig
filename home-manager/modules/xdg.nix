@@ -737,7 +737,7 @@ in {
             name = "Ask Computer";
             genericName = "SUPER+A";
             comment = "Ask Computer via Rofi";
-            icon = "assistant";
+            icon = "hey-computer";
             exec = "${scripts.rofi-launch} ask";
             type = "Application";
             categories = ["Utility"];

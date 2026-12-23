@@ -4,10 +4,13 @@ hey-computer enabled, and backs the custom/hey-computer menu bar item of DarwinS
 
 Strictly display + hover-tooltip only (`watch` for Waybar, `once` / default for
 DarwinShims):
-- Needs attention: shows `󱚠` (with active count when > 1) and lists pending questions in tooltip
+- Needs attention: shows `󵀀` (with active count when > 1) and lists pending questions in tooltip
 - Speaking: shows `󰕾` (with active count when > 0)
-- Active/queued threads: animates through robot Nerd Font icons + active count with per-thread tooltip
-- Otherwise (idle / locked / starting / down): shows the NixOS logo ``
+- Active/queued threads: the glasses look around, with active count and per-thread tooltip
+- Otherwise (idle / locked / starting / down): shows the glasses `󵀀`
+
+The glasses are U+F5000..U+F5003 of the font "Hey Computer Icons" (`pkgs.hey-computer-icons`).
+The menu bar item on macOS shows an image instead, see modules/waybar/default.nix.
 
 Subcommands:
 - `once` (default): fast one-shot single-line JSON output (`text`, `tooltip`, `class`, `alt`)
@@ -125,7 +128,7 @@ in {
             | if $needs_att > 0 then
                 "needs_attention",
                 ({
-                  text: (if $active_count > 1 then " 󱚠 \($active_count) " else " 󱚠 " end),
+                  text: (if $active_count > 1 then " 󵀀 \($active_count) " else " 󵀀 " end),
                   class: "needs-attention",
                   alt: "needs-attention",
                   tooltip: (
@@ -153,7 +156,7 @@ in {
               elif $active_count > 0 then
                 "active",
                 ({
-                  text: (if ($threads | length) > 0 then " \($frame) \($active_count) " else " 󱚣 \($active_count) " end),
+                  text: (if ($threads | length) > 0 then " \($frame) \($active_count) " else " 󵀀 \($active_count) " end),
                   class: "thinking",
                   alt: "thinking",
                   tooltip: (
@@ -166,7 +169,7 @@ in {
               else
                 "idle",
                 ({
-                  text: "  ",
+                  text: " 󵀀 ",
                   class: "idle",
                   alt: (
                     if $agent == "locked" then "locked"
@@ -192,7 +195,7 @@ in {
                   )
                 } | tojson)
               end
-          ' <<<"$status_json" 2>/dev/null || printf 'idle\n{"text":"  ","class":"idle","alt":"idle","tooltip":""}\n'
+          ' <<<"$status_json" 2>/dev/null || printf 'idle\n{"text":" 󵀀 ","class":"idle","alt":"idle","tooltip":""}\n'
         }
 
         case "''${1-}" in
@@ -213,7 +216,7 @@ in {
           ;;
         once | "")
           wake_label=$(query_wake_label)
-          rendered=$(render_status "󰚩" "$wake_label" "1")
+          rendered=$(render_status "󵀁" "$wake_label" "1")
           {
             IFS= read -r _
             IFS= read -r json_line
@@ -234,7 +237,7 @@ in {
           cached_wake_label=""
           trap 'wake_dirty=1; if [ -n "$sleep_pid" ]; then kill "$sleep_pid" 2>/dev/null || true; fi' USR1
 
-          frames=("󰚩" "󱚝" "󱚟" "󱚡" "󱚣" "󱜙")
+          frames=("󵀁" "󵀂" "󵀃" "󵀂")
           frame_idx=0
           last_line=""
 
@@ -282,7 +285,7 @@ in {
             active)
               emit "$json_line"
               frame_idx=$(((frame_idx + 1) % ''${#frames[@]}))
-              sleep_interruptible 0.25
+              sleep_interruptible 0.5
               ;;
             *)
               frame_idx=0

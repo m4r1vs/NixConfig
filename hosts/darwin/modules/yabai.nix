@@ -351,7 +351,7 @@ in {
 
             yabai -m rule --add title="^scratchpad_yazi$" scratchpad=yazi grid=11:11:1:1:9:9
             yabai -m rule --add title="^scratchpad_spotify$" scratchpad=spotify grid=11:11:2:1:7:9
-            ${optionalString hasHeyComputer ''yabai -m rule --add app="^HeyComputerViewer$" subrole="^AXStandardWindow$" label=hey_computer scratchpad=hey_computer grid=11:11:1:1:9:9''}
+            ${optionalString hasHeyComputer ''yabai -m rule --add app="^Hey Computer$" subrole="^AXStandardWindow$" label=hey_computer scratchpad=hey_computer grid=11:11:1:1:9:9''}
             ${optionalString (sideBrowser != null) ''yabai -m rule --add app=${escapeShellArg sideBrowser.darwin.app} subrole="^AXStandardWindow$" label=side_browser scratchpad=${sideBrowser.name} grid=${sideBrowserGrid}''}
 
             ${spaceRules}

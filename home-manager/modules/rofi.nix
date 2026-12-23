@@ -41,6 +41,7 @@ in {
       toggleYaziScratchpad = pkgs.writeShellScript "toggle-yazi-scratchpad" ''
         ${pkgs.yabai}/bin/yabai -m window --toggle yazi || exec ${pkgs.ghostty}/bin/ghostty --keybind='global:super+enter=unbind' --font-size=14 --title=scratchpad_yazi -e ${pkgs.yazi}/bin/yazi
       '';
+      heyComputerIcon = "${pkgs.hey-computer-icons}/share/hey-computer/tile.png";
       darwinEntries =
         optionals hasHeyComputer [
           {
@@ -48,17 +49,15 @@ in {
             name = "Ask Computer";
             subtitle = "⌘A";
             keywords = ["hey" "computer" "ask" "assistant" "ai" "prompt"];
-            icon = "sparkles";
-            color = "purple";
+            icon = heyComputerIcon;
             exec = ["${scripts.rofi-launch}" "ask"];
           }
           {
             id = "hey-computer-viewer";
-            name = "Hey Computer Viewer";
+            name = "Resume Hey Computer";
             subtitle = "⌘⌃A";
             keywords = ["hey" "computer" "viewer" "resume" "answer" "assistant" "ai"];
-            icon = "macwindow";
-            color = "purple";
+            icon = heyComputerIcon;
             exec = ["hey-computer-viewer" "--resume"];
           }
           {

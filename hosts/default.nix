@@ -116,6 +116,7 @@ in {
           ]
           ++ optionals (!isDarwin) [
             apple-color-emoji
+            hey-computer-icons
             samsung-clock-font
             sf-pro-nerd-font
           ];
