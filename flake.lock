@@ -399,14 +399,15 @@
         "nixpkgs": [
           "nixpkgs"
         ],
-        "obsidian-skills": "obsidian-skills"
+        "obsidian-skills": "obsidian-skills",
+        "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1798047901,
-        "narHash": "sha256-Mn6aWnNawoSnP5lYF7z32yNpInjz1EZI2gd78vMx3lI=",
+        "lastModified": 1798059183,
+        "narHash": "sha256-zM4a6S3IiNqAPPYKe8v5tM6e82sCrXUPQQ+co0EsyM8=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "4282948734c9cb037058d542a401695f739cebf3",
+        "rev": "d065cc107df48e4cb2d11d982e199cf182a614a9",
         "type": "github"
       },
       "original": {
@@ -853,12 +854,33 @@
         "nixpkgs_master": "nixpkgs_master",
         "npu-dictate": "npu-dictate",
         "pre-commit-hooks": "pre-commit-hooks",
-        "rust-overlay": "rust-overlay",
+        "rust-overlay": "rust-overlay_2",
         "spotify-player": "spotify-player",
         "zen-browser": "zen-browser"
       }
     },
     "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "hey-computer",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798014919,
+        "narHash": "sha256-4m/NAlL71jUFV8QtEXgkGdoc/516M5gFCFRbtz29cYs=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "cbb147b0c1ba528cf4cf888be59d4b236ed0c59f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rust-overlay_2": {
       "inputs": {
         "nixpkgs": [
           "nixpkgs"
