@@ -24,7 +24,7 @@ Special commands:
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
   wakeWatcher =
     if host.isDarwin
-    then "${pkgs.menubar-compat}/bin/menubar-compat signal 11 >/dev/null 2>&1 || true"
+    then helpers.menubarSignal 11
     else helpers.wakeHeyComputerWatcher;
 in {
   rofi-ask = helpers.mkScript {

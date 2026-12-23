@@ -146,7 +146,7 @@ away.
           if host.isDarwin
           then ''
             # Close all inherited pipe FDs so nixos-browser-host returns immediately
-            # instead of waiting for RofiDarwin to close.
+            # instead of waiting for DarwinShims to close.
             HEY_COMPUTER_ATTACH_FILE="''${ctx_file}"$'\n' \
               HEY_COMPUTER_PROMPT_PREFIX="$prompt_prefix" \
               nohup ${scripts.rofi-launch} ask </dev/null >/dev/null 2>&1 &

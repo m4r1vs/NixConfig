@@ -274,23 +274,12 @@ in {
         };
     in {
       home.packages = [
-        pkgs.rofi
         (pkgs.writeShellScriptBin "rofi-launch" ''exec ${scripts.rofi-launch} "$@"'')
         (pkgs.writeShellScriptBin "toggle-darkmode" ''exec ${scripts.custom-dark-light-theme} toggle "$@"'')
       ];
-      xdg.configFile."rofi-darwin/entries.json".text = builtins.toJSON {
+      # Read by DarwinShims, which also provides `rofi`, see darwin-shims.nix
+      xdg.configFile."darwin-shims/launcher.json".text = builtins.toJSON {
         entries = darwinEntries;
-      };
-      launchd.agents.rofi-darwin = {
-        enable = true;
-        config = {
-          ProgramArguments = [
-            "${pkgs.rofi}/Applications/RofiDarwin.app/Contents/MacOS/RofiDarwin"
-          ];
-          KeepAlive = true;
-          RunAtLoad = true;
-          ProcessType = "Interactive";
-        };
       };
     }))
     (mkIf host.isDesktop {

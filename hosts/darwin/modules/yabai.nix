@@ -50,22 +50,7 @@ with lib; let
     # yabai pads from the visible frame (below the menu bar, beside a shown
     # Dock); AppKit knows its insets per screen, matched to yabai by x and width
     read_insets() {
-      /usr/bin/osascript -l JavaScript -e '
-        ObjC.import("AppKit");
-        function run() {
-          const screens = $.NSScreen.screens, out = [];
-          for (let i = 0; i < screens.count; i++) {
-            const f = screens.objectAtIndex(i).frame, v = screens.objectAtIndex(i).visibleFrame;
-            out.push({
-              x: Math.round(f.origin.x), w: Math.round(f.size.width),
-              top: Math.ceil(f.origin.y + f.size.height - v.origin.y - v.size.height),
-              bottom: Math.ceil(v.origin.y - f.origin.y),
-              left: Math.ceil(v.origin.x - f.origin.x),
-              right: Math.ceil(f.origin.x + f.size.width - v.origin.x - v.size.width)
-            });
-          }
-          return JSON.stringify(out);
-        }' >"$insets.tmp" 2>/dev/null && mv "$insets.tmp" "$insets"
+      ${pkgs.darwin-shims}/bin/darwin-shims screen-insets >"$insets.tmp" 2>/dev/null && mv "$insets.tmp" "$insets"
     }
 
     # Prints, for every Space:
@@ -330,8 +315,7 @@ in {
             yabai -m rule --add app="^Riot Client$" manage=off
             yabai -m rule --add app="^System Settings$" manage=off
             yabai -m rule --add app="^League of Legends$" manage=off
-            yabai -m rule --add app="^RofiDarwin$" manage=off
-            yabai -m rule --add app="^MenubarCompat$" manage=off
+            yabai -m rule --add app="^DarwinShims$" manage=off
             yabai -m rule --add app="^mpv$" manage=off
 
             yabai -m rule --add app="^TV$" title="^.{3,}$" manage=off # match any Apple TV Window with more than 2 letters (should apply to the popout player)

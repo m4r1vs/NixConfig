@@ -21,7 +21,7 @@ with lib; let
     "custom/netbird" = {
       exec = "${scripts.netbird-vpn}";
       format = "{}";
-      # Own toggles refresh instantly via SIGRTMIN+10 (or menubar-compat signal 10)
+      # Own toggles refresh instantly via SIGRTMIN+10 (or `darwin-shims menubar signal 10`)
       signal = 10;
       interval = 60;
       exec-on-event = false;
@@ -84,18 +84,18 @@ with lib; let
   config.programs.configured.browser.resolved.all;
 in {
   options.programs.configured.waybar = {
-    enable = mkEnableOption "Wayland Statusbar (or MenubarCompat on macOS)";
+    enable = mkEnableOption "Wayland Statusbar (or DarwinShims menu bar items on macOS)";
     darwinModules = mkOption {
       type = types.listOf types.str;
       default =
         optional hasHeyComputer "custom/hey-computer"
         ++ optional hasNetbird "custom/netbird";
-      description = "List of status bar module IDs to render in the macOS menu bar via MenubarCompat.";
+      description = "List of status bar module IDs to render in the macOS menu bar via DarwinShims.";
     };
     darwinExtraSettings = mkOption {
       type = types.attrsOf types.anything;
       default = {};
-      description = "Additional or overridden module definitions for MenubarCompat on macOS.";
+      description = "Additional or overridden module definitions for the menu bar items on macOS.";
     };
     weatherLocation = mkOption {
       type = types.str;
@@ -179,27 +179,14 @@ in {
         on-click-right = "${scripts.rofi-launch} ask";
         on-click-right-label = "Ask Computer";
       });
-      home.packages = [
-        pkgs.menubar-compat
-      ];
-      xdg.configFile."menubar-compat/config.json".text = builtins.toJSON (
+      # Read by DarwinShims, see darwin-shims.nix
+      xdg.configFile."darwin-shims/menubar.json".text = builtins.toJSON (
         sharedModules
         // cfg.darwinExtraSettings
         // {
           modules = cfg.darwinModules;
         }
       );
-      launchd.agents.menubar-compat = {
-        enable = true;
-        config = {
-          ProgramArguments = [
-            "${pkgs.menubar-compat}/Applications/MenubarCompat.app/Contents/MacOS/MenubarCompat"
-          ];
-          KeepAlive = true;
-          RunAtLoad = true;
-          ProcessType = "Interactive";
-        };
-      };
     })
     (mkIf host.isDesktop {
       home.file.".config/waybar/style-light.css".text =

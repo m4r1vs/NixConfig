@@ -16,11 +16,11 @@
         netbird=/run/current-system/sw/bin/netbird
 
         # Waybar's custom/netbird module refreshes on SIGRTMIN+10; on macOS,
-        # MenubarCompat refreshes via its socket CLI.
+        # DarwinShims refreshes via its socket CLI.
         refresh_waybar() {
             ${
           if host.isDarwin
-          then "${pkgs.menubar-compat}/bin/menubar-compat signal 10 || true"
+          then helpers.menubarSignal 10
           else helpers.waybarSignal "RTMIN+10"
         }
         }

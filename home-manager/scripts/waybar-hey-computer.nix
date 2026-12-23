@@ -1,9 +1,9 @@
 /*
 Waybar custom/hey-computer module script (replaces custom/os-logo on hosts with
-hey-computer enabled, and backs MenubarCompat's custom/hey-computer item on macOS).
+hey-computer enabled, and backs the custom/hey-computer menu bar item of DarwinShims on macOS).
 
 Strictly display + hover-tooltip only (`watch` for Waybar, `once` / default for
-MenubarCompat):
+DarwinShims):
 - Needs attention: shows `󱚠` (with active count when > 1) and lists pending questions in tooltip
 - Speaking: shows `󰕾` (with active count when > 0)
 - Active/queued threads: animates through robot Nerd Font icons + active count with per-thread tooltip
@@ -43,7 +43,7 @@ in {
         wake_watcher() {
           ${
           if host.isDarwin
-          then "${pkgs.menubar-compat}/bin/menubar-compat signal 11 >/dev/null 2>&1 || true"
+          then helpers.menubarSignal 11
           else helpers.wakeHeyComputerWatcher
         }
         }

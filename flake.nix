@@ -139,14 +139,9 @@
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    rofi-darwin = {
-      # macOS-native Liquid Glass Rofi replacement
-      url = "gitlab:m4r1vs/RofiDarwin";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    menubar-compat = {
-      # macOS-native Waybar-compatible statusbar items
-      url = "gitlab:m4r1vs/MenubarCompat";
+    darwin-shims = {
+      # The macOS app behind rofi and the menu bar items, plus small native tools
+      url = "github:m4r1vs/DarwinShims";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

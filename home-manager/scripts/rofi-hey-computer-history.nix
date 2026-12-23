@@ -58,7 +58,7 @@ in {
         }}
         ${lib.optionalString host.isDarwin ''
           wake_watcher() {
-            ${pkgs.menubar-compat}/bin/menubar-compat signal 11 >/dev/null 2>&1 || true
+            ${helpers.menubarSignal 11}
           }
         ''}
 

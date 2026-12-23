@@ -32,7 +32,7 @@
   # 2. Prefix the displayed URL with U+2060 (Word Joiner, non-whitespace) so `fzf-v2` gives tab-name
   #    word starts `bonusBoundaryWhite` (10) while URL matches get `bonusBoundary` (8) / `Delimiter` (9),
   #    ensuring tab-name matches strictly outrank URL matches regardless of URL length.
-  # On macOS, RofiDarwin strips markup internally and does not implement the `display` row option.
+  # On macOS, DarwinShims strips markup internally and does not implement the `display` row option.
   jqRowExpr =
     if host.isDarwin
     then ''

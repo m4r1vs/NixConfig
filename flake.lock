@@ -131,6 +131,26 @@
         "type": "github"
       }
     },
+    "darwin-shims": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798012618,
+        "narHash": "sha256-ymQspriRxIS7hwiT/1/epFi7rULAXyrUZL2V0RMkhSE=",
+        "owner": "m4r1vs",
+        "repo": "DarwinShims",
+        "rev": "1ce268b0d78f277abf78d02d65945704c75a9ebe",
+        "type": "github"
+      },
+      "original": {
+        "owner": "m4r1vs",
+        "repo": "DarwinShims",
+        "type": "github"
+      }
+    },
     "disko": {
       "inputs": {
         "nixpkgs": [
@@ -536,26 +556,6 @@
         "type": "github"
       }
     },
-    "menubar-compat": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1793202081,
-        "narHash": "sha256-ZZVeI/9PE8/JjUo1lXGaqb8xWpwS9wB0oypHlyznMyM=",
-        "owner": "m4r1vs",
-        "repo": "MenubarCompat",
-        "rev": "9d522ac3a1db5f9f86e0bcd5977a13bdd3201861",
-        "type": "gitlab"
-      },
-      "original": {
-        "owner": "m4r1vs",
-        "repo": "MenubarCompat",
-        "type": "gitlab"
-      }
-    },
     "nix-amd-ai": {
       "inputs": {
         "flake-compat": "flake-compat_2",
@@ -827,32 +827,13 @@
         "type": "github"
       }
     },
-    "rofi-darwin": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1796745499,
-        "narHash": "sha256-yICQ9hqfGn+8QY2Kq6kHhjcSlYltX4RlN+dx/8G/0zM=",
-        "owner": "m4r1vs",
-        "repo": "RofiDarwin",
-        "rev": "2075fe03e7df00ad9fa1b443ce7559ad32107600",
-        "type": "gitlab"
-      },
-      "original": {
-        "owner": "m4r1vs",
-        "repo": "RofiDarwin",
-        "type": "gitlab"
-      }
-    },
     "root": {
       "inputs": {
         "agenix": "agenix",
         "browser-extension": "browser-extension",
         "comin": "comin",
         "dark-yazi": "dark-yazi",
+        "darwin-shims": "darwin-shims",
         "disko": "disko",
         "gitlab-mcp": "gitlab-mcp",
         "golazo": "golazo",
@@ -864,7 +845,6 @@
         "hyprland-which-key": "hyprland-which-key",
         "keypress-visualizer": "keypress-visualizer",
         "light-yazi": "light-yazi",
-        "menubar-compat": "menubar-compat",
         "nix-amd-ai": "nix-amd-ai",
         "nix-darwin": "nix-darwin",
         "nix-index-database": "nix-index-database",
@@ -873,7 +853,6 @@
         "nixpkgs_master": "nixpkgs_master",
         "npu-dictate": "npu-dictate",
         "pre-commit-hooks": "pre-commit-hooks",
-        "rofi-darwin": "rofi-darwin",
         "rust-overlay": "rust-overlay",
         "spotify-player": "spotify-player",
         "zen-browser": "zen-browser"

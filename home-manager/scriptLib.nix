@@ -87,8 +87,8 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   /*
   Shell helpers for logic that several scripts share. Each one is a string
   to interpolate into a script's text, in one of two shapes:
-  - a command (waybarSignal, wakeHeyComputerWatcher) that never fails, so it
-    is safe anywhere, including `sh -c` strings and strict scripts;
+  - a command (waybarSignal, menubarSignal, wakeHeyComputerWatcher) that never
+    fails, so it is safe anywhere, including `sh -c` strings and strict scripts;
   - a block of bash function definitions (hyprEnv, keyringState, …), to
     interpolate once before the functions are called. Functions keep the
     names the scripts already used.
@@ -145,6 +145,9 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   handle would kill (and Waybar then restarts the media module).
   */
   waybarSignal = signal: "${pkgs.procps}/bin/pkill -${signal} -x 'waybar|\\.waybar-wrapped' || true";
+
+  # Its macOS counterpart: refreshes the menu bar items with `signal = <number>`
+  menubarSignal = signal: "${pkgs.darwin-shims}/bin/darwin-shims menubar signal ${toString signal} >/dev/null 2>&1 || true";
 
   # Wakes `waybar-hey-computer watch`, so the module shows a change at once
   wakeHeyComputerWatcher = "${pkgs.procps}/bin/pkill -USR1 -f 'waybar-hey-computer watch' 2>/dev/null || true";
@@ -605,6 +608,6 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   lgUltragear = import ./lgUltragear.nix ({inherit lib;} // lib.optionalAttrs (lgModes != {}) {modes = lgModes;});
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
-  inherit solarTarget hyprEnv hyprLiveInstance waybarSignal wakeHeyComputerWatcher keyringState timeGreeting;
+  inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
   inherit rofiPlaceholder heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

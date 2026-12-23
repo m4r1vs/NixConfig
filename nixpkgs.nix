@@ -63,15 +63,15 @@ in {
           then prev.ghostty-bin
           else prev.ghostty;
 
+        darwin-shims =
+          if isDarwin
+          then inputs.darwin-shims.packages.${system}.default
+          else null;
+
         rofi =
           if isDarwin
-          then inputs.rofi-darwin.packages.${system}.default
+          then final.darwin-shims
           else prev.rofi;
-
-        menubar-compat =
-          if isDarwin
-          then inputs.menubar-compat.packages.${system}.default
-          else null;
 
         /*
         Temporary Fixes / Updates

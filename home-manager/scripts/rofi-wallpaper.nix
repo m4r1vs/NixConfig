@@ -5,13 +5,7 @@
   lib,
   host,
   ...
-}: let
-  # Writes the wallpaper store directly so "Show on all Spaces" stays on;
-  # see the docstring of the Python file.
-  setMacosWallpaper = pkgs.writers.writePython3 "set-macos-wallpaper" {
-    flakeIgnore = ["E501" "W503"];
-  } (builtins.readFile ./rofi-wallpaper/set_macos_wallpaper.py);
-in {
+}: {
   rofi-wallpaper = helpers.mkScript {
     name = "rofi-wallpaper";
     runtimeInputs = [pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.imagemagick];
@@ -102,7 +96,7 @@ in {
           # The AppleScript only reaches the active Space and turns "Show on
           # all Spaces" off, so it is just the fallback for when
           # WallpaperAgent rejects the edited store.
-          if ! ${setMacosWallpaper} "$WALLPAPER"; then
+          if ! ${pkgs.darwin-shims}/bin/darwin-shims set-wallpaper "$WALLPAPER"; then
             /usr/bin/osascript <<EOF
           tell application "System Events"
               set desktopCount to count of desktops
