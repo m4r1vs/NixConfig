@@ -22,7 +22,7 @@ in {
         */
 
         gitlab-mcp = prev.callPackage ./pkgs/gitlab-mcp.nix {
-          pkg = inputs.gitlab-mcp.packages.${system}.default;
+          src = inputs.gitlab-mcp;
         };
         golazo = inputs.golazo.packages.${system}.default;
         hyprland-which-key = inputs.hyprland-which-key.packages.${system}.default;

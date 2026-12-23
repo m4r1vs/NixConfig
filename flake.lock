@@ -330,17 +330,13 @@
       }
     },
     "gitlab-mcp": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
+      "flake": false,
       "locked": {
-        "lastModified": 1797694730,
-        "narHash": "sha256-1mXGoBeY84pka7q6Ms5gUDF6nn5YkR9ZxnrPZsYJ6e4=",
+        "lastModified": 1798046345,
+        "narHash": "sha256-skG+28tVpIGyn62A8JOgvRDvwT5momCodKRSdtPAj+4=",
         "owner": "zereight",
         "repo": "gitlab-mcp",
-        "rev": "1705065d67779608cb4f89a8bfe8fc837818f27c",
+        "rev": "42f9643a95be2bf7166729aa768fc0e82e92b060",
         "type": "github"
       },
       "original": {

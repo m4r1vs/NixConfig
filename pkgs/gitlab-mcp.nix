@@ -1,12 +1,31 @@
-{pkg}:
-# Upstream's flake keeps a stale npmDepsHash (last bumped 2026-10-25, package-lock.json
-# changed since). Only swap in the right hash while upstream still ships the stale one,
-# so a fixed upstream flake takes over on its own.
-if pkg.npmDeps.outputHash == "sha256-rxVqWV00i85MVaiRrNZ3PANu0htwv1N2h2KRdNLBh3M="
-then
-  pkg.overrideAttrs (oldAttrs: {
-    npmDeps = oldAttrs.npmDeps.overrideAttrs {
-      outputHash = "sha256-/jKqxbLxL4mSsBbzlGsaFXOK8aYihYm/+PZ7H8MeR4U=";
+{
+  lib,
+  buildNpmPackage,
+  importNpmLock,
+  nodejs_22,
+  src,
+}: let
+  packageJson = lib.importJSON "${src}/package.json";
+in
+  buildNpmPackage {
+    pname = "gitlab-mcp";
+    inherit (packageJson) version;
+    inherit src;
+
+    nodejs = nodejs_22;
+
+    # Upstream's flake ships an unmaintained npmDepsHash that breaks on every
+    # package-lock.json bump. Derive per-package fetches directly from
+    # package-lock.json integrity hashes instead.
+    npmDeps = importNpmLock {
+      npmRoot = src;
     };
-  })
-else pkg
+    inherit (importNpmLock) npmConfigHook;
+
+    meta = {
+      inherit (packageJson) description;
+      homepage = "https://github.com/zereight/gitlab-mcp";
+      license = lib.licenses.mit;
+      mainProgram = "zereight-mcp-gitlab";
+    };
+  }

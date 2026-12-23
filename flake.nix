@@ -31,9 +31,9 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     gitlab-mcp = {
-      # GitLab MCP server
+      # GitLab MCP server (built via importNpmLock; upstream flake's npmDepsHash is stale)
       url = "github:zereight/gitlab-mcp";
-      inputs.nixpkgs.follows = "nixpkgs";
+      flake = false;
     };
     hyprland-which-key = {
       # Show Hyprland keyboard shortcuts
