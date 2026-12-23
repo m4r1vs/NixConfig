@@ -192,8 +192,8 @@
           SECONDARY_COLOR_HEX="#a40000";
           ;;
         *)
-          PRIMARY_COLOR_HEX="#81913F"
-          SECONDARY_COLOR_HEX="#DB8C4B"
+          PRIMARY_COLOR_HEX="${systemArgs.theme.primaryColor.hex}"
+          SECONDARY_COLOR_HEX="${systemArgs.theme.secondaryColor.hex}"
           ;;
       esac
 
