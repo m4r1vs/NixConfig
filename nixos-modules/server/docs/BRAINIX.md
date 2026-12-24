@@ -21,7 +21,7 @@ See also:
 | **SSH Access** | **IAP-only** (`35.235.240.0/20` → TCP 22; zero public SSH) via `ssh brainix` |
 | **Backup Bucket** | `gs://nixner-hc-backups` (nightly `03:30`, `zstd \| age` public-key encrypted, 30-day lifecycle) |
 | **Alert Log Stream** | `projects/nixner/logs/brainix-alerts` + HTTPS uptime check `https://hc.niveri.dev/api/v1/auth/status` |
-| **OS Deployment** | `comin` polling `github:m4r1vs/NixConfig` (`main`), +2 retention, post-deploy GC, work-aware nightly reboot |
+| **OS Deployment** | `comin` polling `github:m4r1vs/NixConfig` (`deploy-brainix`, moved by CI), +2 retention, post-deploy GC, work-aware nightly reboot |
 | **Dedicated Users** | `hey-computer` (system user with `linger = true` for `systemd --user` + D-Bus Secret Service), `hc-sandbox` (unprivileged system user isolated under `hc-sandbox.slice`) |
 
 ---
@@ -38,16 +38,25 @@ See also:
 
 ---
 
-## Deploying Updates (`brainix` Closure Push)
+## Deploying Updates (`brainix`)
 
-`brainix` only has **2 vCPUs** (`nix.settings.max-jobs = 1`), so compiling Rust packages like `hey-computer` directly on the VM is very slow. Always build the `brainix` system closure locally on an `x86_64-linux` workstation (`worknix`/`desknix`) and copy it to `brainix` **before** pushing `NixConfig` `main` (so `comin` finds every store path already in `/nix/store` and switches immediately without compiling):
+Push `main`. CI builds the closure, uploads it to our cache and then moves `deploy-brainix`, which `comin` follows, so nothing is compiled on the 2 vCPUs of `brainix`. See [Nix Cache & CI Builds](./NIX-CACHE.md).
+
+```bash
+gh run watch
+nix develop -c ssh brainix 'comin status'
+```
+
+### Closure push (without CI)
+
+If GitHub or the cache is down, build the closure on an `x86_64-linux` workstation (`worknix`/`desknix`) and copy it over **before** moving the branch yourself. Otherwise `brainix` compiles everything (`nix.settings.max-jobs = 1`), which is very slow:
 
 ```bash
 cd ~/NixConfig
 nix build .#nixosConfigurations.brainix.config.system.build.toplevel --out-link /tmp/brainix-toplevel
 nix develop -c nix copy --no-check-sigs --to ssh-ng://brainix /tmp/brainix-toplevel
 rm -f /tmp/brainix-toplevel
-git push origin main
+git push origin main main:deploy-brainix
 nix develop -c ssh brainix 'sudo comin fetch && comin status'
 ```
 

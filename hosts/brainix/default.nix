@@ -140,7 +140,8 @@ in {
         {
           name = "origin";
           url = "https://github.com/m4r1vs/NixConfig.git";
-          branches.main.name = "main";
+          # Moved by CI once the closure is in our cache (.github/workflows/build.yml)
+          branches.main.name = "deploy-brainix";
         }
       ];
       retention = {

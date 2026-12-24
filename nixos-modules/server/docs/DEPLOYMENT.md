@@ -7,7 +7,7 @@ The server splits state and updates into **two independent deployment planes**:
 ```mermaid
 flowchart LR
   subgraph GitOps["OS & Infra Plane (GitOps)"]
-    NC["NixConfig (GitHub main)"] -->|"poll"| Comin["comin on nixner"]
+    NC["NixConfig (GitHub main)"] -->|"CI builds, moves deploy-nixner"| Comin["comin on nixner"]
     Comin -->|"switch + GC (+2 gens)"| NixOS["NixOS System (nginx, BIND, postgres, systemd)"]
   end
 
@@ -21,7 +21,7 @@ flowchart LR
   Unit -->|"http://unix:/run/site-<name>/server.sock"| Nginx["Nginx (TLS/ACME + Brotli)"]
 ```
 
-- **OS & Infrastructure (pull / GitOps):** Pushing to `NixConfig` `main` triggers [`comin`](https://github.com/nlewo/comin) on `nixner` to evaluate, build, and activate the new NixOS generation automatically.
+- **OS & Infrastructure (pull / GitOps):** Pushing to `NixConfig` `main` makes CI build the closure and move `deploy-nixner`. [`comin`](https://github.com/nlewo/comin) on `nixner` follows that branch, downloads the closure from [our cache](./NIX-CACHE.md) and activates it.
 - **Web Applications (push / CI):** App repositories are **not** flake inputs to `NixConfig`. Pushing to an app's default branch builds its Nix derivation in CI, copies the closure to `nixner` over SSH (`nix copy`), and switches its profile symlink via a restricted `deploy` wrapper.
 
 See also:

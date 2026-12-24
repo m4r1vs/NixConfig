@@ -52,7 +52,7 @@ Servers finish a running build and continue with the newest commit. Workstations
 git push origin main:deploy-brainix
 ```
 
-The server builds what the cache lacks. For brainix, see [the closure push](./BRAINIX.md#deploying-updates-brainix-closure-push) first, it has 2 vCPUs.
+The server builds what the cache lacks. For brainix, do [the closure push](./BRAINIX.md#closure-push-without-ci) first, it has 2 vCPUs.
 
 ### Add a host
 
@@ -65,6 +65,11 @@ ssh nixner 'systemctl status niks3 niks3-gc.timer; journalctl -u niks3 -n 50 --n
 curl -s https://nix-cache.niveri.dev/api/cache-stats | jq
 gcloud storage du -s gs://nixner-nix-cache
 ```
+
+### Pins
+
+`niks3 pins list` shows one pin per host, plus `npu-dictate-speaker-model`: upstream replaced that file (only its metadata changed), so the hash in npu-dictate no longer matches the download. The pin can go once npu-dictate fetches it from a fixed revision:
+`https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/a8055d6daef723a6a4ecf4de233708575bf4994f/wespeaker_en_voxceleb_CAM%2B%2B.onnx`
 
 ### The bucket grows too large
 
