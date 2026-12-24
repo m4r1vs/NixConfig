@@ -85,6 +85,11 @@ in {
           then final.darwin-shims-cli
           else prev.rofi;
 
+        obsidian =
+          if isDarwin
+          then prev.obsidian
+          else prev.callPackage ./pkgs/obsidian {inherit (prev) obsidian;};
+
         /*
         Temporary Fixes / Updates
         */
