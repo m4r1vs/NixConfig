@@ -40,7 +40,7 @@
   multiHostSkill = pkgs.writeTextDir "multi-host/SKILL.md" ''
     ---
     name: multi-host
-    description: Says which of Marius's devices (`worknix`, `desknix`, `nixbook`, the phone `s24`) is the right one for a job - Philips Hue on the home LAN, waking desktop Spotify Connect clients, desktop scripts, Meetovo Grafana metrics/logs over the work VPN, and ringing the phone or sending it a file. Read it with the `hosts` skill, which covers how to work on a machine.
+    description: Says which of Marius's devices (`worknix`, `desknix`, `nixbook`, his phone) is the right one for a job - Philips Hue on the home LAN, waking desktop Spotify Connect clients, desktop scripts, Meetovo Grafana metrics/logs over the work VPN, and ringing the phone or sending it a file. Read it with the `hosts` skill, which covers how to work on a machine.
     ---
 
     # Marius's Devices
@@ -55,7 +55,7 @@
       - Always on the home LAN: **Philips Hue** (`hue-lights` / `openhue`).
       - Desktop scripts: `voice-command`, `open-browser`, `spotify-ctl ensure-device --here`, `darkman`, `nixos-browser-ctl`.
     - **`nixbook`** (MacBook, `aarch64-darwin`): `open`, `pbcopy`, `yabai`, `netbird`, local coding sessions. Never run `darwin-rebuild`.
-    - **`s24`** (Galaxy S24 Ultra): use the `phone_*` tools of `hosts`. Only to ring the phone or to send it a file, run KDE Connect on `worknix` or `desknix`: `phone ring`, `phone share <path-or-url>`.
+    - **His phone** (Galaxy S24 Ultra, `mobile` in `<connected_hosts>`, now called `Marius' Phone`): use the `phone_*` tools of `hosts`. Only to ring the phone or to send it a file, run KDE Connect on `worknix` or `desknix`: `phone ring`, `phone share <path-or-url>`.
 
     `loc` in `<connected_hosts>`: `home` and `work` were recognised by the monitors or the network, `other` means not recognised, `nixbook` always says `mobile`.
   '';
@@ -935,7 +935,7 @@ in {
 
         ## Speech-recognition glossary
 
-        - **Hosts:** `brainix`, `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`, `s24`
+        - **Hosts:** `brainix`, `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`
         - **Projects:** `hey-computer`, `npu-dictate`, `NixConfig`, `hyprland-which-key`, `hyprland-macos-zoom`, `golazo`, `TerraTracker`, `JosisArt`
         - **Stack & terms:** NixOS, `nix-darwin`, Hyprland, Waybar, Rofi, Ghostty, Neovim, Yazi, Newsboat, reMarkable, `rmapi`, Bandcamp, NetBird, Galaxy Buds, HVV, SEV, `agy`, `swaync`, `Lumms`, `Törnqvist`, `Fantano`, `theneedledrop`
 
