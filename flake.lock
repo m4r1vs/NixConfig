@@ -353,11 +353,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796158191,
-        "narHash": "sha256-4rEzTdusyFcnetfaeTI5qfBM9yiw3Ap+LwIZGwlIzI4=",
+        "lastModified": 1798126119,
+        "narHash": "sha256-UcpUqrhTFUx7aig4tw3y5PoK18jAKWA8mBxkNXDbHgc=",
         "owner": "m4r1vs",
         "repo": "golazo",
-        "rev": "c4dbe493c467aa3d5b278c2246e57d635aa981eb",
+        "rev": "9f79a0ea068f16fc77a97c65640aae06f9b40ab1",
         "type": "github"
       },
       "original": {
@@ -904,11 +904,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796319705,
-        "narHash": "sha256-4g3NmAHBNwO3cT5Or5NO9TxujF/7NdRihKzgZZk8y8E=",
+        "lastModified": 1798126626,
+        "narHash": "sha256-/xNbEn/gfv9YqGN2Gg4G/fB/cfvwmd8SMuaBZCF16Jg=",
         "owner": "m4r1vs",
         "repo": "spotify-player",
-        "rev": "a92fe692038d1d24e723dddf3f5f53732160f34a",
+        "rev": "39a7f4a646996637e3a0b4f046d94d248e081560",
         "type": "github"
       },
       "original": {
