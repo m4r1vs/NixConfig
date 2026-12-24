@@ -24,6 +24,10 @@ jobs:
       # A closure of a workstation does not fit on the disk otherwise
       - uses: wimpysworld/nothing-but-nix@b2574ec1cf1462bee0a34de0fb6ff11ad3c43cb2 # v12
         if: runner.os == 'Linux'
+        with:
+          # In the foreground: it empties the tool cache, which is where
+          # niks3-action installs the uploader.
+          witness-carnage: true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -38,7 +42,9 @@ jobs:
           PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
         run: |
           printf 'machine nix-cache.niveri.dev\nlogin nix\npassword %s\n' "$PASSWORD" |
-            sudo install -o "$USER" -m 0400 /dev/stdin /etc/nix/netrc
+            sudo sh -c 'umask 077; cat >/etc/nix/netrc'
+          sudo chown "$USER" /etc/nix/netrc
+          sudo mkdir -p -m 0777 "$RUNNER_TOOL_CACHE"
       # Uploads every finished build, also when the job fails or is cancelled
       - uses: Mic92/niks3-action@53fc4d8be8e7f3693e1a6be91eede40590b0d1d2 # v1.12.0
         id: niks3
