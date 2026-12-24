@@ -47,11 +47,12 @@ There is also a concept of primary and secondary color. These are defined per-wa
 
 ## Server
 
-Server modules (push-deployed Bun/SvelteKit sites, Bind DNS, ACME, binary cache, GitLab Runners, Minecraft) are defined in `./nixos-modules/server/` and deployed on `nixner` (GCP, managed via `comin` GitOps):
+Server modules (push-deployed Bun/SvelteKit sites, Bind DNS, ACME, Nix cache, GitLab Runners, Minecraft) are defined in `./nixos-modules/server/` and deployed on `nixner` (GCP, managed via `comin` GitOps):
 
 - [Deployment & Server Architecture](./nixos-modules/server/docs/DEPLOYMENT.md)
 - [Hosting Bun/SvelteKit Apps (`bun-sites`)](./nixos-modules/server/docs/BUN-APPS.md)
 - [PostgreSQL & GCS Backups](./nixos-modules/server/docs/POSTGRES.md)
+- [Nix Cache & CI Builds](./nixos-modules/server/docs/NIX-CACHE.md)
 - [Centralized `hey-computer` server (`brainix`)](./nixos-modules/server/docs/BRAINIX.md)
 - [Off-Host Alerting & Billing Protection (`nixner`)](./nixos-modules/server/docs/ALERTING.md)
 

@@ -26,6 +26,7 @@ flowchart LR
 
 See also:
 - [Hosting Bun/SvelteKit Apps (`bun-sites`)](./BUN-APPS.md) — module options, Nix packaging patterns, and onboarding a new site
+- [Nix Cache & CI Builds](./NIX-CACHE.md) — CI builds every closure, private cache on Cloud Storage
 - [PostgreSQL & GCS Backups](./POSTGRES.md) — database layout, peer auth, automated backups, and restore runbooks
 - [Off-Host Alerting & Billing Protection](./ALERTING.md) — GCP Cloud Monitoring uptime checks, log-based alerts, egress spike alerts, and billing budget
 
@@ -44,7 +45,7 @@ See also:
 | [`hosts/nixner/sites.nix`](../../../hosts/nixner/sites.nix) | Push-deployed Bun/SvelteKit sites via [`bun-sites.nix`](../services/bun-sites.nix) |
 | [`hosts/nixner/postgres.nix`](../../../hosts/nixner/postgres.nix) | Pinned PostgreSQL 18 (Unix socket only), app system users, and daily zstd backups uploaded to GCS |
 
-Reusable server modules live in [`nixos-modules/server/`](../). `nixner` currently enables `configured.server` (OpenSSH key-only on port 22, `fail2ban`, `pkgs.ghostty.terminfo`), `configured.server.services.bind`, and `configured.server.services.bun-sites`. Other reusable modules (`cache.nix`, `acme.nix`, `gitlab-runner.nix`, `minecraft.nix`) remain available but are not currently enabled on `nixner`.
+Reusable server modules live in [`nixos-modules/server/`](../). `nixner` currently enables `configured.server` (OpenSSH key-only on port 22, `fail2ban`, `pkgs.ghostty.terminfo`), `configured.server.services.bind`, and `configured.server.services.bun-sites`. Other reusable modules (`acme.nix`, `gitlab-runner.nix`, `minecraft.nix`) remain available but are not currently enabled on `nixner`.
 
 ---
 
