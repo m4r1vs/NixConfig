@@ -4,6 +4,7 @@ let
   desknix = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIA8y3pICsx5j+ZhbMc1/R9ouxLWIo5K8nCcNQqfGapg";
   nixbook = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG+pbZ5F6Pc8I+5kAYrMO1r9FoUNI7BSfrfrxd9kDNYC";
   brainix = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDqkIX9ogJ+FSrGls3pa1iq1kw7OsyhWdia51sefVPpq";
+  nixner = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA0aIPE4+o4/VWVQKEpa9wLa7cSXHklXstx2E+UoUPks";
   worknixKeys = [
     marius
     worknix
@@ -49,6 +50,15 @@ in {
   "brainix-keyring-password.age".publicKeys = [
     marius
     brainix
+  ];
+  # CouchDB of the Obsidian vault sync, see nixos-modules/server/docs/LIVESYNC.md
+  "couchdb-admin.age".publicKeys = [
+    marius
+    nixner
+  ];
+  "couchdb-livesync-password.age".publicKeys = [
+    marius
+    nixner
   ];
   # Shared multi-mic wakeword head (hey_puter) + per-host speaker voiceprints for npu-dictate.
   "npu-dictate-hey-puter.onnx.age".publicKeys = wakewordKeys;
