@@ -14,6 +14,7 @@ in {
 
   configured = {
     laptop.enable = true;
+    nixCache.enable = true;
     desktop = {
       enable = true;
       windowManagers = {

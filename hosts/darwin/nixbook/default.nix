@@ -5,8 +5,11 @@
 }: let
   hasGitlabPat = builtins.pathExists ../../../secrets/gitlab-pat.age;
 in {
-  configured.darwin.enable = true;
-  configured.codeSigning.enable = true;
+  configured = {
+    darwin.enable = true;
+    codeSigning.enable = true;
+    nixCache.enable = true;
+  };
 
   homebrew.casks = [
     "middleclick"

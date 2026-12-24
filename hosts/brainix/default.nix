@@ -180,6 +180,7 @@ in {
   };
 
   configured = {
+    nixCache.enable = true;
     geminiKeyProxy = lib.mkIf hasGeminiKey {
       enable = true;
       keyFile = config.age.secrets.gemini-api-key.path;

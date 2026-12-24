@@ -111,8 +111,9 @@ in {
     postDeploymentCommand = cominPostDeployHook;
   };
 
-  configured.server = {
-    enable = true;
+  configured = {
+    nixCache.enable = true;
+    server.enable = true;
   };
 
   boot.loader = {

@@ -10,6 +10,7 @@
   ];
 
   configured = {
+    nixCache.enable = true;
     nvidia.enable = true;
     razer.enable = true;
     openrgb = {

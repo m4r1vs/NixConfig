@@ -28,8 +28,10 @@ in {
       # Never let the cache hold up a rebuild: build what cannot be downloaded,
       # and give up early on a server that is down or hangs.
       fallback = true;
+      # With the default of 5 attempts, one that hangs costs over 100 seconds.
       connect-timeout = 5;
-      stalled-download-timeout = 20;
+      stalled-download-timeout = 10;
+      download-attempts = 3;
       # A path that CI has not uploaded yet may be there a minute later
       narinfo-cache-negative-ttl = 60;
     };
