@@ -309,7 +309,6 @@ in {
     mcp-nixos
     newsboat
     nodejs_22
-    obsidian-headless
     poppler-utils
     rmapi
     signal-cli
