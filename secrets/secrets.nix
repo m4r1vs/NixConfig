@@ -21,6 +21,10 @@ let
     nixbook
     brainix
   ];
+  nixCacheServerKeys = [
+    marius
+    nixner
+  ];
 in {
   "hey-computer-memory.age".publicKeys = worknixKeys;
   "hey-computer-notification-senders.age".publicKeys = worknixKeys;
@@ -68,6 +72,21 @@ in {
   "couchdb-livesync-password.age".publicKeys = [
     marius
     nixner
+  ];
+  # Nix cache (niks3), see nixos-modules/server/docs/NIX-CACHE.md
+  "nix-cache-s3-access-key.age".publicKeys = nixCacheServerKeys;
+  "nix-cache-s3-secret-key.age".publicKeys = nixCacheServerKeys;
+  "nix-cache-api-token.age".publicKeys = nixCacheServerKeys;
+  "nix-cache-signing-key.age".publicKeys = nixCacheServerKeys;
+  "nix-cache-htpasswd.age".publicKeys = nixCacheServerKeys;
+  # Read-only password for the cache, on every host that uses it
+  "nix-cache-netrc.age".publicKeys = [
+    marius
+    nixner
+    brainix
+    worknix
+    desknix
+    nixbook
   ];
   # Shared multi-mic wakeword head (hey_puter) + per-host speaker voiceprints for npu-dictate.
   "npu-dictate-hey-puter.onnx.age".publicKeys = wakewordKeys;
