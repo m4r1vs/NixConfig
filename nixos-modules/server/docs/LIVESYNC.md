@@ -26,14 +26,25 @@ Never run Obsidian Sync, or any other sync, on the same vault.
 1. On a working device, run *Self-hosted LiveSync: Copy settings as a new Setup URI* and choose a passphrase for it.
 2. On the new device, create an **empty** vault called `Marius' Remote Vault` (scripts and `obsidian://` links depend on the name), turn off the core plugin *Sync*, then install and enable *Self-hosted LiveSync*.
 3. Choose *I am adding a device to an existing synchronisation setup* → *Use a Setup URI*, then *Overwrite all with remote files*.
-4. When it is done, pick *Periodic* in Sync Settings → Synchronization Method (30 s, plus on save, on file open and on start). A Fetch leaves all of them off.
+4. When it is done, open Sync Settings, choose the preset *Periodic w/ batch* and press *Apply*, then turn on *Sync on Save*. A Fetch leaves all automatic syncing off, so without this step nothing syncs, although the plugin looks finished.
 5. Turn on Hidden File Sync with *Fetch* (General Settings → Advanced features, then Sync Settings → Hidden Files), and restart Obsidian.
 
 ## The first device, or starting over
 
 `hosts/nixner/livesync-setup-uri.sh <file>` writes a Setup URI with a new encryption passphrase. It is valid until the end of a fixed seven-day window. Keep the passphrase and the ID recovery code in the password manager.
 
-On the first device choose *adding a device* as well, then *Compare time and take newer*, keep the local files, and *Use this device's settings*. Turn on Hidden File Sync with *Overwrite* there.
+**Let the CLI connect to a new database first.** The plugin (1.0.58) creates it without the marker for normalised path names, and then refuses its own Fetch without a message: `flag_fetch.md` stays in the vault and nothing is uploaded. The CLI sets the marker:
+
+```bash
+D=$(mktemp -d) && mkdir "$D/db" "$D/vault"
+cli=(nix run ~/NixConfig#nixosConfigurations.brainix.pkgs.livesync-cli -- "$D/db" --settings "$D/settings.json" --vault "$D/vault")   # on x86_64-linux
+"${cli[@]}" setup '<Setup URI>'
+"${cli[@]}" fetch --force --write-settings
+```
+
+Then choose *adding a device* on the first device as well, *Compare time and take newer*, keep the local files, and follow step 4 above. Run *Sync now* and leave Obsidian open until the upload is done (about 10 minutes for 370 MB). Turn on Hidden File Sync with *Overwrite* there.
+
+To check the upload, fetch it into an empty vault with the commands above and compare checksums.
 
 ## brainix
 
