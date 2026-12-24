@@ -1,6 +1,6 @@
 # Nix Cache & CI Builds (`nix-cache.niveri.dev`)
 
-GitHub Actions builds the closures of our hosts on every push to `main` and uploads them to a private cache. `comin` deploys a server only once its closure is there, and `rebuild` on a workstation downloads what it would otherwise compile.
+GitHub Actions builds the closures of our servers on every push to `main`, those of our workstations once a night, and uploads them to a private cache. `comin` deploys a server only once its closure is there, and `rebuild` on a workstation downloads what it would otherwise compile.
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,8 @@ flowchart LR
 | [`hosts/nixner/nix-cache.nix`](../../../hosts/nixner/nix-cache.nix) | niks3 server, garbage collection, nginx with the read password |
 | [`hosts/nixner/gcp-nix-cache/apply.sh`](../../../hosts/nixner/gcp-nix-cache/apply.sh) | Bucket, service account and HMAC key (idempotent) |
 | [`hosts/nix-cache.nix`](../../../hosts/nix-cache.nix) | `configured.nixCache.enable`, the client side |
-| [`.github/workflows/build.yml`](../../../.github/workflows/build.yml) | Which hosts are built, and on which runner |
+| [`.github/workflows/build.yml`](../../../.github/workflows/build.yml) | Which servers are built on every push |
+| [`.github/workflows/workstations.yml`](../../../.github/workflows/workstations.yml) | Which workstations are built every night, and on which runner |
 | [`ci/`](../../../ci) | The scripts these jobs run |
 
 ## `rebuild` never depends on the pipeline
@@ -56,7 +57,7 @@ The server builds what the cache lacks. For brainix, do [the closure push](./BRA
 
 ### Add a host
 
-Add its host key to `nix-cache-netrc.age` in `secrets/secrets.nix` and rekey, set `configured.nixCache.enable = true`, and add it to the matrix in `build.yml`.
+Add its host key to `nix-cache-netrc.age` in `secrets/secrets.nix` and rekey, set `configured.nixCache.enable = true`, and add it to the matrix in `build.yml` (server) or `workstations.yml`.
 
 ### Inspect
 
@@ -84,6 +85,7 @@ ssh nixner 'sudo systemctl stop niks3.socket niks3 && sudo -u postgres dropdb ni
 gcloud storage rm --recursive "gs://nixner-nix-cache/**"
 ssh nixner 'sudo systemctl restart postgresql-setup && sudo systemctl start niks3.socket niks3'
 gh workflow run build.yml
+gh workflow run workstations.yml
 ```
 
 ### Rotate credentials

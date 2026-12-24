@@ -1,6 +1,6 @@
-# Builds the closures of our hosts and uploads them to our Nix cache, see
-# nixos-modules/server/docs/NIX-CACHE.md. Never for pull requests: every host
-# trusts what is in that cache.
+# Builds the closures of our servers on every push and uploads them to our Nix
+# cache, see nixos-modules/server/docs/NIX-CACHE.md. Never for pull requests:
+# every host trusts what is in that cache. workstations.yml does the others.
 name: Build
 
 on:
@@ -16,25 +16,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {host: brainix, runner: ubuntu-24.04, server: true}
-          - {host: nixner, runner: ubuntu-24.04, server: true}
-          - {host: worknix, runner: ubuntu-24.04, server: false}
-          - {host: desknix, runner: ubuntu-24.04, server: false}
-          - {host: nixbook, runner: macos-26, server: false}
+        host: [brainix, nixner]
     # Covers build and advance, so an older run cannot move the branch after a
-    # newer one. Servers finish what they build and then continue with the
-    # newest commit, workstations start over with it right away.
+    # newer one. A running build finishes, then the newest commit follows.
     concurrency:
       group: build-${{ matrix.host }}
-      cancel-in-progress: ${{ !matrix.server }}
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
     uses: ./.github/workflows/build-host.yml
     with:
       host: ${{ matrix.host }}
-      runner: ${{ matrix.runner }}
-      server: ${{ matrix.server }}
+      runner: ubuntu-24.04
+      server: true
     secrets:
       NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}

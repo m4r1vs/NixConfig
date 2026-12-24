@@ -1,0 +1,41 @@
+# Builds the closures of our workstations once a night and uploads them to our
+# Nix cache, see nixos-modules/server/docs/NIX-CACHE.md. Not on every push: each
+# run downloads several GiB from nixner, which costs money. To build one now:
+# gh workflow run workstations.yml -f host=worknix
+name: Build workstations
+
+on:
+  schedule:
+    # UTC, ahead of niks3-gc on nixner (05:15 there)
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      host:
+        type: choice
+        options: [all, worknix, desknix, nixbook]
+        default: all
+
+permissions: {}
+
+jobs:
+  host:
+    name: ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON((inputs.host || 'all') == 'all' && '["worknix", "desknix", "nixbook"]' || format('["{0}"]', inputs.host)) }}
+    concurrency:
+      group: build-${{ matrix.host }}
+      cancel-in-progress: true
+    # contents: write is only used by the advance job, which is skipped here,
+    # but a caller has to grant all that the called workflow asks for
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/build-host.yml
+    with:
+      host: ${{ matrix.host }}
+      runner: ${{ matrix.host == 'nixbook' && 'macos-26' || 'ubuntu-24.04' }}
+      server: false
+    secrets:
+      NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
