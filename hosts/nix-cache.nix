@@ -1,0 +1,37 @@
+/*
+Uses the private Nix cache on nixner (nixos-modules/server/docs/NIX-CACHE.md),
+which CI fills with the closures of our hosts.
+
+It only ever saves work: whatever is missing there, or all of it while the
+cache is unreachable, is built locally. Off by default, since a host needs its
+key in secrets/secrets.nix to read the password.
+*/
+{
+  lib,
+  config,
+  ...
+}:
+with lib; let
+  cfg = config.configured.nixCache;
+in {
+  options.configured.nixCache.enable = mkEnableOption "the private Nix cache on nixner";
+
+  config = mkIf cfg.enable {
+    age.secrets.nix-cache-netrc.file = ../secrets/nix-cache-netrc.age;
+
+    nix.settings = {
+      substituters = ["https://nix-cache.niveri.dev"];
+      trusted-public-keys = ["nix-cache.niveri.dev-1:0Ivv1AxCrMynK5MvDvjzNnRBWghzVUbVYeAqQq1ZzUk="];
+      netrc-file = config.age.secrets.nix-cache-netrc.path;
+      # NixOS marks the system itself and its unit files as "always build here"
+      always-allow-substitutes = true;
+      # Never let the cache hold up a rebuild: build what cannot be downloaded,
+      # and give up early on a server that is down or hangs.
+      fallback = true;
+      connect-timeout = 5;
+      stalled-download-timeout = 20;
+      # A path that CI has not uploaded yet may be there a minute later
+      narinfo-cache-negative-ttl = 60;
+    };
+  };
+}

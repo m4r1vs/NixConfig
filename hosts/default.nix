@@ -11,6 +11,7 @@ with lib; let
 in {
   imports = [
     ./host.nix
+    ./nix-cache.nix
     ../home-manager
   ];
 
@@ -32,17 +33,15 @@ in {
           "@admin"
         ];
         # trusted-substituters only allowlists caches; this list is what gets queried.
-        # TODO: add https://nix-cache.niveri.dev once configured.server.services.cache is re-enabled on nixner.
+        # Our own cache is added by configured.nixCache.enable (./nix-cache.nix).
         substituters = [
           "https://nix-community.cachix.org"
         ];
         trusted-substituters = [
           "https://nix-community.cachix.org"
-          "https://nix-cache.niveri.dev"
         ];
         trusted-public-keys = [
           "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-          "nix-cache.niveri.dev:jg3SW6BDJ0sNlPxVu7VzXo3IYa3jKNUutfbYpcKSOB8="
         ];
       };
     }
