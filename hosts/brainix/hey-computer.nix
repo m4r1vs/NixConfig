@@ -40,33 +40,24 @@
   multiHostSkill = pkgs.writeTextDir "multi-host/SKILL.md" ''
     ---
     name: multi-host
-    description: Says which of Marius's machines (`worknix`, `desknix`, `nixbook`) is the right one for a job - Philips Hue on the home LAN, KDE Connect, waking desktop Spotify Connect clients, desktop scripts, and Meetovo Grafana metrics/logs over the work VPN. Read it with the `hosts` skill, which covers how to work on a machine.
+    description: Says which of Marius's devices (`worknix`, `desknix`, `nixbook`, the phone `s24`) is the right one for a job - Philips Hue on the home LAN, waking desktop Spotify Connect clients, desktop scripts, Meetovo Grafana metrics/logs over the work VPN, and ringing the phone or sending it a file. Read it with the `hosts` skill, which covers how to work on a machine.
     ---
 
-    # Marius's Machines
+    # Marius's Devices
 
-    You are running centrally on **`brainix`** (headless GCP NixOS server). Marius's workstations connect outbound as **Host Nodes**. How to work on them (`host_ask`, files, commands, what to do when one does not answer) is in the `hosts` skill. This skill says which machine is good for what.
+    You run on **`brainix`** (headless GCP NixOS server). `<connected_hosts>` shows which devices are online; call `list_hosts` only for a fresh state.
 
-    ## Host Inventory & Capability Map
+    - **`worknix`** (NixOS laptop, Hyprland, work and personal):
+      - Work **NetBird VPN**. `brainix` has no route to Grafana on purpose (`SEC-6`), so Grafana, VictoriaLogs and Prometheus queries always go through `worknix` (`host_exec`, `host_ask` or a `local:worknix` coding session). When it is offline, say that Grafana needs `worknix` online on NetBird.
+      - Desktop scripts: `voice-command`, `open-browser`, `open-yazi`, `caffeinate`, `toggle-zen`, `nightlight`, `powermode`, `darkman`, `netbird-vpn`, `spotify-ctl ensure-device --here` (wakes its Spotify Connect client), `nixos-browser-ctl` / `hey-computer browser`, `remarkable-ctl stream`.
+      - Philips Hue (`hue-lights` / `openhue`) while it is on the home LAN.
+    - **`desknix`** (NixOS desktop at home, Hyprland, Nvidia GPU):
+      - Always on the home LAN: **Philips Hue** (`hue-lights` / `openhue`).
+      - Desktop scripts: `voice-command`, `open-browser`, `spotify-ctl ensure-device --here`, `darkman`, `nixos-browser-ctl`.
+    - **`nixbook`** (MacBook, `aarch64-darwin`): `open`, `pbcopy`, `yabai`, `netbird`, local coding sessions. Never run `darwin-rebuild`.
+    - **`s24`** (Galaxy S24 Ultra): use the `phone_*` tools of `hosts`. Only to ring the phone or to send it a file, run KDE Connect on `worknix` or `desknix`: `phone ring`, `phone share <path-or-url>`.
 
-    - **`worknix`** *(NixOS Linux, Hyprland, Ryzen AI laptop — primary work + personal laptop)*:
-      - Full work **NetBird VPN** (`grafana.tools.meetovo.dev`, Dex, internal Meetovo services — **`brainix` intentionally has NO Grafana MCP / L3 NetBird route (`SEC-6`)**, so always delegate Grafana / VictoriaLogs / Prometheus queries to `worknix` via `hosts/host_exec` or a `local:worknix` coding session when `worknix` is online!).
-      - Desktop scripts (`voice-command`, `open-browser`, `open-yazi`, `caffeinate`, `toggle-zen`, `nightlight`, `powermode`, `darkman`, `netbird-vpn`, `phone` KDE Connect, `spotify-ctl ensure-device --here` to wake desktop Spotify Connect playback, `hue-lights` / `openhue` when on home LAN, `nixos-browser-ctl` / `hey-computer browser`, `remarkable-ctl stream`).
-      - Local Supertonic 3 TTS + GTK4 `hey-computer-viewer` + local coding sessions (`local:worknix`).
-    - **`desknix`** *(NixOS Linux, Hyprland, home desktop GPU)*:
-      - Home LAN **Philips Hue** (`hue-lights` / `openhue`) even when `worknix` is away/asleep.
-      - Desktop scripts (`voice-command`, `open-browser`, `spotify-ctl ensure-device --here`, `phone` KDE Connect, `darkman`, `nixos-browser-ctl`).
-      - Local Supertonic 3 TTS + GTK4 `hey-computer-viewer` + local coding sessions (`local:desknix`).
-    - **`nixbook`** *(macOS `aarch64-darwin`, Apple Silicon)*:
-      - macOS native tools (`open`, `pbcopy`, `yabai`, `netbird`), local coding sessions (`local:nixbook`).
-      - `darwin-rebuild` is off-limits.
-
-    ## Routing Rules
-
-    1. **Check `hosts/list_hosts` first** when a task requires workstation-local state (desktop apps, clipboard, open browser tabs, Philips Hue on home LAN, KDE Connect phone actions, local desktop MPRIS audio, or Meetovo Grafana).
-    2. **Spotify runs directly on `brainix`:** Spotify Web API playback control, search, queueing, likes, lyrics, taste lookups, and active Spotify Connect device transfers run directly on `brainix` via the `spotify` skill (`spotify_player` + `spotify-ctl`). Only use `hosts/host_exec` on an online workstation when **no** Spotify Connect device is active and you need to wake that workstation's desktop Spotify Connect client.
-    3. **Origin affinity:** If the user asked from a specific Host Node (see `[Origin context]`), default desktop/clipboard/browser/URL actions to that originating host unless the user names another host.
-    4. **Grafana delegation (`SEC-6`):** `brainix` has strict GitLab-only NetBird containment. For Grafana metrics, dashboards, alerts, or VictoriaLogs queries, check if `worknix` is online via `hosts/list_hosts` and delegate there; if `worknix` is offline, tell Marius clearly that Grafana requires `worknix` to be online on NetBird.
+    `loc` in `<connected_hosts>`: `home` and `work` were recognised by the monitors or the network, `other` means not recognised, `nixbook` always says `mobile`.
   '';
 
   spotifySkill = pkgs.writeTextDir "spotify/SKILL.md" ''
@@ -250,6 +241,30 @@
     2. On workdays, launch one read-only research subagent (`invoke_subagent`, `TypeName: "research"`) scoped strictly to `linear` and `gitlab` MCP tools for today's Linear and GitLab (`m4r1vs`) updates.
     3. Write 2–3 calm factual reflection sentences + non-empty `##` subsections (`## Accomplished`, `## Work & Reviews`, `## Carried Over & Open Loops`) using **plain `- ` bullets only — NEVER `- [ ]` checkboxes**.
     4. Pipe the body into `hey-computer-proactive write-evening-wrapup --date "$(date +%Y-%m-%d)" --source on-demand`.
+  '';
+
+  dailyNotesSkill = pkgs.writeTextDir "daily-notes/SKILL.md" ''
+    ---
+    name: daily-notes
+    description: Layout of Marius's Obsidian daily notes (`Journal/YYYY-MM-DD.md`), where a TODO belongs, and his calendars and check-in script for day plans. Read it before reading or editing a daily note, adding a TODO, or planning the day (with the `day-plan` skill).
+    ---
+
+    # Daily Notes & Day-Plan Settings
+
+    ## `${vaultDir}/Journal/YYYY-MM-DD.md`
+
+    1. YAML frontmatter: `journal: Journal`, `journal-date: YYYY-MM-DD`.
+    2. `# Gedanken`: his own journal text. Never write there.
+    3. `# TODOs`, with up to six sections: `## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`. Only those that have TODOs are there; add a missing one when you need it. They hold `- [ ]` items, with sub-TODOs indented by a tab (`\t`). `- [>]` was carried over to a later note and is not open.
+    4. `## Day Plan`, `# Morning Brief`, `# Evening Wrap-Up`. The last two have plain `- ` bullets only, never `- [ ]`.
+
+    - An undated TODO goes under the matching section of today's note, by default `## Personal`. Never append it to the end of the file.
+    - Edit the files directly. `livesync-cli` syncs them within a minute.
+
+    ## Settings for the `day-plan` skill
+
+    - Work blocks go on `marius@meetovo.de` (`opaque`, `Focus: ` prefix, inside `work_windows`), personal blocks on `marius.niveri@gmail.com`.
+    - Check-in script: `--script "${proactiveCli} collect-day-plan-checkin <slot>"`.
   '';
 
   hcSecret = file: {
@@ -555,6 +570,7 @@ in {
         newsboatSkill
         coffeeSkill
         eveningWrapupSkill
+        dailyNotesSkill
         "${hcPkg}/share/hey-computer/skills/gh"
         "${hcPkg}/share/hey-computer/skills/yt-dlp"
       ];
@@ -902,40 +918,24 @@ in {
         - Friendly, concise, lightly humorous; never sycophantic — push back directly when wrong. Keep voice answers brief.
         - Reply in German (with English tech terms) only when asked in German; otherwise English.
 
-        ## Centralized server & multi-host routing
+        ## Conventions & accounts
 
-        - You run centrally on `brainix` (headless GCP NixOS server) with continuous bidirectional Obsidian sync (`${vaultDir}`) and a strictly read-only WhatsApp/Signal bridge.
-        - Spotify Web API control (`spotify` skill: `spotify-ctl` / `spotify_player`, `random-album-of-the-day`) runs directly on `brainix`; only use `hosts/host_exec` on a workstation when waking a desktop Spotify Connect client because no Connect device is currently active.
-        - Use `hosts/*` MCP tools (`multi-host` skill) whenever a request needs workstation-local state or tools (`worknix`, `desknix`, `nixbook`): desktop apps, clipboard, open browser tabs, Philips Hue on home LAN, waking a desktop Spotify Connect client, KDE Connect phone actions, or Meetovo **Grafana** (delegated exclusively to `worknix` per `SEC-6`).
-        - Never invoke `hosts/host_exec` on automated or scheduled turns (`SEC-4`).
-
-        ## Conventions, locale & tools
-
-        - Metric (°C, km, m, kg, L), 24-hour clock, default Hamburg, Germany (CET/CEST). Stack: NixOS, `nix-darwin`, Neovim, Obsidian, Spotify, Google Workspace.
-        - Domain skills: `spotify` (`spotify-ctl` / `spotify_player`, Album of the Day), `weather` (`brightsky`), `transit` (HVV/DB), `golazo` (football), `newsboat` (RSS/YouTube), `coffee` (Törnqvist → Obsidian), `evening-wrapup`, `multi-host`, `defuddle`, `gh`, `yt-dlp`.
-        - `google-workspace` MCP: Calendar, **personal** Gmail, Contacts, Drive, and **personal** Tasks (`marius.niveri@gmail.com`). Always pass `user_google_email` (`marius.niveri@gmail.com` or `marius@meetovo.de`).
+        - You run on `brainix`. Read the `multi-host` skill before you use one of Marius's computers for Philips Hue, Grafana or a desktop script: it says which one can do it.
+        - Metric (°C, km, m, kg, L), 24-hour clock, default Hamburg, Germany (CET/CEST).
+        - `google-workspace` MCP: Calendar, **personal** Gmail, Contacts, Drive, and **personal** Tasks. Always pass `user_google_email` (`marius.niveri@gmail.com` or `marius@meetovo.de`).
         - **Work email (`marius@meetovo.de` — Strato via Slack, read-only):** Never call Gmail for `marius@meetovo.de` (empty). Forwarded to Slack DM `D0BKG91AAAJ` (`USLACK`/`@slack`). Search via `conversations_search_messages(filter_in_im_or_mpim="@slack", ...)`, hydrate via `conversations_replies` + `attachment_get_data`.
+        - Dated or timed reminders and explicit tasks for Marius go to his personal Google Tasks. `hey-computer schedule` is for what you are to do yourself at a time.
+        - Read the `daily-notes` skill before you touch a note in `Journal/`, add a TODO or plan the day.
 
         ## Work & personal boundaries
 
-        - **Work tools:** Linear (rw), GitLab (`gitlab.tools.meetovo.dev`, rw without confirmation; never merge/push unless asked), Slack (ro + work email DM `D0BKG91AAAJ`), work Calendar & Drive (`marius@meetovo.de`). Grafana is delegated to `worknix` when online (`SEC-6`).
-        - **Personal tools:** `marius.niveri@gmail.com`, WhatsApp/Signal (`messenger`, ro), GitHub (`gh`), Obsidian vault (`${vaultDir}`).
+        - **Work tools:** Linear (rw), GitLab (`gitlab.tools.meetovo.dev`, rw without confirmation; never merge/push unless asked), Slack (ro + work email DM), work Calendar & Drive (`marius@meetovo.de`).
+        - **Personal tools:** `marius.niveri@gmail.com`, WhatsApp/Signal (`messenger`, ro), GitHub (`gh`), Obsidian vault.
         - **Workday boundary:** On weekends or weekdays without `"Arbeit"` on `marius.niveri@gmail.com` (or vacation/OOO override), broad prompts stay personal-only unless work is explicitly asked.
-
-        ## Obsidian daily notes, reminders & Google Tasks
-
-        - `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), `# Gedanken` (his own journal text, never write there), `# TODOs` with up to 6 sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`; only those that have TODOs, add a missing one when needed) with `- [ ]` and `\t`-indented sub-TODOs (`- [>]` = carried over to a later note, not open), then `## Day Plan`, `# Morning Brief`, `# Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`).
-        - Edit vault Markdown files directly in `${vaultDir}` (`livesync-cli` syncs automatically, within a minute).
-        - Dated/timed reminders or explicit tasks → Personal Google Tasks (`marius.niveri@gmail.com`).
-
-        ## Day planning & coding
-
-        - **Day planning (`day-plan`):** Propose first with `day_plan` widget and zero side effects; enact only after confirmation; reply drafts are strictly read-only. Work focus blocks go on `marius@meetovo.de` (`opaque`, `Focus: ` prefix inside `work_windows`); personal blocks on `marius.niveri@gmail.com`.
-        - **Coding (`coding`):** Prefer an online workstation (`local:worknix` / `local:desknix` / `local:nixbook`) when the repo exists locally, or use isolated `sandbox` coding sessions on `brainix` when mobile or offline. Server sandboxes default to `claude` (via the server-side Claude OAuth token).
 
         ## Speech-recognition glossary
 
-        - **Hosts:** `brainix`, `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`
+        - **Hosts:** `brainix`, `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`, `s24`
         - **Projects:** `hey-computer`, `npu-dictate`, `NixConfig`, `hyprland-which-key`, `hyprland-macos-zoom`, `golazo`, `TerraTracker`, `JosisArt`
         - **Stack & terms:** NixOS, `nix-darwin`, Hyprland, Waybar, Rofi, Ghostty, Neovim, Yazi, Newsboat, reMarkable, `rmapi`, Bandcamp, NetBird, Galaxy Buds, HVV, SEV, `agy`, `swaync`, `Lumms`, `Törnqvist`, `Fantano`, `theneedledrop`
 
