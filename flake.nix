@@ -583,7 +583,12 @@
         inherit (self.checks.${system}.pre-commit-check) shellHook;
         buildInputs =
           self.checks.${system}.pre-commit-check.enabledPackages
-          ++ [inputs.nixpkgs.legacyPackages.${system}.google-cloud-sdk];
+          ++ [
+            inputs.nixpkgs.legacyPackages.${system}.google-cloud-sdk
+            inputs.nixpkgs.legacyPackages.${system}.wrangler
+          ];
+        # Cloudflare's CLI reports usage by default
+        WRANGLER_SEND_METRICS = "false";
       };
     });
   };
