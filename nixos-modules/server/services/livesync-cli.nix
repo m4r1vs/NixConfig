@@ -70,7 +70,7 @@ in {
     };
     interval = mkOption {
       type = types.ints.positive;
-      default = 30;
+      default = 10;
       description = ''
         Seconds between two syncs. Polling, because the continuous mode can stop
         without a notice (https://github.com/vrtmrz/obsidian-livesync/issues/1401).

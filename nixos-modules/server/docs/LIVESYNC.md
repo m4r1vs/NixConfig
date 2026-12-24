@@ -13,7 +13,7 @@ The vault syncs through a CouchDB on `nixner` with [Self-hosted LiveSync](https:
 - **Reachable paths:** nginx passes on only the vault's database, `/` (server identity) and `/_session`. CouchDB's admin interface, configuration and accounts answer on `127.0.0.1:5984` on `nixner` only.
 - **Accounts:** the devices share the account `obsidian`, which is admin of the database `obsidian` and nothing else. The server admin is in `secrets/couchdb-admin.age`.
 - **"Overwrite server" (Rebuild) fails in the plugin**, because it deletes the database, which needs the server admin. Use the server reset below. Every device, the first one included, joins through *Fetch*.
-- **Periodic sync, not "LiveSync" mode:** the continuous mode can stop without a notice ([#1401](https://github.com/vrtmrz/obsidian-livesync/issues/1401)). Every device syncs every 30 s, and on save, file open and start.
+- **Periodic sync, not "LiveSync" mode:** the continuous mode can stop without a notice ([#1401](https://github.com/vrtmrz/obsidian-livesync/issues/1401)). Every device syncs every 10 s, and on save, file open and start.
 - **`uuid` in `hosts/nixner/livesync.nix`** ties the devices' checkpoints to this server. Do not change it.
 - **Settings:** Hidden File Sync covers all of `.obsidian`, except the window layout (`workspace*.json`), LiveSync's own folder and temporary files. For `appearance.json` and `snippets/theme.css`, which `custom-wallpaper-theme` writes, the newest version wins, so the last wallpaper change sets the colours everywhere. The CLI skips hidden files, so `brainix` has no `.obsidian`.
 
@@ -26,7 +26,7 @@ Never run Obsidian Sync, or any other sync, on the same vault.
 1. On a working device, run *Self-hosted LiveSync: Copy settings as a new Setup URI* and choose a passphrase for it.
 2. On the new device, create an **empty** vault called `Marius' Remote Vault` (scripts and `obsidian://` links depend on the name), turn off the core plugin *Sync*, then install and enable *Self-hosted LiveSync*.
 3. Choose *I am adding a device to an existing synchronisation setup* → *Use a Setup URI*, then *Overwrite all with remote files*.
-4. When it is done, open Sync Settings, choose the preset *Periodic w/ batch* and press *Apply*, then turn on *Sync on Save*. A Fetch leaves all automatic syncing off, so without this step nothing syncs, although the plugin looks finished.
+4. When it is done, open Sync Settings, choose the preset *Periodic w/ batch* and press *Apply*, then turn on *Sync on Save* and set the interval to 10 s. A Fetch leaves all automatic syncing off, so without this step nothing syncs, although the plugin looks finished.
 5. Turn on Hidden File Sync with *Fetch* (General Settings → Advanced features, then Sync Settings → Hidden Files), and restart Obsidian.
 
 ## The first device, or starting over

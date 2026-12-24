@@ -158,7 +158,7 @@
     # last message is recent enough.
     sync_state=$(${pkgs.systemd}/bin/journalctl -u livesync-cli.service --since -20min --no-pager --output=cat 2>/dev/null \
       | ${pkgs.gnugrep}/bin/grep -oE '(Poll error|Server not reachable) \([0-9]+ consecutive\)|Replication recovered|Initial replication complete' | ${pkgs.coreutils}/bin/tail -n 1 || true)
-    if [[ "$sync_state" =~ \(([0-9]+) ]] && [ "''${BASH_REMATCH[1]}" -ge 3 ]; then
+    if [[ "$sync_state" =~ \(([0-9]+) ]] && [ "''${BASH_REMATCH[1]}" -ge 5 ]; then
       current_issues["livesync-cli.service"]="not syncing (''${BASH_REMATCH[1]} failed attempts)"
     fi
 

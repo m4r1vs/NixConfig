@@ -20,14 +20,14 @@ curl -fsSL "https://codeload.github.com/vrtmrz/obsidian-livesync/tar.gz/refs/tag
   | tar xz -C "$work" --strip-components=1 "obsidian-livesync-$version/utils"
 
 # The generator only knows connection settings, so add what every device here
-# shares: NFC file identity, files up to 100 MB, a sync every 30 s, and which
+# shares: NFC file identity, files up to 100 MB, a sync every 10 s, and which
 # hidden files to sync once Hidden File Sync is turned on.
 generator="$work/utils/setup/generate_setup_uri.ts"
 cat >"$work/extra" <<'EXTRA'
   Object.assign(settings, {
     pathNormalizationVersion: 1,
     syncMaxSizeInMB: 100,
-    periodicReplicationInterval: 30,
+    periodicReplicationInterval: 10,
     syncOnSave: true,
     syncInternalFilesTargetPatterns: String.raw`^\.obsidian(?:$|\/)`,
     syncInternalFilesIgnorePatterns: String.raw`\/node_modules\/, \/\.git\/, ^\.git\/, \/obsidian-livesync\/, \/workspace$, \/workspace.json$, \/workspace-mobile.json$, \.tmp$, \.DS_Store$`,
