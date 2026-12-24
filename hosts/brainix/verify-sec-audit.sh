@@ -183,7 +183,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "--- SEC-5: Service Hardening & Permissions Deny ---"
 
-for unit in hey-computer.service hey-computer-messenger-bridge.service hey-computer-obsidian-sync.service hc-sandbox-runner.service nb-gitlab-ssh-proxy.service gemini-key-proxy.service; do
+for unit in hey-computer.service hey-computer-messenger-bridge.service livesync-cli.service hc-sandbox-runner.service nb-gitlab-ssh-proxy.service gemini-key-proxy.service; do
   if ! systemctl cat "$unit" >/dev/null 2>&1; then
     warn "SEC-5: Unit $unit not installed"
     continue

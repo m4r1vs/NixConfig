@@ -1,6 +1,6 @@
 # `brainix` Dedicated `hey-computer` Server Runbook
 
-`brainix` (`brainix.niveri.dev`) is Marius's dedicated `x86_64-linux` NixOS VM on Google Cloud Platform (`europe-west1-b`, project `nixner`, `e2-standard-2`: 2 vCPU, 8 GiB RAM + zram, 80 GiB `pd-balanced`) hosting the centralized `hey-computer` harness, server-side read-only messaging bridge, `obsidian-headless` sync, isolated Meetovo GitLab-only NetBird proxy, coding sandboxes, nightly age-encrypted GCS backups, and Passkey-gated connections dashboard (integrations, device enrollment).
+`brainix` (`brainix.niveri.dev`) is Marius's dedicated `x86_64-linux` NixOS VM on Google Cloud Platform (`europe-west1-b`, project `nixner`, `e2-standard-2`: 2 vCPU, 8 GiB RAM + zram, 80 GiB `pd-balanced`) hosting the centralized `hey-computer` harness, server-side read-only messaging bridge, the Obsidian vault sync (`livesync-cli`), isolated Meetovo GitLab-only NetBird proxy, coding sandboxes, nightly age-encrypted GCS backups, and Passkey-gated connections dashboard (integrations, device enrollment).
 
 Public web apps, authoritative BIND DNS, and PostgreSQL 18 remain isolated on **`nixner`**.
 
@@ -117,21 +117,8 @@ Once pushed, wait for `comin` to activate `brainix` (`ssh brainix 'comin status'
    ```bash
    ssh brainix 'sudo -u hey-computer bash -lc "umask 077 && cat > /var/lib/hey-computer/state/claude-oauth-token"'
    ```
-4. **Obsidian Headless continuous sync:**
-   `hey-computer-obsidian-sync.service` stays cleanly skipped (`ConditionPathExists=/var/lib/hey-computer/vault/.obsidian`, zero restarts/alerts) until `ob sync-setup` initializes the vault:
-   ```bash
-   ssh brainix
-   sudo -u hey-computer -H bash -lc '
-     export XDG_CONFIG_HOME=/var/lib/hey-computer/obsidian/config
-     export XDG_DATA_HOME=/var/lib/hey-computer/obsidian/data
-     cd /var/lib/hey-computer/vault
-     ob login
-     ob sync-list-remote
-     ob sync-setup --vault "Marius'\'' Remote Vault"
-     ob sync
-   '
-   sudo systemctl restart hey-computer-obsidian-sync.service
-   ```
+4. **Obsidian vault sync:**
+   `livesync-cli.service` stays skipped (no restarts, no alerts) until the vault has been fetched once from the CouchDB on `nixner`. Follow the section "brainix" in [LIVESYNC.md](./LIVESYNC.md).
 5. **Google Workspace OAuth (`marius.niveri@gmail.com` and `marius@meetovo.de`):**
    Forward the ephemeral callback port over IAP SSH so the local browser redirects straight into `brainix`:
    ```bash

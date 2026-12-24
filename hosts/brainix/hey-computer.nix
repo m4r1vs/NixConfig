@@ -226,7 +226,7 @@
 
     # Törnqvist Seasonal Coffee & Obsidian Sync (`tornqvist-seasonal`)
 
-    `tornqvist-seasonal` is on your `PATH`. Vault root is `${vaultDir}` (synced continuously by `obsidian-headless`). All coffee and roaster notes live directly at the vault root.
+    `tornqvist-seasonal` is on your `PATH`. Vault root is `${vaultDir}` (synced continuously by `livesync-cli`). All coffee and roaster notes live directly at the vault root.
 
     1. Run `tornqvist-seasonal --no-brew` (or `--edition <S-YY.MM> --no-brew`).
     2. Resolve canonical roaster stem from `Kaffee Kollektion.md` and `<Roaster>.md`. Never overwrite existing notes for the same harvest; use `<Coffee> - <YYYY> harvest (<Roaster>).md` for a new harvest year.
@@ -284,20 +284,21 @@ in {
     shell = pkgs.bash;
   };
 
-  systemd.paths.hey-computer-obsidian-sync = {
-    description = "Start hey-computer-obsidian-sync once obsidian-headless sync config exists";
-    wantedBy = ["multi-user.target"];
-    pathConfig = {
-      PathExists = "/var/lib/hey-computer/obsidian/config/obsidian-headless/sync";
-    };
+  # Vault sync through the CouchDB on nixner, see
+  # nixos-modules/server/docs/LIVESYNC.md. The agent and its state stay hidden
+  # from it, like from the other services.
+  configured.server.services.livesync-cli = {
+    enable = true;
+    user = "hey-computer";
+    group = "hey-computer";
+    inherit vaultDir;
+    stateDir = "/var/lib/hey-computer/livesync";
+    serverUrl = "https://livesync.niveri.dev";
+    inaccessiblePaths = [stateDir];
+    onFailureUnits = ["gcp-alert-unit-failed@%n.service"];
   };
 
   systemd.services = {
-    # Prevent Day-1 alert storm until Marius runs `ob login && ob sync-setup`
-    # during M3b, after which continuous vault sync comes online cleanly once
-    # obsidian-headless creates its sync config directory.
-    hey-computer-obsidian-sync.unitConfig.ConditionPathExists = "/var/lib/hey-computer/obsidian/config/obsidian-headless/sync";
-
     # Order after nb-gitlab-auth-helper and spotify config installer, and allow
     # connecting to /run/nb-gitlab-auth/helper.sock while preserving SEC-5
     # (NoNewPrivileges=yes).
@@ -453,13 +454,6 @@ in {
           account_file = config.age.secrets.hey-computer-signal-account.path;
         };
       };
-    };
-
-    obsidianSync = {
-      enable = true;
-      package = pkgs.obsidian-headless;
-      inherit vaultDir;
-      stateDir = "/var/lib/hey-computer/obsidian";
     };
 
     sandboxRunner = {
@@ -721,23 +715,22 @@ in {
               ];
             };
             obsidian = {
-              title = "Obsidian Headless Sync Setup";
-              summary = "Authenticate obsidian-headless over SSH on brainix; systemd automatically starts hey-computer-obsidian-sync once sync config exists.";
+              title = "Obsidian Vault Sync (LiveSync)";
+              summary = "livesync-cli.service syncs the vault with the CouchDB on nixner. It starts once the first fetch is done (nixos-modules/server/docs/LIVESYNC.md).";
               steps = [
                 {
-                  title = "Sign in to Obsidian Sync as hey-computer";
-                  detail = "Run ob login using the dedicated obsidian-headless XDG config directory.";
-                  command = "ssh brainix \"sudo -u hey-computer XDG_CONFIG_HOME=/var/lib/hey-computer/obsidian/config XDG_DATA_HOME=/var/lib/hey-computer/obsidian/data ob login\"";
+                  title = "Check the sync service";
+                  detail = "An inactive unit with an unmet condition still needs the first setup.";
+                  command = "ssh brainix \"systemctl status livesync-cli.service\"";
                 }
                 {
-                  title = "Link the server vault directory";
-                  detail = "Bind your remote Obsidian vault to /var/lib/hey-computer/vault.";
-                  command = "ssh brainix \"sudo -u hey-computer XDG_CONFIG_HOME=/var/lib/hey-computer/obsidian/config XDG_DATA_HOME=/var/lib/hey-computer/obsidian/data ob sync-setup --path /var/lib/hey-computer/vault\"";
+                  title = "Read its log";
+                  detail = "Poll errors mean that nixner is unreachable or rejects the login. If many files are missing, follow the runbook before restarting it.";
+                  command = "ssh brainix \"sudo journalctl -u livesync-cli.service -n 50 --no-pager\"";
                 }
                 {
-                  title = "Verify continuous sync service";
-                  detail = "Confirm hey-computer-obsidian-sync.service is active (auto-triggered by systemd path unit), then click Re-check Health.";
-                  command = "ssh brainix \"systemctl status hey-computer-obsidian-sync.service\"";
+                  title = "Set up again";
+                  detail = "Follow the section brainix in LIVESYNC.md, then click Re-check Health.";
                 }
               ];
             };
@@ -918,7 +911,7 @@ in {
         ## Obsidian daily notes, reminders & Google Tasks
 
         - `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), 6 TODO sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`) with `- [ ]` and `\t`-indented sub-TODOs, then `## Day Plan`, `## Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`).
-        - Edit vault Markdown files directly in `${vaultDir}` (`obsidian-headless` syncs automatically).
+        - Edit vault Markdown files directly in `${vaultDir}` (`livesync-cli` syncs automatically, within a minute).
         - Dated/timed reminders or explicit tasks → Personal Google Tasks (`marius.niveri@gmail.com`).
 
         ## Day planning & coding

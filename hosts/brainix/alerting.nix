@@ -4,6 +4,8 @@
   pkgs,
   ...
 }: let
+  livesyncMarker = lib.escapeShellArg config.configured.server.services.livesync-cli.markerFile;
+
   gcpLogEvent = pkgs.writeShellScriptBin "gcp-log-event" ''
     set -euo pipefail
 
@@ -133,6 +135,10 @@
         ${lib.optionalString (config.configured.geminiKeyProxy.enable or false) "gemini-key-proxy.service"}
         ${lib.optionalString (config.services.hey-computer.headlessKeyring.enable or false) "hey-computer-keyring.service"}
       )
+      # Skipped by systemd until the vault has been set up
+      if [ -e ${livesyncMarker} ]; then
+        required_units+=(livesync-cli.service)
+      fi
       for unit in "''${required_units[@]}"; do
         state=$(${pkgs.systemd}/bin/systemctl is-active "$unit" 2>/dev/null || true)
         if [ "$state" != "active" ] && [ "$state" != "reloading" ]; then
@@ -145,6 +151,15 @@
           current_issues["$unit"]="state=$state"
         fi
       done
+    fi
+
+    # The vault sync stays active while it cannot reach the server, both before
+    # its daemon starts and later. The daemon backs off to five minutes, so the
+    # last message is recent enough.
+    sync_state=$(${pkgs.systemd}/bin/journalctl -u livesync-cli.service --since -20min --no-pager --output=cat 2>/dev/null \
+      | ${pkgs.gnugrep}/bin/grep -oE '(Poll error|Server not reachable) \([0-9]+ consecutive\)|Replication recovered|Initial replication complete' | ${pkgs.coreutils}/bin/tail -n 1 || true)
+    if [[ "$sync_state" =~ \(([0-9]+) ]] && [ "''${BASH_REMATCH[1]}" -ge 3 ]; then
+      current_issues["livesync-cli.service"]="not syncing (''${BASH_REMATCH[1]} failed attempts)"
     fi
 
     # Emit alerts for newly unhealthy units (deduped while issue persists)
