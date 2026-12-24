@@ -8,8 +8,9 @@
 set -euo pipefail
 
 flake="${1:-.}"
-# Extra arguments for every nix command, e.g. `--store DIR` to try this locally
-nix_args=("${@:2}")
+# Further arguments go to every nix command, e.g. `--store DIR` to try this
+# locally. Never empty, which the bash 3.2 of macOS would call unbound.
+nix_args=(--option warn-dirty false "${@:2}")
 config="$flake#darwinConfigurations.nixbook"
 
 system=$(nix eval "${nix_args[@]}" --raw "$config.system.drvPath")
