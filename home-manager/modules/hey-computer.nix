@@ -441,7 +441,7 @@ with lib; let
       swaync-client -sw --list-notifications    # read all active Control Center / popup notifications as JSON
       swaync-client -sw --history 20            # read active + recently dismissed/expired notifications as JSON
       swaync-client -sw --action-id <id> [act]  # invoke a notification's default or named action by ID
-      swaync-client -sw --close-id <id>         # dismiss a notification by ID (or: --close-latest | -C)''}
+      swaync-client -sw --close <id>            # dismiss a notification by ID (or: --close-latest | -C)''}
     ${optionalString hasGalaxyBuds ''
       connect-galaxy-buds connect    # connect Galaxy Buds and switch PipeWire default audio
       connect-galaxy-buds disconnect # disconnect Galaxy Buds
