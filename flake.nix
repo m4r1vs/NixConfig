@@ -115,6 +115,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
     };
+    niks3 = {
+      # Nix cache on nixner. CI runs the client of the same version, see
+      # .github/workflows/build-host.yml.
+      # Deliberately NOT following our nixpkgs: it needs a newer Go.
+      url = "github:Mic92/niks3/v1.19.0";
+      inputs.treefmt-nix.follows = "";
+    };
     agenix = {
       # Age-encrypted secrets decrypted to /run/agenix at activation time
       url = "github:ryantm/agenix";
@@ -152,11 +159,9 @@
     ];
     extra-trusted-substituters = [
       "https://nix-community.cachix.org" # Community cache
-      "https://nix-cache.niveri.dev" # Cache hosted by me on GCP (.#nixner)
     ];
     extra-trusted-public-keys = [
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-      "nix-cache.niveri.dev:jg3SW6BDJ0sNlPxVu7VzXo3IYa3jKNUutfbYpcKSOB8="
     ];
   };
 
@@ -341,6 +346,7 @@
 
               inputs.comin.nixosModules.comin
               inputs.disko.nixosModules.disko
+              inputs.niks3.nixosModules.niks3
               inputs.nix-index-database.nixosModules.nix-index
               inputs.home-manager.nixosModules.home-manager
 

@@ -86,6 +86,7 @@ in {
     ./dns.nix
     ./hardware-configuration.nix
     ./livesync.nix
+    ./nix-cache.nix
     ./postgres.nix
     ./sites.nix
   ];

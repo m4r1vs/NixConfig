@@ -122,6 +122,7 @@
         bind.service
         postgresql.service
         couchdb.service
+        niks3.service
         comin.service
         fail2ban.service
         sshd.service
@@ -305,6 +306,7 @@ in {
     nix-optimise.onFailure = ["gcp-alert-unit-failed@%n.service"];
     boot-health-check.onFailure = ["gcp-alert-unit-failed@%n.service"];
     livesync-couchdb-provision.onFailure = ["gcp-alert-unit-failed@%n.service"];
+    niks3-gc.onFailure = ["gcp-alert-unit-failed@%n.service"];
 
     nixner-health-check = {
       description = "Check systemd services and comin status and report issues to GCP Cloud Logging";
