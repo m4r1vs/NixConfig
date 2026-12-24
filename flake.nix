@@ -528,7 +528,17 @@
           ++ commonModules;
       });
     };
-    packages = {
+    packages = let
+      # The Android app whose links open for brainix' dashboard. `android-install` of the
+      # hey-computer flake signs this APK for an install by adb.
+      hey-computer-android = system:
+        inputs.hey-computer.lib.mkAndroidRelease {
+          inherit system;
+          appLinkHost = self.nixosConfigurations.brainix.config.services.hey-computer.nginx.dashboardDomain;
+        };
+    in {
+      x86_64-linux.hey-computer-android = hey-computer-android "x86_64-linux";
+      aarch64-darwin.hey-computer-android = hey-computer-android "aarch64-darwin";
       x86_64-linux.bootstrap_local_x86_64 = self.nixosConfigurations.bootstrap_local_x86_64.config.system.build.images.iso-installer;
       aarch64-linux.bootstrap_remote_arm64 = self.nixosConfigurations.bootstrap_remote_arm64.config.system.build.images.iso-installer;
     };

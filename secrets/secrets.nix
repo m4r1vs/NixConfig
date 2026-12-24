@@ -51,6 +51,15 @@ in {
     marius
     brainix
   ];
+  # Signs the hey-computer Android app: whoever has it can sign updates of the installed app.
+  "hey-computer-android-keystore.age".publicKeys = [
+    marius
+    brainix
+  ];
+  "hey-computer-android-keystore-pass.age".publicKeys = [
+    marius
+    brainix
+  ];
   # CouchDB of the Obsidian vault sync, see nixos-modules/server/docs/LIVESYNC.md
   "couchdb-admin.age".publicKeys = [
     marius

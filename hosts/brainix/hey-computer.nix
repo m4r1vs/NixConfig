@@ -15,6 +15,7 @@
 
   hasKeyringSecret = builtins.pathExists ../../secrets/brainix-keyring-password.age;
   hasGeminiKey = builtins.pathExists ../../secrets/gemini-api-key.age;
+  hasAndroidKey = builtins.pathExists ../../secrets/hey-computer-android-keystore.age && builtins.pathExists ../../secrets/hey-computer-android-keystore-pass.age;
   hasGitlabPat = builtins.pathExists ../../secrets/gitlab-pat.age;
 
   vaultDir = "/var/lib/hey-computer/vault";
@@ -368,6 +369,10 @@ in {
     }
     // lib.optionalAttrs hasKeyringSecret {
       brainix-keyring-password = rootSecret ../../secrets/brainix-keyring-password.age;
+    }
+    // lib.optionalAttrs hasAndroidKey {
+      hey-computer-android-keystore = rootSecret ../../secrets/hey-computer-android-keystore.age;
+      hey-computer-android-keystore-pass = rootSecret ../../secrets/hey-computer-android-keystore-pass.age;
     };
 
   services.hey-computer = {
@@ -419,6 +424,15 @@ in {
       dashboardDomain = "hc.niveri.dev";
       enableACME = true;
       rateLimitPerMin = 20;
+    };
+
+    # The app for the dashboard's QR code, signed here and offered at `/pair`.
+    android = lib.mkIf hasAndroidKey {
+      enable = true;
+      apk = "${inputs.self.packages.${system}.hey-computer-android}/hey-computer-release-unsigned.apk";
+      certFingerprints = ["46:46:95:C1:CE:14:AB:4E:C6:DD:55:75:27:48:8A:0B:7F:91:57:82:1B:4F:A9:F4:36:CE:2F:BB:1C:3D:56:B6"];
+      keystoreFile = config.age.secrets.hey-computer-android-keystore.path;
+      keystorePasswordFile = config.age.secrets.hey-computer-android-keystore-pass.path;
     };
 
     headlessKeyring = {
