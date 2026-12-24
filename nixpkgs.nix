@@ -31,6 +31,7 @@ in {
         slack-mcp-server = prev.callPackage ./pkgs/slack-mcp-server.nix {};
         google-workspace-mcp = prev.callPackage ./pkgs/google-workspace-mcp {};
         gomarkablestream = prev.callPackage ./pkgs/gomarkablestream.nix {};
+        livesync-cli = prev.callPackage ./pkgs/livesync-cli {};
         nix-mascot-icons = prev.callPackage ./pkgs/nix-mascot-icons.nix {};
         obsidian-headless = prev.callPackage ./pkgs/obsidian-headless {};
         owly = prev.callPackage ./pkgs/owly.nix {};
