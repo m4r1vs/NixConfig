@@ -1,0 +1,58 @@
+{
+  "displayName": "nixner: Nix Cache Size",
+  "documentation": {
+    "content": "The bucket of the Nix cache (`nixner-nix-cache`) is larger than expected. It costs about $0.02 per GiB and month and has no limit of its own.\n\n**Runbook** (details in `nixos-modules/server/docs/NIX-CACHE.md`):\n```bash\nssh mn@nixner.niveri.dev 'systemctl status niks3-gc --no-pager; journalctl -u niks3-gc -n 30 --no-pager'\n```\nIf the garbage collection works, lower `services.niks3.gc.olderThan` in `hosts/nixner/nix-cache.nix`.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "Nix cache bucket > 150 GiB",
+      "conditionThreshold": {
+        "filter": "metric.type=\"storage.googleapis.com/storage/v2/total_bytes\" AND resource.type=\"gcs_bucket\" AND resource.labels.bucket_name=\"nixner-nix-cache\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "3600s",
+            "perSeriesAligner": "ALIGN_MEAN",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "resource.labels.bucket_name"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 161061273600,
+        "duration": "3600s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "displayName": "Nix cache bucket > 300 GiB",
+      "conditionThreshold": {
+        "filter": "metric.type=\"storage.googleapis.com/storage/v2/total_bytes\" AND resource.type=\"gcs_bucket\" AND resource.labels.bucket_name=\"nixner-nix-cache\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "3600s",
+            "perSeriesAligner": "ALIGN_MEAN",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "resource.labels.bucket_name"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 322122547200,
+        "duration": "3600s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s"
+  }
+}

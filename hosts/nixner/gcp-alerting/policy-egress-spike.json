@@ -1,14 +1,14 @@
 {
   "displayName": "nixner: Unusual Network Egress Spike",
   "documentation": {
-    "content": "`nixner` outbound network traffic exceeded normal thresholds (>200 KB/s sustained for 5m or >2 GiB in 1 hour). Standard Tier egress in `europe-west1` is free up to 200 GiB/month and billed at $0.085/GiB above that.\n\n**Runbook:**\n```bash\nssh mn@nixner.niveri.dev 'sudo tail -n 100 /var/log/nginx/access.log | awk \"{print \\$1}\" | sort | uniq -c | sort -rn | head -n 15'\nssh mn@nixner.niveri.dev 'sudo fail2ban-client status && journalctl -u bind -n 50 --no-pager'\n```",
+    "content": "`nixner` outbound network traffic exceeded normal thresholds (>5 MB/s sustained for 1 hour or >20 GiB in 24 hours; downloads from the Nix cache count too). Standard Tier egress in `europe-west1` is free up to 200 GiB/month and billed at $0.085/GiB above that.\n\n**Runbook:**\n```bash\nssh mn@nixner.niveri.dev 'sudo tail -n 100 /var/log/nginx/access.log | awk \"{print \\$1}\" | sort | uniq -c | sort -rn | head -n 15'\nssh mn@nixner.niveri.dev 'sudo fail2ban-client status && journalctl -u bind -n 50 --no-pager'\n```",
     "mimeType": "text/markdown"
   },
   "combiner": "OR",
   "enabled": true,
   "conditions": [
     {
-      "displayName": "Sustained egress > 200 KB/s for 5m",
+      "displayName": "Sustained egress > 5 MB/s for 1h",
       "conditionThreshold": {
         "filter": "metric.type=\"compute.googleapis.com/instance/network/sent_bytes_count\" AND resource.type=\"gce_instance\" AND metric.labels.instance_name=\"nixner\"",
         "aggregations": [
@@ -18,25 +18,25 @@
           }
         ],
         "comparison": "COMPARISON_GT",
-        "thresholdValue": 204800,
-        "duration": "300s",
+        "thresholdValue": 5000000,
+        "duration": "3600s",
         "trigger": {
           "count": 1
         }
       }
     },
     {
-      "displayName": "Hourly egress > 2 GiB",
+      "displayName": "Daily egress > 20 GiB",
       "conditionThreshold": {
         "filter": "metric.type=\"compute.googleapis.com/instance/network/sent_bytes_count\" AND resource.type=\"gce_instance\" AND metric.labels.instance_name=\"nixner\"",
         "aggregations": [
           {
-            "alignmentPeriod": "3600s",
+            "alignmentPeriod": "86400s",
             "perSeriesAligner": "ALIGN_SUM"
           }
         ],
         "comparison": "COMPARISON_GT",
-        "thresholdValue": 2147483648,
+        "thresholdValue": 21474836480,
         "duration": "0s",
         "trigger": {
           "count": 1

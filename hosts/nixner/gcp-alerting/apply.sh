@@ -37,6 +37,7 @@ fi
 ensure_uptime_check() {
   local display_name="$1"
   local host="$2"
+  local path="${3:-/}"
 
   local existing
   existing=$(gcloud monitoring uptime list-configs \
@@ -57,7 +58,7 @@ ensure_uptime_check() {
     --resource-labels="host=$host,project_id=$PROJECT" \
     --protocol=https \
     --port=443 \
-    --path="/" \
+    --path="$path" \
     --validate-ssl=true \
     --status-classes=2xx \
     --period=1 \
@@ -72,6 +73,7 @@ ensure_uptime_check "nixner: marius.niveri.dev" "marius.niveri.dev"
 ensure_uptime_check "nixner: josis.art" "josis.art"
 ensure_uptime_check "nixner: terratracker.niveri.dev" "terratracker.niveri.dev"
 ensure_uptime_check "nixner: niveri.de" "niveri.de"
+ensure_uptime_check "nixner: nix-cache.niveri.dev" "nix-cache.niveri.dev" "/health"
 
 echo "==> Ensuring alert policies"
 for policy_file in "$SCRIPT_DIR"/policy-*.json; do
