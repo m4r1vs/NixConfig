@@ -48,17 +48,29 @@
     You run on **`brainix`** (headless GCP NixOS server). `<connected_hosts>` shows which devices are online; call `list_hosts` only for a fresh state.
 
     - **`worknix`** (NixOS laptop, Hyprland, work and personal):
-      - Work **NetBird VPN**. `brainix` has no route to Grafana on purpose (`SEC-6`), so Grafana, VictoriaLogs and Prometheus queries always go through `worknix` (`host_exec`, `host_ask` or a `local:worknix` coding session). When it is offline, say that Grafana needs `worknix` online on NetBird.
+      - Work **NetBird VPN**. `brainix` has no route to Grafana on purpose (`SEC-6`), so Grafana, VictoriaLogs and Prometheus questions go to a `local:worknix` coding session: the coding CLI there has the Grafana tools, `host_exec` and `host_ask` do not. When it is offline, say that Grafana needs `worknix` online on NetBird.
       - Desktop scripts: `voice-command`, `open-browser`, `open-yazi`, `caffeinate`, `toggle-zen`, `nightlight`, `powermode`, `darkman`, `netbird-vpn`, `spotify-ctl ensure-device --here` (wakes its Spotify Connect client), `nixos-browser-ctl` / `hey-computer browser`, `remarkable-ctl stream`.
-      - Philips Hue (`hue-lights` / `openhue`) while it is on the home LAN.
+      - Philips Hue while it is on the home LAN (`home-lights` skill).
     - **`desknix`** (NixOS desktop at home, Hyprland, Nvidia GPU):
-      - Always on the home LAN: **Philips Hue** (`hue-lights` / `openhue`).
+      - Always on the home LAN: Philips Hue (`home-lights` skill).
       - Desktop scripts: `voice-command`, `open-browser`, `spotify-ctl ensure-device --here`, `darkman`, `nixos-browser-ctl`.
-    - **`nixbook`** (MacBook, `aarch64-darwin`): `open`, `pbcopy`, `yabai`, `netbird`, local coding sessions. Never run `darwin-rebuild`.
+    - **`nixbook`** (MacBook, `aarch64-darwin`): `open`, `pbcopy`, `yabai`, `netbird`, local coding sessions. It has no agent, so use `host_exec`, never `host_ask`. Never run `darwin-rebuild`.
     - **His phone** (Galaxy S24 Ultra, `mobile` in `<connected_hosts>`, now called `Marius' Phone`): use the `phone_*` tools of `hosts`. Only to ring the phone or to send it a file, run KDE Connect on `worknix` or `desknix`: `phone ring`, `phone share <path-or-url>`.
 
     `loc` in `<connected_hosts>`: `home` and `work` were recognised by the monitors or the network, `other` means not recognised, `nixbook` always says `mobile`.
   '';
+
+  # The Hue bridge answers only on the home LAN, so the same lamp list as on the
+  # workstations comes with the way there.
+  homeLightsSkill = pkgs.writeTextDir "home-lights/SKILL.md" (
+    builtins.readFile ../../home-manager/home-lights-skill.md
+    + ''
+
+      ## From this server
+
+      `brainix` cannot reach the Hue bridge. Run every `hue-lights` and `openhue` command with `host_exec` on `desknix`, or on `worknix` while its `loc` is `home`. Several commands go into one call. When neither is online at home, say so.
+    ''
+  );
 
   spotifySkill = pkgs.writeTextDir "spotify/SKILL.md" ''
     ---
@@ -75,8 +87,9 @@
     - **Always keep an already-active Spotify Connect device by default:** before running `spotify_player playback start ...` or `spotify_player queue ...`, run `spotify-ctl ensure-device`.
       - If another device (e.g. `Marius' Phone`, `Marius' Shield`, `worknix`, or `desknix`) is already active, `spotify-ctl ensure-device` leaves it active unless the user explicitly asks for a specific device (`spotify-ctl ensure-device --device "<name>"`).
       - Because `brainix` is headless (`enable_streaming = "Never"`), `brainix` itself is not a Spotify Connect output device. If **no** Spotify Connect device is active:
-        - On interactive Human turns only (never automated turns per `SEC-4`), check `hosts/list_hosts` and if the user's workstation (`worknix`, `desknix`, or `nixbook`) is online and unlocked, wake its Connect client via `hosts/host_exec` (e.g. `spotify-ctl ensure-device --here`), then run playback directly on `brainix`.
-        - Otherwise, let Marius know no Spotify Connect device is currently awake (ask him to open Spotify on his phone or speaker).
+        - Request from the phone: open Spotify there with `phone_device` (`launch_app`, `app_name: "Spotify"`), then `spotify-ctl ensure-device --device "Marius' Phone"`.
+        - Request from a computer: wake that one with `host_exec`. On `worknix` and `desknix` that is `spotify-ctl ensure-device --here`, on `nixbook` it is `open -a Spotify`.
+        - Then start playback on `brainix`. If no device wakes up, or you have no `hosts` tools, say that no Spotify device is awake.
     - **NEVER start `spotify_player -d` on `brainix`** (headless server, streaming disabled).
 
     ## 2. Verified CLI Reference (`spotify_player 0.25.2`)
@@ -237,8 +250,8 @@
 
     Companion to `# Morning Brief` in `${vaultDir}/Journal/YYYY-MM-DD.md`.
 
-    1. Gather server activity: `hey-computer-proactive gather-evening-wrapup --date "$(date +%Y-%m-%d)" --trigger on-demand` (never call `host_exec` on automated turns).
-    2. On workdays, launch one read-only research subagent (`invoke_subagent`, `TypeName: "research"`) scoped strictly to `linear` and `gitlab` MCP tools for today's Linear and GitLab (`m4r1vs`) updates.
+    1. Gather server activity: `hey-computer-proactive gather-evening-wrapup --date "$(date +%Y-%m-%d)" --trigger on-demand`.
+    2. On workdays, launch one read-only research subagent (`invoke_subagent`, `TypeName: "research"`) scoped strictly to `linear` and `gitlab` MCP tools for today's updates of Marius's own Linear issues and GitLab (`m4r1vs`) MRs. A source that failed is not an empty one: name it in the wrap-up.
     3. Write 2–3 calm factual reflection sentences + non-empty `##` subsections (`## Accomplished`, `## Work & Reviews`, `## Carried Over & Open Loops`) using **plain `- ` bullets only — NEVER `- [ ]` checkboxes**.
     4. Pipe the body into `hey-computer-proactive write-evening-wrapup --date "$(date +%Y-%m-%d)" --source on-demand`.
   '';
@@ -266,6 +279,12 @@
     - Work blocks go on `marius@meetovo.de` (`opaque`, `Focus: ` prefix, inside `work_windows`), personal blocks on `marius.niveri@gmail.com`.
     - Check-in script: `--script "${proactiveCli} collect-day-plan-checkin <slot>"`.
   '';
+
+  # `distill` builds its prompt itself, so it needs the daemon's memory files,
+  # limits and profiles. Without `scheduler`, which would refer back to this file.
+  distillConfig = (pkgs.formats.toml {}).generate "hey-computer-distill.toml" (
+    removeAttrs config.services.hey-computer.settings ["scheduler"]
+  );
 
   hcSecret = file: {
     inherit file;
@@ -563,6 +582,7 @@ in {
       enable = true;
       extra = [
         multiHostSkill
+        homeLightsSkill
         spotifySkill
         transitSkill
         weatherSkill
@@ -572,6 +592,7 @@ in {
         eveningWrapupSkill
         dailyNotesSkill
         "${hcPkg}/share/hey-computer/skills/gh"
+        "${hcPkg}/share/hey-computer/skills/openhue"
         "${hcPkg}/share/hey-computer/skills/yt-dlp"
       ];
     };
@@ -598,6 +619,8 @@ in {
               "google-workspace"
               "slack"
               "linear"
+              "nixos"
+              "context7"
             ]
             ++ lib.optional hasGitlabPat "gitlab";
         };
@@ -860,7 +883,7 @@ in {
           };
           weekly-distill = {
             schedule = "sun 18:00";
-            script = "${hcBin} --socket ${runtimeDir}/hey-computer.sock distill --since 7d --detach >/dev/null";
+            script = "${hcBin} --config ${distillConfig} --socket ${runtimeDir}/hey-computer.sock distill --since 7d --detach >/dev/null";
             no_agent = true;
             failure_deliver = "notify";
           };
@@ -924,7 +947,11 @@ in {
         - Metric (°C, km, m, kg, L), 24-hour clock, default Hamburg, Germany (CET/CEST).
         - `google-workspace` MCP: Calendar, **personal** Gmail, Contacts, Drive, and **personal** Tasks. Always pass `user_google_email` (`marius.niveri@gmail.com` or `marius@meetovo.de`).
         - **Work email (`marius@meetovo.de` — Strato via Slack, read-only):** Never call Gmail for `marius@meetovo.de` (empty). Forwarded to Slack DM `D0BKG91AAAJ` (`USLACK`/`@slack`). Search via `conversations_search_messages(filter_in_im_or_mpim="@slack", ...)`, hydrate via `conversations_replies` + `attachment_get_data`.
-        - Dated or timed reminders and explicit tasks for Marius go to his personal Google Tasks. `hey-computer schedule` is for what you are to do yourself at a time.
+        - Reminders for Marius, and tasks with a date, go to his personal Google account:
+          - Only a day: a Google Task. Google Tasks keeps only the day of `due`, so never say that a task has a time.
+          - A clock time, or repeating: a calendar event at that time (`manage_event`, `transparency: "transparent"`, `reminders: [{"method": "popup", "minutes": 0}]`).
+          - `hey-computer schedule` is only for what you are to do yourself at a time.
+        - A TODO without a date goes into the daily note. If it is not clear which list Marius means, ask.
         - Read the `daily-notes` skill before you touch a note in `Journal/`, add a TODO or plan the day.
 
         ## Work & personal boundaries
