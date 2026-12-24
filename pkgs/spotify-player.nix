@@ -1,9 +1,10 @@
 {
+  cacert,
   spotify-player,
   isDesktop,
 }:
 # Add title, add playing animation and fix podcasts not loading
-spotify-player.override (
+(spotify-player.override (
   {withSixel = false;}
   // (
     if isDesktop
@@ -16,4 +17,8 @@ spotify-player.override (
       withNotify = false;
     }
   )
-)
+))
+.overrideAttrs (old: {
+  # Its tests create HTTP clients, which fail without CA certificates
+  nativeCheckInputs = (old.nativeCheckInputs or []) ++ [cacert];
+})
