@@ -52,7 +52,7 @@ in {
         From master Nixpkgs
         */
 
-        inherit (pkgsMaster) claude-code claude-agent-acp opencode;
+        inherit (pkgsMaster) antigravity-cli claude-code claude-agent-acp netbird opencode;
 
         /*
         Platform adaptations
@@ -93,15 +93,9 @@ in {
         Temporary Fixes / Updates
         */
 
-        antigravity-cli = prev.callPackage ./pkgs/antigravity-cli.nix {
-          inherit (pkgsMaster) antigravity-cli;
-        };
         prismlauncher = prev.callPackage ./pkgs/prismlauncher.nix {
           inherit isDarwin;
           inherit (prev) prismlauncher;
-        };
-        netbird = prev.callPackage ./pkgs/netbird.nix {
-          inherit (prev) netbird;
         };
         awww = prev.callPackage ./pkgs/awww.nix {
           inherit (prev) awww;
