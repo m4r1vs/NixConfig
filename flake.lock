@@ -399,11 +399,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1798063744,
-        "narHash": "sha256-vN/KGhyn5oDv8RkENhuOOk9IG1P+xuDzh3k8qYSzz18=",
+        "lastModified": 1798072464,
+        "narHash": "sha256-gb2lFo4rlAQDYJcZNAUORObMGfbfhE4FWA9hvD5YFI4=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "eb19e40881e2f6ce3c83c2a8ae7758b29bdd945c",
+        "rev": "3bdeb7691929f1dc1a21a109afb0da15d5c2e3b4",
         "type": "github"
       },
       "original": {
