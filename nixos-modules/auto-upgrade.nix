@@ -18,6 +18,39 @@
     else systemArgs.hostname;
   installable = "${flakeUri}#nixosConfigurations.${flakeAttr}.config.system.build.toplevel";
 
+  # CI adds the file .comin/<hostname> to deploy-<hostname>, on top of the commit
+  # of main it was built from, see ci/advance-deploy-branch.sh
+  downloadSystem = ''
+    set -o nounset -o pipefail
+
+    TMP_DIR="$(mktemp -d)"
+    trap 'rm -rf -- "$TMP_DIR"' EXIT
+
+    git init --quiet --bare "$TMP_DIR/repo"
+    cd "$TMP_DIR/repo"
+    git remote add origin ${lib.escapeShellArg "https://github.com/${lib.removePrefix "github:" flakeUri}"}
+    git fetch --quiet --depth=2 --filter=blob:none origin main ${lib.escapeShellArg "deploy-${systemArgs.hostname}"}
+
+    if [ "$(git rev-parse ${lib.escapeShellArg "origin/deploy-${systemArgs.hostname}^1"})" != "$(git rev-parse origin/main)" ]; then
+      echo "CI has not built the newest commit yet, nothing to install"
+      exit 0
+    fi
+
+    SYSTEM_PATH="$(git show ${lib.escapeShellArg "origin/deploy-${systemArgs.hostname}:.comin/${systemArgs.hostname}"})"
+    HOST_RE='${hostRegex}'
+
+    if [[ ! "$SYSTEM_PATH" =~ $HOST_RE ]]; then
+      echo "Refusing a system that is not for ${systemArgs.hostname}: $SYSTEM_PATH" >&2
+      exit 1
+    fi
+
+    # Only downloads: given a finished path, Nix cannot build. It checks the
+    # signature. The link keeps the garbage collector away until it is installed.
+    nix-store --realise "$SYSTEM_PATH" --add-root "$TMP_DIR/system"
+
+    ${config.system.build.nixos-rebuild}/bin/nixos-rebuild boot --no-reexec --store-path "$SYSTEM_PATH"
+  '';
+
   bootHelper = pkgs.writeShellApplication {
     name = "auto-upgrade-boot";
     runtimeInputs = [
@@ -107,6 +140,12 @@ in {
         the user become root.
       '';
     };
+    prebuilt = lib.mkEnableOption ''
+      downloading the finished system instead of updating flake.lock and
+      building here. CI has to update the inputs of `flake`, build this host,
+      upload it to a cache this host trusts and name the result in the branch
+      deploy-<hostname> (.github/workflows/workstations.yml). A manual rebuild
+      does not depend on any of it'';
     bootHelper = lib.mkOption {
       type = lib.types.package;
       readOnly = true;
@@ -127,6 +166,10 @@ in {
         {
           assertion = cfg.flake == null || lib.length flakeParts <= 2;
           message = "services.configured.auto-upgrade.flake may contain at most one '#'.";
+        }
+        {
+          assertion = cfg.prebuilt -> cfg.flake != null && builtins.match "github:[^/#]+/[^/#]+" cfg.flake != null && config.configured.nixCache.enable;
+          message = "services.configured.auto-upgrade.prebuilt needs a flake of the form github:owner/repo and configured.nixCache.enable.";
         }
       ];
 
@@ -172,12 +215,15 @@ in {
 
     (lib.mkIf (cfg.flake != null) {
       /*
-      Builds and installs whatever the remote's head is. It takes no input
+      Installs whatever the remote's head is, built here or by CI. It takes no input
       from the user who starts it, so starting it cannot install anything
       that has not been pushed to the flake.
       */
       systemd.services.auto-upgrade-boot = {
-        description = "Build the pushed NixOS configuration and install it for the next boot";
+        description =
+          if cfg.prebuilt
+          then "Download the newest NixOS system and install it for the next boot"
+          else "Build the pushed NixOS configuration and install it for the next boot";
         restartIfChanged = false;
         unitConfig.X-StopOnRemoval = false;
         serviceConfig.Type = "oneshot";
@@ -194,20 +240,23 @@ in {
           config.nix.package.out
           config.programs.ssh.package
         ];
-        script = ''
-          set -o nounset -o pipefail
+        script =
+          if cfg.prebuilt
+          then downloadSystem
+          else ''
+            set -o nounset -o pipefail
 
-          # --refresh: resolve the head that was pushed moments ago, not a cached one
-          SYSTEM_PATH="$(nix build --refresh --no-link --print-out-paths ${lib.escapeShellArg installable})"
-          HOST_RE='${hostRegex}'
+            # --refresh: resolve the head that was pushed moments ago, not a cached one
+            SYSTEM_PATH="$(nix build --refresh --no-link --print-out-paths ${lib.escapeShellArg installable})"
+            HOST_RE='${hostRegex}'
 
-          if [[ ! "$SYSTEM_PATH" =~ $HOST_RE ]]; then
-            echo "Refusing a system that is not for ${systemArgs.hostname}: $SYSTEM_PATH" >&2
-            exit 1
-          fi
+            if [[ ! "$SYSTEM_PATH" =~ $HOST_RE ]]; then
+              echo "Refusing a system that is not for ${systemArgs.hostname}: $SYSTEM_PATH" >&2
+              exit 1
+            fi
 
-          exec ${config.system.build.nixos-rebuild}/bin/nixos-rebuild boot --no-reexec --store-path "$SYSTEM_PATH"
-        '';
+            exec ${config.system.build.nixos-rebuild}/bin/nixos-rebuild boot --no-reexec --store-path "$SYSTEM_PATH"
+          '';
       };
 
       # The auto-upgrade user service may start that one unit and nothing else

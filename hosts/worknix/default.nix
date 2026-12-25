@@ -109,7 +109,10 @@ in {
   };
 
   services = {
-    configured.auto-upgrade.flake = "github:m4r1vs/NixConfig";
+    configured.auto-upgrade = {
+      flake = "github:m4r1vs/NixConfig";
+      prebuilt = true;
+    };
 
     # NixOS's hardware.tuxedo-drivers.settings.charging-profile writes a udev
     # rule on DRIVER=="tuxedo_keyboard", which fires ~2s before uniwill_wmi
