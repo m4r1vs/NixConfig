@@ -23,9 +23,10 @@ jobs:
     outputs:
       system: ${{ steps.build.outputs.system }}
     steps:
-      # A closure of a workstation does not fit on the disk otherwise
+      # For the closure of a workstation. A server fits easily into the 85 GiB
+      # that are free anyway, and this takes over a minute.
       - uses: wimpysworld/nothing-but-nix@b2574ec1cf1462bee0a34de0fb6ff11ad3c43cb2 # v12
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !inputs.server
         with:
           # In the foreground: it empties the tool cache, which is where
           # niks3-action installs the uploader.
