@@ -2,7 +2,7 @@
 # Lets comin deploy SYSTEM, which CI has built from COMMIT and uploaded to our
 # cache: adds a commit to deploy-HOST that is COMMIT plus the file .comin/HOST
 # with the store path. comin downloads that instead of evaluating the flake
-# (pkgs/comin.nix).
+# (our fork, github.com/m4r1vs/comin).
 set -euo pipefail
 
 host="${1:?usage: advance-deploy-branch.sh HOST COMMIT SYSTEM}"

@@ -42,7 +42,7 @@ Nix then leaves the cache alone for a minute and tries again.
 1. `build` evaluates the host (`ci/evaluate-host.sh`). If the cache has the closure already (a change to the docs, say), it only moves the pin.
 2. Otherwise it builds. Every finished derivation is uploaded right away, so a failed or cancelled run is not wasted.
 3. The pin named after the host keeps its current closure from being garbage collected. The pins `<host>-hey-computer[-server]-deps` do the same for the compiled dependencies of hey-computer: they speed up its build, but no host refers to them.
-4. For brainix and nixner, `advance` adds a commit to `deploy-brainix`/`deploy-nixner`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. Our `comin` is patched (`pkgs/comin.nix`) to download exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
+4. For brainix and nixner, `advance` adds a commit to `deploy-brainix`/`deploy-nixner`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. Our fork [`m4r1vs/comin`](https://github.com/m4r1vs/comin) downloads exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
 
 Servers finish a running build and continue with the newest commit. Workstations start over with it.
 
