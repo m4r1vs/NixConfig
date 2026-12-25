@@ -41,7 +41,7 @@ Nix then leaves the cache alone for a minute and tries again.
 
 ## How a push reaches a host
 
-A small change runs on a server about a minute after the push (64 s on nixner, 85 s on brainix, measured on 2026-12-25), a new version of hey-computer in under five. hey-computer is a flake input: to deploy a new version, run `nix flake update hey-computer` here, commit and push. A push to its own repository builds and deploys nothing.
+A small change runs on a server about a minute after the push (64 s on nixner, 85 s on brainix, measured on 2026-12-25), a new version of hey-computer in under five. hey-computer is a flake input: to deploy a new version right away, run `nix flake update hey-computer` here, commit and push. A push to its own repository starts nothing, but the [nightly update](#nightly-update-of-the-flake-inputs) picks up whatever is on its `master`.
 
 1. `build` evaluates the host (`ci/evaluate-host.sh`). If the cache has the closure already (a change to the docs, say), it only moves the pin.
 2. Otherwise it builds. Every finished derivation is uploaded right away, so a failed or cancelled run is not wasted.
@@ -56,9 +56,11 @@ Servers finish a running build and continue with the newest commit. Workstations
 
 ### Nightly update of the flake inputs
 
-`flake-update.yml` runs at 00:23 UTC (GitHub may start it later) and updates `flake.lock` on a temporary branch. All hosts are built from that commit. Only if every one succeeds does it move to `main`, and the usual workflows deploy it: everything is in the cache by then. So a lock that does not build never reaches `main`; GitHub sends an email and the next night tries again. If `main` got other commits in the meantime, the update goes on top of them. If those changed the inputs, it is dropped until the next night.
+`flake-update.yml` runs at 00:23 UTC (GitHub may start it later) and updates `flake.lock` on a temporary branch. All hosts are built from that commit. Only if every one succeeds does it move to `main`, and the usual workflows deploy it: everything is in the cache by then. So an update that does not build never reaches `main` this way; GitHub sends an email and the next night tries again. If `main` got other commits in the meantime, the update goes on top of them. If those changed the inputs, it is dropped until the next night.
 
 The temporary branch is built by the workflow of `main`, which is why niks3 accepts the uploads. The systems get no pins until they are on `main`, so the pins always keep what the hosts run.
+
+All inputs are updated, our own projects included: what is on `master` of hey-computer or npu-dictate goes live the next night. Leave a commit off that branch if it must not be deployed yet.
 
 Start it by hand with `gh workflow run flake-update.yml`.
 
@@ -67,7 +69,7 @@ Start it by hand with `gh workflow run flake-update.yml`.
 With `services.configured.auto-upgrade.prebuilt` ([`auto-upgrade.nix`](../../auto-upgrade.nix)), a workstation evaluates and builds nothing. Once a day (it checks hourly until it succeeds, on AC power and with an unlocked session) it
 
 1. fetches `main` and `deploy-<host>`. It only goes on if the system there was built from the newest commit of `main`, since an older one could undo a manual `rebuild`.
-2. fast-forwards the checkout, keeping local edits. With commits that are not pushed or another branch checked out, it leaves everything alone and waits.
+2. fast-forwards the checkout, keeping local edits. With commits that are not pushed or another branch checked out, it leaves everything alone and waits, for as long as that lasts and without a notification.
 3. starts `auto-upgrade-boot.service`, which reads the branch itself as root, downloads the system, and installs it for the next boot.
 4. shows a notification with a button to switch right away.
 

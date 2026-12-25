@@ -43,7 +43,7 @@ See also:
 Push `main`. CI builds the system, uploads it to our cache and writes its store path to `deploy-brainix`. `comin` only downloads that path, so nothing is evaluated or compiled on the 2 vCPUs of `brainix`. See [Nix Cache & CI Builds](./NIX-CACHE.md#how-a-push-reaches-a-host).
 
 ```bash
-nix flake update hey-computer   # for a new version of hey-computer, then commit flake.lock
+nix flake update hey-computer   # for a new version of hey-computer without waiting for the nightly update, then commit flake.lock
 git push origin main
 gh run watch
 nix develop -c ssh brainix 'comin status'
