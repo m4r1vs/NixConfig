@@ -848,7 +848,7 @@ with lib; let
   eveningWrapupSkill = pkgs.writeTextDir "evening-wrapup/SKILL.md" ''
     ---
     name: evening-wrapup
-    description: Synthesizes today's git commits, `hey-computer recall`, day-plan progress, journal checkboxes, and (on workdays) Linear/GitLab activity into an idempotent `## Evening Wrap-Up` section in `Journal/YYYY-MM-DD.md`. Use when the user says "wrap up my day", "evening wrap-up", "Tagesrückblick", or triggers an end-of-day review.
+    description: Synthesizes today's git commits, `hey-computer recall`, day-plan progress, journal checkboxes, and (on workdays) Linear/GitLab activity into an idempotent `# Evening Wrap-Up` section in `Journal/YYYY-MM-DD.md`. Use when the user says "wrap up my day", "evening wrap-up", "Tagesrückblick", or triggers an end-of-day review.
     ---
 
     # End-of-Day Journal & Task Wrap-Up (`evening-wrapup`)
@@ -862,15 +862,15 @@ with lib; let
     2. **Workday boundary & external activity:**
        - If `workday_status` is `workday` (or if the user explicitly asks to include work): launch one read-only research subagent (`invoke_subagent`, `TypeName: "research"`, `Role: "Work Activity Collector"`, scoped strictly to `linear` and `gitlab` MCP tools) to summarize today's Linear issue state changes/completions and GitLab MR updates/merges/reviews/CI.
        - If `workday_status` is `day_off`, omit Linear, GitLab, Slack, and work calendar unless explicitly asked.
-    3. **Synthesize `## Evening Wrap-Up` (CRITICAL rules):**
+    3. **Synthesize `# Evening Wrap-Up` (CRITICAL rules):**
        - Start with 2–3 calm, factual sentences reflecting on today against `roter_faden` (no exclamation marks or clichés).
-       - Include only non-empty `###` subsections: `### Accomplished`, `### Commits & Code`, `### Work & Reviews` *(workdays)*, and `### Carried Over & Open Loops` *(highlighting `Likely done (still unticked)` where an unticked `- [ ]` matches today's commits/Linear/MRs plus 1–2 concrete `Tomorrow's starting point` bullets)*.
-       - **NEVER put `- [ ]` or `- [x]` checkboxes inside `## Evening Wrap-Up`** — use plain `- ` bullets only so Obsidian's daily rollover plugin does not duplicate them into tomorrow's top task list.
+       - Include only non-empty `##` subsections: `## Accomplished`, `## Commits & Code`, `## Work & Reviews` *(workdays)*, and `## Carried Over & Open Loops` *(highlighting `Likely done (still unticked)` where an unticked `- [ ]` matches today's commits/Linear/MRs plus 1–2 concrete `Tomorrow's starting point` bullets)*.
+       - **NEVER put `- [ ]` or `- [x]` checkboxes inside `# Evening Wrap-Up`** — use plain `- ` bullets only so Obsidian's daily rollover plugin does not duplicate them into tomorrow's top task list.
        - Do not silently delete or alter top-level `- [ ]` tasks or manual sections; any explicit nested sub-TODO edit must use `\t` tabs.
     4. **Atomic write & stamp:**
        - Pipe the wrap-up markdown body into:
          `hey-computer-proactive write-evening-wrapup --date "$(date +%Y-%m-%d)" --source on-demand`
-       - This idempotently replaces `## Evening Wrap-Up` in place (preserving YAML frontmatter, top-level `\t`-indented tasks, `## Day Plan`, `# Morning Brief`, and manual notes), cancels remaining today's `day-plan-checkin-*` one-shot jobs, and stamps `evening-wrapup.json` so any later 17:45 cron skips at 0 tokens.
+       - This idempotently replaces `# Evening Wrap-Up` in place (preserving YAML frontmatter, top-level `\t`-indented tasks, `## Day Plan`, `# Morning Brief`, and manual notes), cancels remaining today's `day-plan-checkin-*` one-shot jobs, and stamps `evening-wrapup.json` so any later 17:45 cron skips at 0 tokens.
     5. Reply concisely in chat with what was recorded and any open-loop highlights.
   '';
 
@@ -946,7 +946,7 @@ with lib; let
       }
       {
         from = "Use `rename` and `move`, not filesystem `mv`";
-        to = "**Daily notes warning (`daily:append`):** `obsidian daily:append` appends to the very **bottom** of the daily note (after `# Morning Brief` and `## Evening Wrap-Up`). Never use `daily:append` to add daily-note TODOs — edit `Journal/YYYY-MM-DD.md` directly and insert `- [ ]` checkboxes (with `\\t`-indented sub-TODOs) under the matching `##` TODO section below `# TODOs` (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`, defaulting to `## Personal`; add the section if it is missing).\n\nUse `rename` and `move`, not filesystem `mv`";
+        to = "**Daily notes warning (`daily:append`):** `obsidian daily:append` appends to the very **bottom** of the daily note (after `# Morning Brief` and `# Evening Wrap-Up`). Never use `daily:append` to add daily-note TODOs — edit `Journal/YYYY-MM-DD.md` directly and insert `- [ ]` checkboxes (with `\\t`-indented sub-TODOs) under the matching `##` TODO section below `# TODOs` (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`, defaulting to `## Personal`; add the section if it is missing).\n\nUse `rename` and `move`, not filesystem `mv`";
       }
       {
         from = "Run `obsidian help` to see additional developer commands including CDP and debugger controls.";
@@ -1856,8 +1856,8 @@ in {
                 "- **Workday boundary:** On weekends or weekdays without `\"Arbeit\"` on `${personalGoogleEmail}` (or vacation/OOO override), broad prompts stay personal-only unless work is explicitly asked."
               ]))
               (mkSection "Obsidian daily notes, reminders & Google Tasks" [
-                "- `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), `# Gedanken` (his own journal text, never write there), `# TODOs` with up to 6 sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`; only those that have TODOs) with `- [ ]` and `\\t`-indented sub-TODOs (`- [>]` = carried over to a later note, not open), then `## Day Plan`, `# Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`)."
-                "- **Undated TODOs/reminders → Obsidian:** Insert `- [ ] …` under the matching `##` TODO section in today's `Journal/YYYY-MM-DD.md` (default `## Personal`; add the section below `# TODOs` if it is missing), using `\\t` tabs for nested checkboxes. Never use `obsidian daily:append` for TODOs (appends to EOF after `# Morning Brief`/`## Evening Wrap-Up`)."
+                "- `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), `# Gedanken` (his own journal text, never write there), `# TODOs` with up to 6 sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`; only those that have TODOs) with `- [ ]` and `\\t`-indented sub-TODOs (`- [>]` = carried over to a later note, not open), then `## Day Plan`, `# Morning Brief`, `# Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`)."
+                "- **Undated TODOs/reminders → Obsidian:** Insert `- [ ] …` under the matching `##` TODO section in today's `Journal/YYYY-MM-DD.md` (default `## Personal`; add the section below `# TODOs` if it is missing), using `\\t` tabs for nested checkboxes. Never use `obsidian daily:append` for TODOs (appends to EOF after `# Morning Brief`/`# Evening Wrap-Up`)."
                 "- **Dated/timed reminders or explicit tasks → Personal Google Tasks (`${personalGoogleEmail}`):** `manage_task` on `${personalGoogleEmail}` (never work), list `\"@default\"` unless specified (`list_task_lists`), RFC 3339 due date + put any clock time in title/notes."
               ])
               (mkSection "Day planning & projects" [

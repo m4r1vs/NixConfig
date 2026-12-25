@@ -9,6 +9,15 @@ from zoneinfo import ZoneInfo
 SKIP_DIRS = {".git", "node_modules", "target", "dist", "build", ".direnv", "worktrees", ".cargo"}
 ZSH_GEN_PREFIX = "Convert the following request into a single runnable zsh command"
 CHECKBOX_RE = re.compile(r"^([ \t]*)- \[([ xX])\]\s+(.*)$")
+CHECKBOX_PREFIX_RE = re.compile(r"^\s*[-*]\s+\[.\]\s+")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)[ \t]*$")
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+MAX_OPEN_TODOS = 100
+GENERATED_SECTIONS = {"Day Plan", "Morning Brief", "Evening Wrap-Up"}
+
+
+def normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", CHECKBOX_PREFIX_RE.sub("", text)).strip().lower()
 
 
 def discover_git_repos(roots: list[str]) -> list[str]:
@@ -154,7 +163,12 @@ def collect_recall(hc_bin: str, target_date: str) -> tuple[list[str], int]:
     return out, len(filtered)
 
 
-def parse_top_tasks(text: str) -> tuple[list[str], list[str], set[str], list[str]]:
+def parse_tasks(text: str) -> tuple[list[str], list[tuple[str, str, int]], set[str], list[str]]:
+    """Read the todos of a note, except for those in the sections we write.
+
+    Returns the finished ones, the open ones as (section, todo, number of open
+    subtodos), the normalized text of all open ones, and the headings.
+    """
     lines = text.splitlines()
     idx = 0
     if lines and lines[0].strip() == "---":
@@ -168,14 +182,29 @@ def parse_top_tasks(text: str) -> tuple[list[str], list[str], set[str], list[str
     unticked = []
     unticked_norm = set()
     sections = []
-    in_top = True
+    section = ""
+    skip_level = 0
     last_parent = None
+    parent_is_open = False
+    in_fence = False
     for ln in lines[idx:]:
-        if ln.startswith("## ") or ln.rstrip() == "# Morning Brief":
-            in_top = False
-            sections.append(ln.strip())
+        if FENCE_RE.match(ln):
+            in_fence = not in_fence
             continue
-        if not in_top:
+        if in_fence:
+            continue
+        h = HEADING_RE.match(ln)
+        if h:
+            level, title = len(h.group(1)), h.group(2)
+            if skip_level and level > skip_level:
+                continue
+            skip_level = level if title in GENERATED_SECTIONS else 0
+            section = "" if title == "TODOs" else title
+            last_parent = None
+            if level <= 2:
+                sections.append(ln.strip())
+            continue
+        if skip_level:
             continue
         m = CHECKBOX_RE.match(ln)
         if not m:
@@ -183,14 +212,19 @@ def parse_top_tasks(text: str) -> tuple[list[str], list[str], set[str], list[str
         indent, state, body = m.group(1), m.group(2).lower(), m.group(3).strip()
         if not indent:
             last_parent = body
+            parent_is_open = state != "x"
         if state == "x":
             if indent and last_parent:
                 completed.append(f"{last_parent} > {body}")
             else:
                 completed.append(body)
+            continue
+        unticked_norm.add(normalize(body))
+        if indent and last_parent and parent_is_open and unticked:
+            sec, parent, subs = unticked[-1]
+            unticked[-1] = (sec, parent, subs + 1)
         else:
-            unticked.append(body)
-            unticked_norm.add(re.sub(r"\s+", " ", body.lower()))
+            unticked.append((section, body, 0))
     return completed, unticked, unticked_norm, sections
 
 
@@ -244,27 +278,13 @@ def main() -> int:
     if journal_exists:
         try:
             with open(journal_path, "r", encoding="utf-8") as fh:
-                completed_today, unticked_today, unticked_norm, sections = parse_top_tasks(fh.read())
+                completed_today, unticked_today, unticked_norm, sections = parse_tasks(fh.read())
         except Exception:
             pass
-
-    prior_unticked_norm = set()
-    if journal_dir and os.path.isdir(journal_dir):
-        prior_files = sorted(
-            fn for fn in os.listdir(journal_dir)
-            if re.match(r"^\d{4}-\d{2}-\d{2}\.md$", fn) and fn < f"{target_date}.md"
-        )
-        if prior_files:
-            try:
-                with open(os.path.join(journal_dir, prior_files[-1]), "r", encoding="utf-8") as fh:
-                    _c, _u, prior_unticked_norm, _s = parse_top_tasks(fh.read())
-            except Exception:
-                pass
 
     roter_faden = "none"
     plan_completed = []
     plan_remaining = []
-    plan_norm_set = set()
     plan_file = os.path.join(state_dir, f"day-plan-{target_date}.json")
     if os.path.isfile(plan_file):
         try:
@@ -277,25 +297,13 @@ def main() -> int:
                     txt = re.sub(r"\s+", " ", txt).strip()
                     if not txt:
                         continue
-                    norm = txt.lower()
-                    plan_norm_set.add(norm)
+                    norm = normalize(txt)
                     if norm in unticked_norm or any(norm in u for u in unticked_norm):
                         plan_remaining.append(txt)
                     else:
                         plan_completed.append(txt)
         except Exception:
             pass
-
-    added_today_open = []
-    backlog_count = 0
-    for item in unticked_today:
-        norm = re.sub(r"\s+", " ", item.lower())
-        if norm in plan_norm_set or any(pn in norm for pn in plan_norm_set):
-            continue
-        if norm not in prior_unticked_norm:
-            added_today_open.append(item)
-        else:
-            backlog_count += 1
 
     pending_checkins = []
     try:
@@ -327,11 +335,11 @@ def main() -> int:
         f"journal_path: {journal_path or 'none'}",
         f"journal_exists: {'true' if journal_exists else 'false'}",
         f"existing_sections: {', '.join(sections) if sections else 'none'}",
-        f"has_evening_wrapup: {'true' if '## Evening Wrap-Up' in sections else 'false'}",
+        f"has_evening_wrapup: {'true' if any(s.lstrip('# ') == 'Evening Wrap-Up' for s in sections) else 'false'}",
         f"roter_faden: {roter_faden}",
         f"commit_count: {commit_count}",
         f"recall_count: {recall_count}",
-        f"backlog_open_count: {backlog_count}",
+        f"open_todo_count: {len(unticked_norm)}",
         f"pending_checkins: {', '.join(pending_checkins) if pending_checkins else 'none'}",
     ]
     if commits:
@@ -353,9 +361,15 @@ def main() -> int:
     if plan_remaining:
         lines.append("plan_remaining:")
         lines.extend(f"- {p}" for p in plan_remaining)
-    if added_today_open:
-        lines.append("added_today_open:")
-        lines.extend(f"- {a}" for a in added_today_open[:25])
+    if unticked_today:
+        # The rollover moves todos, so their age is unknown here.
+        lines.append("open_todos (all, not only those from today):")
+        for sec, body, subs in unticked_today[:MAX_OPEN_TODOS]:
+            label = f"[{sec}] " if sec else ""
+            more = f" (+{subs} open subtodos)" if subs else ""
+            lines.append(f"- {label}{body[:160]}{more}")
+        if len(unticked_today) > MAX_OPEN_TODOS:
+            lines.append(f"- ... and {len(unticked_today) - MAX_OPEN_TODOS} more")
 
     sys.stdout.write("\n".join(lines) + "\n")
     return 0

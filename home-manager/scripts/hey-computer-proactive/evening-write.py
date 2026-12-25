@@ -10,16 +10,38 @@ from zoneinfo import ZoneInfo
 
 CHECKBOX_LINE_RE = re.compile(r"^([ \t]*)- \[[ xX]\]\s+")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
-H2_WRAPUP_RE = re.compile(r"^## Evening Wrap-Up[ \t]*$")
-SECTION_RE = re.compile(r"^##?\s+")
+# Older notes have the wrap-up at the second level and its parts at the third.
+WRAPUP_RE = re.compile(r"^##? Evening Wrap-Up[ \t]*$")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)[ \t]*$")
+WRAPUP_PARTS = {"Accomplished", "Commits & Code", "Work & Reviews", "Carried Over & Open Loops"}
 TOP_CHECKBOX_RE = re.compile(r"^([ \t]*)- \[([ xX])\]")
+
+
+def shift_headings(lines: list[str]) -> list[str]:
+    """Move the headings so that the highest ones are at the second level."""
+    found = {}
+    in_fence = False
+    for i, ln in enumerate(lines):
+        if FENCE_RE.match(ln):
+            in_fence = not in_fence
+        elif not in_fence:
+            m = HEADING_RE.match(ln)
+            if m:
+                found[i] = (len(m.group(1)), m.group(2))
+    if not found:
+        return lines
+    shift = 2 - min(level for level, _ in found.values())
+    return [
+        "#" * min(6, found[i][0] + shift) + " " + found[i][1] if i in found else ln
+        for i, ln in enumerate(lines)
+    ]
 
 
 def sanitize_wrapup_body(raw: str) -> str:
     lines = raw.replace("\r\n", "\n").splitlines()
     while lines and not lines[0].strip():
         lines.pop(0)
-    if lines and H2_WRAPUP_RE.match(lines[0]):
+    if lines and WRAPUP_RE.match(lines[0]):
         lines.pop(0)
     while lines and not lines[0].strip():
         lines.pop(0)
@@ -27,8 +49,8 @@ def sanitize_wrapup_body(raw: str) -> str:
         lines.pop()
     if not lines:
         raise ValueError("Refusing to write empty Evening Wrap-Up body")
-    cleaned = [CHECKBOX_LINE_RE.sub(r"\1- ", ln) for ln in lines]
-    return "## Evening Wrap-Up\n\n" + "\n".join(cleaned)
+    cleaned = [CHECKBOX_LINE_RE.sub(r"\1- ", ln) for ln in shift_headings(lines)]
+    return "# Evening Wrap-Up\n\n" + "\n".join(cleaned)
 
 
 def extract_rollover_tasks(journal_dir: str, target_date: str) -> list[str]:
@@ -52,7 +74,7 @@ def extract_rollover_tasks(journal_dir: str, target_date: str) -> list[str]:
     out = []
     skip_subtree = False
     for ln in lines[idx:]:
-        if ln.startswith("## ") or ln.rstrip() == "# Morning Brief":
+        if ln.startswith("## ") or ln.rstrip() in ("# Morning Brief", "# Evening Wrap-Up"):
             break
         m = TOP_CHECKBOX_RE.match(ln)
         if m:
@@ -81,6 +103,7 @@ def replace_or_append_wrapup(existing: str, block: str) -> str:
         if idx < n:
             idx += 1
 
+    parts = WRAPUP_PARTS | {ln[3:].strip() for ln in block.splitlines() if ln.startswith("## ")}
     in_fence = False
     fence_char = ""
     start = None
@@ -99,11 +122,14 @@ def replace_or_append_wrapup(existing: str, block: str) -> str:
         if in_fence:
             continue
         if start is None:
-            if H2_WRAPUP_RE.match(raw):
+            if WRAPUP_RE.match(raw):
                 start = i
-        elif SECTION_RE.match(raw):
-            end = i
-            break
+        else:
+            # Anything that is not a known part may be a note of the user.
+            m = HEADING_RE.match(raw)
+            if m and (len(m.group(1)) == 1 or (len(m.group(1)) == 2 and m.group(2) not in parts)):
+                end = i
+                break
 
     if start is not None:
         prefix = "".join(lines[:start])
@@ -156,7 +182,7 @@ def main() -> int:
     else:
         journal_dir = os.path.dirname(os.path.abspath(args.journal_path))
         rollover = extract_rollover_tasks(journal_dir, args.date)
-        header = f"---\njournal: Journal\njournal-date: {args.date}\n---\n"
+        header = f"---\njournal: Journal\njournal-date: {args.date}\n---\n# Gedanken\n# TODOs\n"
         tasks_part = ("\n".join(rollover) + "\n\n") if rollover else "\n"
         updated = header + tasks_part + block + "\n"
 

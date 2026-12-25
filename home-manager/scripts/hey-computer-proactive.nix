@@ -51,7 +51,7 @@
 #   / `cancel-day-plan-checkins` / `evening-wrapup`: workday `work_windows`-aware
 #   end-of-day wrap-up sharing `$STATE_DIR/evening-wrapup.json` with on-demand
 #   runs, compacting today's git commits & `recall`, and atomically rewriting
-#   `## Evening Wrap-Up` in `Journal/YYYY-MM-DD.md` without rollover checkboxes.
+#   `# Evening Wrap-Up` in `Journal/YYYY-MM-DD.md` without rollover checkboxes.
 {
   pkgs,
   lib,

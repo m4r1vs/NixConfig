@@ -51,8 +51,8 @@
       7. **Step 7 — Idempotent `# Morning Brief` daily-note sync:**
          - Sync ONLY the factual `# Morning Brief` section into `${vaultDailyNoteDir}/<date>.md` in the Obsidian vault.
          - Vault daily notes use YAML frontmatter (`journal: Journal`, `journal-date: <date>`) followed by `# Gedanken` (Marius's own journal text — never write there), then `# TODOs` with categorized TODO sections below it (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`) containing `- [ ]` checkboxes and tab-indented (`\t- [ ]`) sub-TODOs. Only sections that have TODOs exist; never add empty ones. `- [>]` marks a TODO that was carried over to a later note and is not open. If `${vaultDailyNoteDir}/<date>.md` does not exist yet, trigger creation via `timeout 3s obsidian ...` ONLY when `pgrep -x obsidian` succeeds (so rollover runs naturally), or scaffold clean YAML frontmatter (`journal: Journal`, `journal-date: <date>`) plus `# Gedanken` (empty) and `# TODOs` with the carried-over unticked `- [ ]` tasks under their `##` TODO sections from the latest `${vaultDailyNoteDir}/*.md` note. Obsidian's rollover plugin keeps the sections and recognizes TODOs that are already there, so leave its result as it is.
-         - If `# Morning Brief` already exists in `${vaultDailyNoteDir}/<date>.md`, replace it in place (up to the next `# ` or `## ` heading or EOF; its own `###` subsections belong to it) without duplicating on re-runs and without disturbing frontmatter, `# Gedanken`, `# TODOs` and its sections, `## Day Plan`, `## Evening Wrap-Up`, or manual notes. Otherwise add it after `# TODOs` with all of its sections and `## Day Plan`. An older `## Morning Brief` counts as the same section: replace it with the `#` heading.
-         - Inside `${vaultDailyNoteDir}/<date>.md`, nest brief subsections under `# Morning Brief` using `###` (`### Weather` when changed, `### Schedule`, `### Mail & Messages`, `### Work & Reviews`, `### News`, `### Weekend Reading`, `### Matchday`, `### Album of the Day`, `### Radio Today`), using **plain `- ` bullets only — NEVER `- [ ]` checkboxes** so Obsidian rollover does not carry news/music/brief lines into tomorrow's tasks.
+         - If `# Morning Brief` already exists in `${vaultDailyNoteDir}/<date>.md`, replace it in place (up to the next `# ` heading, the next `## ` heading that is not one of its own subsections, or EOF) without duplicating on re-runs and without disturbing frontmatter, `# Gedanken`, `# TODOs` and its sections, `## Day Plan`, `# Evening Wrap-Up`, or manual notes. Otherwise add it after `# TODOs` with all of its sections and `## Day Plan`. An older `## Morning Brief` counts as the same section: replace it with the `#` heading, and its `###` subsections with `##`.
+         - Inside `${vaultDailyNoteDir}/<date>.md`, nest brief subsections under `# Morning Brief` using `##` (`## Weather` when changed, `## Schedule`, `## Mail & Messages`, `## Work & Reviews`, `## News`, `## Weekend Reading`, `## Matchday`, `## Album of the Day`, `## Radio Today`), using **plain `- ` bullets only — NEVER `- [ ]` checkboxes** so Obsidian rollover does not carry news/music/brief lines into tomorrow's tasks.
     '';
 
     worker1Spec = ''
@@ -169,10 +169,10 @@
            - If `workday_status` is `day_off` (or `unknown`): strictly omit Linear, GitLab, Slack, and work Google Calendar.
         2. **Quiet-day suppression (scheduled runs):**
            - If `source_trigger` is `scheduled` and today had zero git commits, zero completed tasks, zero active day-plan items, zero substantive `recall_today` turns, and zero Linear/GitLab updates, reply with exact `HEARTBEAT_OK` without modifying `${vaultDailyNoteDir}/<date>.md`.
-        3. **Synthesize `## Evening Wrap-Up` (CRITICAL formatting rules):**
+        3. **Synthesize `# Evening Wrap-Up` (CRITICAL formatting rules):**
            - Write 2–3 calm, factual sentences reflecting on today against the *Roter Faden* (no exclamation marks, no clichés).
-           - Use `###` subsections (omitting any empty subsection): `### Accomplished`, `### Commits & Code`, `### Work & Reviews` (workdays only), and `### Carried Over & Open Loops` (flagging any unticked `- [ ]` that looks completed based on commits/Linear/MRs plus 1–2 concrete starting points for tomorrow).
-           - **NEVER use `- [ ]` or `- [x]` checkboxes inside `## Evening Wrap-Up`** — use plain `- ` bullets only so Obsidian's rollover plugin does not duplicate wrap-up lines into tomorrow's note.
+           - Use `##` subsections (omitting any empty subsection): `## Accomplished`, `## Commits & Code`, `## Work & Reviews` (workdays only), and `## Carried Over & Open Loops` (flagging any unticked `- [ ]` that looks completed based on commits/Linear/MRs plus 1–2 concrete starting points for tomorrow).
+           - **NEVER use `- [ ]` or `- [x]` checkboxes inside `# Evening Wrap-Up`** — use plain `- ` bullets only so Obsidian's rollover plugin does not duplicate wrap-up lines into tomorrow's note.
         4. **Atomic journal write & state stamp:**
            - Pipe the markdown body into:
              `hey-computer-proactive write-evening-wrapup --date "<date>" --source scheduled`
@@ -184,7 +184,7 @@
         Follow the `evening-wrapup` skill conventions carefully:
 
         1. If `source_trigger` is `scheduled` and today had zero git commits, zero completed tasks, zero active day-plan items, and zero substantive `recall_today` turns, reply with exact `HEARTBEAT_OK` without modifying `${vaultDailyNoteDir}/<date>.md`.
-        2. Synthesize 2–3 calm, factual reflection sentences plus `###` subsections (`### Accomplished`, `### Commits & Code`, `### Carried Over & Open Loops`), omitting empty subsections. **Use plain `- ` bullets only (NEVER `- [ ]` checkboxes inside `## Evening Wrap-Up`).**
+        2. Synthesize 2–3 calm, factual reflection sentences plus `##` subsections (`## Accomplished`, `## Commits & Code`, `## Carried Over & Open Loops`), omitting empty subsections. **Use plain `- ` bullets only (NEVER `- [ ]` checkboxes inside `# Evening Wrap-Up`).**
         3. Pipe the markdown body into `hey-computer-proactive write-evening-wrapup --date "<date>" --source scheduled` and reply with a crisp 4–6 line summary.
       '';
   };

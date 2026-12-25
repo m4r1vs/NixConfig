@@ -669,7 +669,7 @@
          - **Strict proposal boundary:** Do NOT add new plan tasks, write `## Day Plan`, create calendar blocks/tasks, write `day-plan-<date>.json`, schedule `day-plan-checkin-*` jobs, or send replies until confirmed.
       7. **Step 7 — Idempotent `# Morning Brief` daily-note sync:**
          - Edit `${cfg.vaultDir}/${vaultDailyNoteDir}/<date>.md` directly on disk (`livesync-cli` syncs it automatically). If missing, scaffold clean YAML frontmatter (`journal: Journal`, `journal-date: <date>`) plus `# Gedanken` (empty; Marius's own journal text) and `# TODOs` with the carried-over unticked `- [ ]` tasks under their `##` TODO sections (no empty sections, and no `- [>]` tasks, which were carried over already) from the latest `${vaultDailyNoteDir}/*.md` note.
-         - Replace `# Morning Brief` in place (up to the next `# ` or `## ` heading or EOF; its own `###` subsections belong to it), or add it after `# TODOs` with all of its sections and `## Day Plan`. An older `## Morning Brief` counts as the same section: replace it with the `#` heading. Do so without duplicating or disturbing frontmatter, `# Gedanken`, `# TODOs` and its sections, `## Day Plan`, `## Evening Wrap-Up`, or manual notes. Use `###` subsections and plain `- ` bullets only (NEVER `- [ ]` checkboxes inside `# Morning Brief`).
+         - Replace `# Morning Brief` in place (up to the next `# ` heading, the next `## ` heading that is not one of its own subsections, or EOF), or add it after `# TODOs` with all of its sections and `## Day Plan`. An older `## Morning Brief` counts as the same section: replace it with the `#` heading, and its `###` subsections with `##`. Do so without duplicating or disturbing frontmatter, `# Gedanken`, `# TODOs` and its sections, `## Day Plan`, `# Evening Wrap-Up`, or manual notes. Use `##` subsections and plain `- ` bullets only (NEVER `- [ ]` checkboxes inside `# Morning Brief`).
     '';
 
     preDaily = ''
@@ -722,10 +722,10 @@
          - If `workday_status` is `day_off` (or `unknown`): strictly omit Linear, GitLab, Slack, and work Google Calendar.
       2. **Quiet-day suppression (scheduled runs):**
          - If `source_trigger` is `scheduled` and today had zero completed tasks, zero active day-plan items, zero substantive `recall_today` turns, and zero Linear/GitLab/GitHub updates, reply with exact `HEARTBEAT_OK` without modifying `${vaultDailyNoteDir}/<date>.md`.
-      3. **Synthesize `## Evening Wrap-Up` (CRITICAL formatting rules):**
+      3. **Synthesize `# Evening Wrap-Up` (CRITICAL formatting rules):**
          - Write 2–3 calm, factual sentences reflecting on today against the *Roter Faden* (no exclamation marks, no clichés).
-         - Use `###` subsections (omitting any empty subsection): `### Accomplished`, `### Work & Reviews` (workdays only), and `### Carried Over & Open Loops` (flagging any unticked `- [ ]` that looks completed based on Linear/MRs plus 1–2 concrete starting points for tomorrow).
-         - **NEVER use `- [ ]` or `- [x]` checkboxes inside `## Evening Wrap-Up`** — use plain `- ` bullets only so Obsidian's rollover plugin does not duplicate wrap-up lines into tomorrow's note.
+         - Use `##` subsections (omitting any empty subsection): `## Accomplished`, `## Work & Reviews` (workdays only), and `## Carried Over & Open Loops` (flagging any unticked `- [ ]` that looks completed based on Linear/MRs plus 1–2 concrete starting points for tomorrow).
+         - **NEVER use `- [ ]` or `- [x]` checkboxes inside `# Evening Wrap-Up`** — use plain `- ` bullets only so Obsidian's rollover plugin does not duplicate wrap-up lines into tomorrow's note.
       4. **Atomic journal write & state stamp:**
          - Pipe the markdown body into:
            `hey-computer-proactive write-evening-wrapup --date "<date>" --source scheduled`
