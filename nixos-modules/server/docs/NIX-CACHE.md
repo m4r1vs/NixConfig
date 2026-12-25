@@ -40,7 +40,7 @@ Nix then leaves the cache alone for a minute and tries again.
 
 ## How a push reaches a host
 
-A small change runs on a server about a minute after the push (64 s on nixner, 85 s on brainix, measured on 2026-12-25). hey-computer is a flake input: to deploy a new version, run `nix flake update hey-computer` here, commit and push. A push to its own repository builds and deploys nothing.
+A small change runs on a server about a minute after the push (64 s on nixner, 85 s on brainix, measured on 2026-12-25), a new version of hey-computer in under five. hey-computer is a flake input: to deploy a new version, run `nix flake update hey-computer` here, commit and push. A push to its own repository builds and deploys nothing.
 
 1. `build` evaluates the host (`ci/evaluate-host.sh`). If the cache has the closure already (a change to the docs, say), it only moves the pin.
 2. Otherwise it builds. Every finished derivation is uploaded right away, so a failed or cancelled run is not wasted.
