@@ -21,6 +21,59 @@ upload() {
     --auth-token-script "${NIKS3_TOKEN_SCRIPT:?no OIDC token, so nothing could be uploaded}" "$@"
 }
 
+in_cache() {
+  local hash="${1#/nix/store/}"
+  curl -fs --max-time 10 --netrc-file /etc/nix/netrc -o /dev/null "$cache/${hash%%-*}.narinfo"
+}
+
+# Derivations that are needed to build this host and whose name matches
+derivations() {
+  nix-store --query --requisites "$drv" | { grep -E -- "^/nix/store/[a-z0-9]{32}-$1\.drv\$" || true; }
+}
+
+# The Android app of hey-computer takes as long to compile as the server, so the
+# job hey-computer-android builds it at the same time. Compiles the server
+# meanwhile and then waits for the app. If it does not come, this builds it too.
+build_beside_android() {
+  local app server
+  app=$(derivations 'hey-computer-android-release-[0-9.]+')
+  server=$(derivations 'hey-computer-server-[0-9.]+')
+  if [ -z "$app" ] || [ -z "$server" ]; then
+    return
+  fi
+  app=$(nix-store --query --outputs "$app")
+  if in_cache "$app"; then
+    return
+  fi
+  nix build --no-link --print-build-logs "$server^*"
+  echo "Waiting for $app"
+  until in_cache "$app"; do
+    if [ "$SECONDS" -gt 900 ]; then
+      echo "::warning::The Android app is not in the cache after 15 minutes, building it here"
+      return
+    fi
+    sleep 3
+  done
+  echo "The Android app arrived after $SECONDS s"
+}
+
+# hey-computer compiles its dependencies in a derivation of their own. No host
+# refers to that one, so the cache would delete it after a week and the next
+# build would compile all of them again.
+pin_dependencies() {
+  local deps path name
+  derivations 'hey-computer(-server)?-deps-[0-9.]+' | while read -r deps; do
+    path=$(nix-store --query --outputs "$deps")
+    name=${path#/nix/store/*-}
+    name="$host-${name%-*}"
+    if in_cache "$path"; then
+      upload "pins create" "$name" "$path" </dev/null
+    elif [ -e "$path" ]; then
+      upload push --retry-timeout 5m --pin "$name" "$path" </dev/null
+    fi
+  done
+}
+
 # The cache lists a path only once its whole closure is uploaded
 if nix path-info --store "$cache" "$out" >/dev/null 2>&1; then
   echo "Already in the cache, only moving the pin"
@@ -45,9 +98,13 @@ else
     fi
     echo "Everything is built, collecting all packages for the pin"
   fi
+  if [ "$host" = brainix ] && [ "${GITHUB_REF:-}" = refs/heads/main ]; then
+    build_beside_android
+  fi
   nix build --no-link --print-build-logs --keep-going "$drv^*"
   upload push --retry-timeout 5m --pin "$host" "$out"
 fi
+pin_dependencies
 
 {
   echo "### $host"

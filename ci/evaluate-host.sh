@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Evaluates a host and prints what the next steps need: `drv` (the derivation
+# Evaluates a host, or the package hey-computer-android, and prints what the next steps need: `drv` (the derivation
 # to build) and `system` (its store path). Run by .github/workflows/build-host.yml
 # while niks3-action is still being set up.
 set -euo pipefail
@@ -10,16 +10,9 @@ output="${GITHUB_OUTPUT:-/dev/null}"
 # The default heap makes the garbage collector take a quarter of the time
 export GC_INITIAL_HEAP_SIZE="${GC_INITIAL_HEAP_SIZE:-3G}"
 
-if [ "$host" = nixbook ]; then
-  config=".#darwinConfigurations.$host"
-else
-  config=".#nixosConfigurations.$host"
-fi
-
 # All in one evaluation, since every further one starts from scratch
-evaluate() {
-  # shellcheck disable=SC2016 # Nix expands these
-  nix eval --json --no-eval-cache "$@" "$config" --apply 'host: let
+# shellcheck disable=SC2016 # Nix expands these
+apply='host: let
   inherit (host.config) nix system;
 in {
   drv = system.build.toplevel.drvPath;
@@ -31,6 +24,22 @@ in {
     extra-trusted-public-keys = ${toString nix.settings.trusted-public-keys}
   ";
 }'
+
+case "$host" in
+  nixbook) config=".#darwinConfigurations.$host" ;;
+  hey-computer-android)
+    config=".#packages.x86_64-linux.$host"
+    apply='package: {
+  drv = package.drvPath;
+  out = package.outPath;
+  settings = "";
+}'
+    ;;
+  *) config=".#nixosConfigurations.$host" ;;
+esac
+
+evaluate() {
+  nix eval --json --no-eval-cache "$@" "$config" --apply "$apply"
 }
 
 # Without substitutes, because Nix would ask every cache for each flake input

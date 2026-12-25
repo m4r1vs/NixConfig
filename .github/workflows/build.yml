@@ -32,3 +32,18 @@ jobs:
       server: true
     secrets:
       NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
+
+  # For brainix, whose job waits for it, see ci/build-host.sh. Every commit gets
+  # its own run (no `concurrency`), or that job could wait for one that never ran.
+  android:
+    name: hey-computer-android
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/build-host.yml
+    with:
+      host: hey-computer-android
+      runner: ubuntu-24.04
+      server: false
+    secrets:
+      NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}

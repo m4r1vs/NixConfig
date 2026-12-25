@@ -91,11 +91,12 @@ jobs:
         env:
           EXACT: ${{ steps.inputs.outputs.cache-hit }}
         run: ci/flake-inputs.sh load "$INPUTS" "$HOST"
-      # Not after an update of the inputs, which may change the whole closure.
+      # After an update of the inputs only for servers: their closure is small,
+      # while most of a workstation's could be out of date.
       # Not for nixbook, where it slows down the evaluation more than it helps.
       - name: Download the last closure
         id: prefetch
-        if: runner.os == 'Linux' && steps.inputs.outputs.cache-hit == 'true'
+        if: runner.os == 'Linux' && (inputs.server || steps.inputs.outputs.cache-hit == 'true')
         background: true
         continue-on-error: true
         run: ci/prefetch.sh "$HOST"

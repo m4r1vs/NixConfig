@@ -41,7 +41,7 @@ Nix then leaves the cache alone for a minute and tries again.
 
 1. `build` evaluates the host (`ci/evaluate-host.sh`). If the cache has the closure already (a change to the docs, say), it only moves the pin.
 2. Otherwise it builds. Every finished derivation is uploaded right away, so a failed or cancelled run is not wasted.
-3. The pin named after the host keeps its current closure from being garbage collected.
+3. The pin named after the host keeps its current closure from being garbage collected. The pins `<host>-hey-computer[-server]-deps` do the same for the compiled dependencies of hey-computer: they speed up its build, but no host refers to them.
 4. For brainix and nixner, `advance` adds a commit to `deploy-brainix`/`deploy-nixner`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. Our `comin` is patched (`pkgs/comin.nix`) to download exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
 
 Servers finish a running build and continue with the newest commit. Workstations start over with it.
@@ -51,7 +51,8 @@ Servers finish a running build and continue with the newest commit. Workstations
 ### What makes the build job fast
 
 - Steps that do not depend on each other run at the same time (`background: true` in `build-host.yml`). actionlint does not know this syntax yet, `.github/actionlint.yaml` silences it.
-- The closure of the last build is downloaded during the evaluation (`ci/prefetch.sh`), except on nixbook and after a change of `flake.lock`.
+- The closure of the last build is downloaded during the evaluation (`ci/prefetch.sh`), except on nixbook. Workstations skip it after a change of `flake.lock`, which may replace most of it.
+- hey-computer's Android app is built on a runner of its own (`hey-computer-android` in `build.yml`). The job of brainix compiles the server in the meantime, then waits until the app is in the cache. After 15 minutes it builds the app itself.
 - The flake inputs come from GitHub's cache (`ci/flake-inputs.sh`), one entry per host and `flake.lock`. Nix does not check them against `flake.lock` again, so they are only used if our Nix cache has their hash, which only a build of `main` can upload. The pins `flake-inputs-<host>` keep those hashes.
 - Nothing is deleted from the runner. Workstations get a compressed volume of 75 GiB for `/nix`. If one outgrows it, replace `hatchet-protocol: holster` with `witness-carnage: true`, which frees more but takes one to two minutes.
 
