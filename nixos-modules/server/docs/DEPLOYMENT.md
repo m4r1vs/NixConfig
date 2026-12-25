@@ -26,7 +26,7 @@ flowchart LR
 
 See also:
 - [Hosting Bun/SvelteKit Apps (`bun-sites`)](./BUN-APPS.md) — module options, Nix packaging patterns, and onboarding a new site
-- [Nix Cache & CI Builds](./NIX-CACHE.md) — CI builds every closure, private cache on Cloud Storage
+- [Nix Cache & CI Builds](./NIX-CACHE.md) — CI builds every closure, private cache on Cloudflare R2
 - [PostgreSQL & GCS Backups](./POSTGRES.md) — database layout, peer auth, automated backups, and restore runbooks
 - [Off-Host Alerting & Billing Protection](./ALERTING.md) — GCP Cloud Monitoring uptime checks, log-based alerts, egress spike alerts, and billing budget
 

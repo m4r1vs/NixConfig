@@ -307,6 +307,7 @@ in {
     boot-health-check.onFailure = ["gcp-alert-unit-failed@%n.service"];
     livesync-couchdb-provision.onFailure = ["gcp-alert-unit-failed@%n.service"];
     niks3-gc.onFailure = ["gcp-alert-unit-failed@%n.service"];
+    nix-cache-size-check.onFailure = ["gcp-alert-unit-failed@%n.service"];
 
     nixner-health-check = {
       description = "Check systemd services and comin status and report issues to GCP Cloud Logging";

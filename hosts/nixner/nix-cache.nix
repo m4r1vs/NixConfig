@@ -3,6 +3,8 @@
 {
   config,
   inputs,
+  lib,
+  pkgs,
   systemArgs,
   ...
 }: let
@@ -24,6 +26,36 @@
         proxy_read_timeout 300s;
       ''
       + extraConfig;
+  };
+
+  # Fails above the limit, which raises an alert (./alerting.nix). R2 bills by
+  # size and has no limit of its own.
+  sizeCheck = pkgs.writeShellApplication {
+    name = "nix-cache-size-check";
+    runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.gawk pkgs.gnugrep pkgs.gnused];
+    text = ''
+      limit_gib=150
+      total=0
+      objects=0
+      token=""
+      while :; do
+        query=(--data-urlencode "list-type=2")
+        if [ -n "$token" ]; then
+          query=(--data-urlencode "continuation-token=$token" "''${query[@]}")
+        fi
+        page=$(curl -fsS --retry 3 --max-time 60 --get "''${query[@]}" \
+          --aws-sigv4 "aws:amz:${cfg.s3.region}:s3" \
+          --config <(printf 'user = "%s:%s"' "$(cat ${cfg.s3.accessKeyFile})" "$(cat ${cfg.s3.secretKeyFile})") \
+          "https://${cfg.s3.endpoint}/${cfg.s3.bucket}")
+        read -r count bytes < <(grep -o '<Size>[0-9]*' <<<"$page" | awk -F'>' '{n++; s+=$2} END {printf "%d %.0f\n", n, s}')
+        objects=$((objects + count))
+        total=$((total + bytes))
+        token=$(sed -n 's|.*<NextContinuationToken>\([^<]*\)</NextContinuationToken>.*|\1|p' <<<"$page")
+        [ -n "$token" ] || break
+      done
+      echo "$((total / 1073741824)) GiB in $objects objects, limit $limit_gib GiB"
+      [ "$total" -le $((limit_gib * 1073741824)) ]
+    '';
   };
 in {
   age.secrets = {
@@ -92,6 +124,18 @@ in {
     ../../secrets/nix-cache-api-token.age
     ../../secrets/nix-cache-signing-key.age
   ];
+
+  systemd.services.nix-cache-size-check = {
+    description = "Check the size of the Nix cache bucket";
+    after = ["network-online.target"];
+    wants = ["network-online.target"];
+    startAt = "*-*-* 06:30:00";
+    serviceConfig = {
+      Type = "oneshot";
+      User = cfg.user;
+      ExecStart = lib.getExe sizeCheck;
+    };
+  };
 
   # Not services.niks3.nginx: reads need our password. The token that niks3
   # would accept for them has admin rights, so hosts must not have it.

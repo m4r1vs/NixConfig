@@ -1,13 +1,11 @@
-# Builds the closures of our workstations once a night and uploads them to our
-# Nix cache, see nixos-modules/server/docs/NIX-CACHE.md. Not on every push: each
-# run downloads several GiB from nixner, which costs money. To build one now:
+# Builds the closures of our workstations on every push and uploads them to our
+# Nix cache, see nixos-modules/server/docs/NIX-CACHE.md. To build one by hand:
 # gh workflow run workstations.yml -f host=worknix
 name: Build workstations
 
 on:
-  schedule:
-    # UTC, ahead of niks3-gc on nixner (05:15 there)
-    - cron: "17 1 * * *"
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       host:
@@ -24,6 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         host: ${{ fromJSON((inputs.host || 'all') == 'all' && '["worknix", "desknix", "nixbook"]' || format('["{0}"]', inputs.host)) }}
+    # Starts over with a newer commit right away, unlike the servers
     concurrency:
       group: build-${{ matrix.host }}
       cancel-in-progress: true

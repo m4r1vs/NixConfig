@@ -2,6 +2,7 @@
 result
 .pre-commit-config.yaml
 .direnv/
+.wrangler/
 tpm-unlock-values-*.nix
 __pycache__/
 .pytest_cache/

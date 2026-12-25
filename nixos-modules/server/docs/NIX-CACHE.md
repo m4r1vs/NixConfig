@@ -1,25 +1,28 @@
 # Nix Cache & CI Builds (`nix-cache.niveri.dev`)
 
-GitHub Actions builds the closures of our servers on every push to `main`, those of our workstations once a night, and uploads them to a private cache. `comin` deploys a server only once its closure is there, and `rebuild` on a workstation downloads what it would otherwise compile.
+GitHub Actions builds the closures of our hosts on every push to `main` and uploads them to a private cache. `comin` deploys a server only once its closure is there, and `rebuild` on a workstation downloads what it would otherwise compile.
 
 ```mermaid
 flowchart LR
   Push["push to main"] --> CI["GitHub Actions<br/>one job per host"]
   CI -->|"upload (OIDC)"| Niks3["niks3 on nixner"]
-  Niks3 <--> GCS["Cloud Storage<br/>nixner-nix-cache"]
+  CI -->|"packages"| R2["Cloudflare R2<br/>nix-cache"]
+  Niks3 <--> R2
   CI -->|"servers: move deploy-HOST"| Comin["comin"]
   Niks3 -->|"read (password)"| Comin
   Niks3 -->|"read (password)"| Rebuild["rebuild"]
+  R2 -->|"packages"| Rebuild
 ```
 
 | File | Purpose |
 |---|---|
-| [`hosts/nixner/nix-cache.nix`](../../../hosts/nixner/nix-cache.nix) | niks3 server, garbage collection, nginx with the read password |
-| [`hosts/nixner/gcp-nix-cache/apply.sh`](../../../hosts/nixner/gcp-nix-cache/apply.sh) | Bucket, service account and HMAC key (idempotent) |
+| [`hosts/nixner/nix-cache.nix`](../../../hosts/nixner/nix-cache.nix) | niks3 server, garbage collection, size check, nginx with the read password |
 | [`hosts/nix-cache.nix`](../../../hosts/nix-cache.nix) | `configured.nixCache.enable`, the client side |
-| [`.github/workflows/build.yml`](../../../.github/workflows/build.yml) | Which servers are built on every push |
-| [`.github/workflows/workstations.yml`](../../../.github/workflows/workstations.yml) | Which workstations are built every night, and on which runner |
+| [`.github/workflows/build.yml`](../../../.github/workflows/build.yml) | Which servers are built |
+| [`.github/workflows/workstations.yml`](../../../.github/workflows/workstations.yml) | Which workstations are built, and on which runner |
 | [`ci/`](../../../ci) | The scripts these jobs run |
+
+The packages are in the private bucket `nix-cache` on Cloudflare R2, which does not charge for downloads. niks3 checks the password and then answers with a link to R2 that is valid for 15 minutes. Whoever has such a link can download that one file without the password.
 
 ## `rebuild` never depends on the pipeline
 
@@ -64,7 +67,7 @@ Add its host key to `nix-cache-netrc.age` in `secrets/secrets.nix` and rekey, se
 ```bash
 ssh nixner 'systemctl status niks3 niks3-gc.timer; journalctl -u niks3 -n 50 --no-pager'
 curl -s https://nix-cache.niveri.dev/api/cache-stats | jq
-gcloud storage du -s gs://nixner-nix-cache
+ssh nixner 'sudo systemctl start nix-cache-size-check; journalctl -u nix-cache-size-check -n 2 -o cat'   # size and object count
 ```
 
 ### Pins
@@ -74,23 +77,25 @@ gcloud storage du -s gs://nixner-nix-cache
 
 ### The bucket grows too large
 
-Unpinned closures are removed after 7 days (`niks3-gc`, daily at 05:15). Lower `services.niks3.gc.olderThan`. An alert fires at 150 and at 300 GiB.
+Unpinned closures are removed after 7 days (`niks3-gc`, daily at 05:15). Lower `services.niks3.gc.olderThan`. `nix-cache-size-check` runs daily and raises an alert above 150 GiB.
 
 ### Start over
 
-If the database on nixner is lost, the bucket holds objects that nothing refers to. Nothing in it is worth a backup:
+The database on nixner says what the bucket holds, so the two are only valid together. If one is lost, empty both. Nothing in them is worth a backup:
 
 ```bash
-ssh nixner 'sudo systemctl stop niks3.socket niks3 && sudo -u postgres dropdb niks3'
-gcloud storage rm --recursive "gs://nixner-nix-cache/**"
-ssh nixner 'sudo systemctl restart postgresql-setup && sudo systemctl start niks3.socket niks3'
+ssh nixner 'sudo systemctl stop niks3.socket niks3 && sudo -u postgres dropdb niks3 && sudo -u postgres createdb -O niks3 niks3'
+# Empty the bucket nix-cache in the Cloudflare dashboard (R2), then:
+ssh nixner 'sudo systemctl start niks3.socket niks3'
 gh workflow run build.yml
 gh workflow run workstations.yml
 ```
 
+Then push and pin the speech model again (see Pins).
+
 ### Rotate credentials
 
-- **Storage key:** delete `secrets/nix-cache-s3-*.age`, run `apply.sh`, deploy nixner, then deactivate the old key.
+- **Storage key:** create an account API token in the Cloudflare dashboard (R2, "Object Read & Write", only the bucket `nix-cache`), encrypt its access key ID and secret access key into `secrets/nix-cache-s3-*.age`, deploy nixner, then delete the old token.
 - **Read password:** replace `nix-cache-netrc.age`, `nix-cache-htpasswd.age` and the GitHub secret `NIX_CACHE_READ_PASSWORD` together. Hosts build locally until they have the new one.
 - **Signing key:** put the new key first in `signKeyFiles`, add its public key in `hosts/nix-cache.nix`, and drop the old one once every host is deployed.
 
