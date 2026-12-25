@@ -21,6 +21,22 @@ upload() {
     --auth-token-script "${NIKS3_TOKEN_SCRIPT:?no OIDC token, so nothing could be uploaded}" "$@"
 }
 
+# Uploads a closure. The pin NAME keeps it from being garbage collected.
+upload_pinned() {
+  if [ -n "${CANDIDATE:-}" ]; then
+    # Pins stay with what the hosts run. If this gets to main, that run moves them.
+    upload push --retry-timeout 5m "$2"
+  else
+    upload push --retry-timeout 5m --pin "$1" "$2"
+  fi
+}
+
+move_pin() {
+  if [ -z "${CANDIDATE:-}" ]; then
+    upload "pins create" "$1" "$2"
+  fi
+}
+
 in_cache() {
   local hash="${1#/nix/store/}"
   curl -fs --max-time 10 --netrc-file /etc/nix/netrc -o /dev/null "$cache/${hash%%-*}.narinfo"
@@ -67,9 +83,9 @@ pin_dependencies() {
     name=${path#/nix/store/*-}
     name="$host-${name%-*}"
     if in_cache "$path"; then
-      upload "pins create" "$name" "$path" </dev/null
+      move_pin "$name" "$path" </dev/null
     elif [ -e "$path" ]; then
-      upload push --retry-timeout 5m --pin "$name" "$path" </dev/null
+      upload_pinned "$name" "$path" </dev/null
     fi
   done
 }
@@ -77,7 +93,7 @@ pin_dependencies() {
 # The cache lists a path only once its whole closure is uploaded
 if nix path-info --store "$cache" "$out" >/dev/null 2>&1; then
   echo "Already in the cache, only moving the pin"
-  upload "pins create" "$host" "$out"
+  move_pin "$host" "$out"
 else
   if [ "$host" = nixbook ]; then
     # First what the cache lacks, for nixbook to have it as soon as possible.
@@ -102,7 +118,7 @@ else
     build_beside_android
   fi
   nix build --no-link --print-build-logs --keep-going "$drv^*"
-  upload push --retry-timeout 5m --pin "$host" "$out"
+  upload_pinned "$host" "$out"
 fi
 pin_dependencies
 

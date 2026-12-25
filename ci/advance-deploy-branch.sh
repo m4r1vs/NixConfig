@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Lets comin deploy SYSTEM, which CI has built from COMMIT and uploaded to our
+# Lets HOST install SYSTEM, which CI has built from COMMIT and uploaded to our
 # cache: adds a commit to deploy-HOST that is COMMIT plus the file .comin/HOST
-# with the store path. comin downloads that instead of evaluating the flake
-# (our fork, github.com/m4r1vs/comin).
+# with the store path. comin on the servers downloads that instead of evaluating
+# the flake (our fork, github.com/m4r1vs/comin), and so does auto-upgrade on the
+# workstations (nixos-modules/auto-upgrade.nix).
 set -euo pipefail
 
 host="${1:?usage: advance-deploy-branch.sh HOST COMMIT SYSTEM}"

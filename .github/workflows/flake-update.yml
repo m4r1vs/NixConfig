@@ -1,0 +1,99 @@
+# Updates flake.lock every night, for the servers and for the auto-upgrade of
+# worknix and desknix. The update only gets to main once every host has been
+# built with it, see nixos-modules/server/docs/NIX-CACHE.md.
+name: Update flake inputs
+
+on:
+  schedule:
+    # 01:23 or 02:23 in Berlin, before the backups of the servers at 03:30
+    - cron: "23 0 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: flake-update
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.update.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          # Asks the GitHub API for the head of every input
+          github_access_token: ${{ github.token }}
+      - name: Update flake.lock
+        id: update
+        run: ci/flake-update.sh create "flake-update-$GITHUB_RUN_ID"
+
+  servers:
+    needs: update
+    if: needs.update.outputs.commit
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/build.yml
+    with:
+      candidate: ${{ needs.update.outputs.commit }}
+    secrets:
+      NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
+
+  workstations:
+    needs: update
+    if: needs.update.outputs.commit
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/workstations.yml
+    with:
+      candidate: ${{ needs.update.outputs.commit }}
+    secrets:
+      NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
+
+  publish:
+    needs: [update, servers, workstations]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMMIT: ${{ needs.update.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: tree:0
+          sparse-checkout: ci
+      - name: Move the update to main
+        id: publish
+        run: ci/flake-update.sh publish "$COMMIT"
+      # GitHub starts no workflow for a push with its own token, except this way.
+      # Everything is in the cache, so these only deploy.
+      - name: Deploy it
+        if: steps.publish.outputs.published
+        run: |
+          gh workflow run build.yml --ref main
+          gh workflow run workstations.yml --ref main
+
+  clean-up:
+    needs: [update, publish]
+    if: always() && needs.update.outputs.commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/flake-update-$GITHUB_RUN_ID"

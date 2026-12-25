@@ -8,6 +8,10 @@ on:
       host: {type: string, required: true}
       runner: {type: string, required: true}
       server: {type: boolean, required: true}
+      # Whether deploy-<host> gets the result, for comin or auto-upgrade
+      deploy: {type: boolean, required: true}
+      # Builds this commit, which is not on main yet (flake-update.yml)
+      candidate: {type: string, default: ""}
     secrets:
       NIX_CACHE_READ_PASSWORD: {required: true}
 
@@ -26,6 +30,7 @@ jobs:
       HOST: ${{ inputs.host }}
       NIKS3_SERVER_URL: https://nix-cache.niveri.dev
       INPUTS: /tmp/flake-inputs
+      CANDIDATE: ${{ inputs.candidate }}
       # Gives up on a stalled download, checkout then tries again
       GIT_HTTP_LOW_SPEED_LIMIT: 1000
       GIT_HTTP_LOW_SPEED_TIME: 10
@@ -48,6 +53,7 @@ jobs:
         id: checkout
         background: true
         with:
+          ref: ${{ inputs.candidate }}
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         id: nix
@@ -133,7 +139,7 @@ jobs:
   # On its own, so that no build runs with write access to the repository
   advance:
     needs: build
-    if: inputs.server && github.ref == 'refs/heads/main'
+    if: inputs.deploy && !inputs.candidate && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -145,7 +151,7 @@ jobs:
           # Only the commits, the history has over 500 MB of files
           filter: tree:0
           sparse-checkout: ci
-      - name: Let comin deploy this commit
+      - name: Let the host install this commit
         env:
           HOST: ${{ inputs.host }}
           SYSTEM: ${{ needs.build.outputs.system }}

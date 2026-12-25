@@ -7,6 +7,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # flake-update.yml builds a commit with it that is not on main yet
+  workflow_call:
+    inputs:
+      candidate: {type: string, required: true}
+    secrets:
+      NIX_CACHE_READ_PASSWORD: {required: true}
 
 permissions: {}
 
@@ -20,7 +26,7 @@ jobs:
     # Covers build and advance, so an older run cannot move the branch after a
     # newer one. A running build finishes, then the newest commit follows.
     concurrency:
-      group: build-${{ matrix.host }}
+      group: build-${{ matrix.host }}${{ inputs.candidate && '-candidate' }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -30,6 +36,8 @@ jobs:
       host: ${{ matrix.host }}
       runner: ubuntu-24.04
       server: true
+      deploy: true
+      candidate: ${{ inputs.candidate }}
     secrets:
       NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
 
@@ -45,5 +53,7 @@ jobs:
       host: hey-computer-android
       runner: ubuntu-24.04
       server: false
+      deploy: false
+      candidate: ${{ inputs.candidate }}
     secrets:
       NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}

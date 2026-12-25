@@ -1,5 +1,6 @@
 # Builds the closures of our workstations on every push and uploads them to our
-# Nix cache, see nixos-modules/server/docs/NIX-CACHE.md. To build one by hand:
+# Nix cache, see nixos-modules/server/docs/NIX-CACHE.md. worknix and desknix
+# install them with their auto-upgrade. To build one by hand:
 # gh workflow run workstations.yml -f host=worknix
 name: Build workstations
 
@@ -12,6 +13,12 @@ on:
         type: choice
         options: [all, worknix, desknix, nixbook]
         default: all
+  # flake-update.yml builds a commit with it that is not on main yet
+  workflow_call:
+    inputs:
+      candidate: {type: string, required: true}
+    secrets:
+      NIX_CACHE_READ_PASSWORD: {required: true}
 
 permissions: {}
 
@@ -24,10 +31,8 @@ jobs:
         host: ${{ fromJSON((inputs.host || 'all') == 'all' && '["worknix", "desknix", "nixbook"]' || format('["{0}"]', inputs.host)) }}
     # Starts over with a newer commit right away, unlike the servers
     concurrency:
-      group: build-${{ matrix.host }}
+      group: build-${{ matrix.host }}${{ inputs.candidate && '-candidate' }}
       cancel-in-progress: true
-    # contents: write is only used by the advance job, which is skipped here,
-    # but a caller has to grant all that the called workflow asks for
     permissions:
       contents: write
       id-token: write
@@ -36,5 +41,8 @@ jobs:
       host: ${{ matrix.host }}
       runner: ${{ matrix.host == 'nixbook' && 'macos-26' || 'ubuntu-24.04' }}
       server: false
+      # Its system can only be built on nixbook itself
+      deploy: ${{ matrix.host != 'nixbook' }}
+      candidate: ${{ inputs.candidate }}
     secrets:
       NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
