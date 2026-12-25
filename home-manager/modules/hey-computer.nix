@@ -551,13 +551,13 @@ with lib; let
 
     - **SSH access:** `ssh nixner` resolves via `~/.ssh/config` to `mn@nixner.niveri.dev:22` (key-only via 1Password SSH agent `~/.1password/agent.sock`; `mn` has passwordless `wheel` sudo on `nixner`).
     - **Two deployment planes:**
-      - **OS & infrastructure (GitOps pull):** `comin` polls `github:m4r1vs/NixConfig` (`main`), keeps +2 generations, runs post-deploy GC, and pairs with `auto-reboot-if-needed.timer` (`04:30` local) + `systemd-boot` boot counting (`+3`) + `softdog` 60s watchdog.
+      - **OS & infrastructure (GitOps pull):** a push to `main` of `github:m4r1vs/NixConfig` makes GitHub Actions build the system, upload it to our Nix cache and move the branch `deploy-nixner`. `comin` follows that branch and only downloads the result, about a minute after a small push. When a push does not arrive, check `gh run list -R m4r1vs/NixConfig` first. `comin` keeps +2 generations, runs post-deploy GC, and pairs with `auto-reboot-if-needed.timer` (`04:30` local) + `systemd-boot` boot counting (`+3`) + `softdog` 60s watchdog.
       - **Web apps (GitLab CI push-deploy via restricted `deploy@nixner`):**
         - `site-homepage.service` — `marius.niveri.dev` (redirects `niveri.dev`, `niveri.de`, `marius.niveri.de`)
         - `site-josis-art.service` — `josis.art` (redirect `www.josis.art`)
         - `site-terratracker.service` — `terratracker.niveri.dev` (PostgreSQL 18 DB `terratracker`, user `terratracker`)
-    - **Core services:** `nginx.service` (ACME TLS + Brotli), `bind.service` (authoritative IPv4 DNS for `niveri.dev`, `niveri.de`, `josis.art` with Hurricane Electric secondaries `ns2-5.he.net`), `postgresql.service` (pinned PostgreSQL 18, Unix socket only `/run/postgresql`, nightly `03:30` zstd backup `postgresqlBackup-terratracker.service` → `gs://nixner-postgres-backups/`), `fail2ban.service`, `sshd.service`.
-    - **Off-host GCP alerting:** `nixner-health-check.timer` (every 2m), `boot-rollback-check.service`, and `gcp-log-event` emit to Cloud Logging `projects/nixner/logs/nixner-alerts`. Full runbooks live in `${host.flakePath}/nixos-modules/server/docs/{DEPLOYMENT,BUN-APPS,POSTGRES,ALERTING}.md` and `${host.flakePath}/hosts/nixner/`.
+    - **Core services:** `nginx.service` (ACME TLS + Brotli), `bind.service` (authoritative IPv4 DNS for `niveri.dev`, `niveri.de`, `josis.art` with Hurricane Electric secondaries `ns2-5.he.net`), `postgresql.service` (pinned PostgreSQL 18, Unix socket only `/run/postgresql`, nightly `03:30` zstd backup `postgresqlBackup-terratracker.service` → `gs://nixner-postgres-backups/`), `niks3.service` (private Nix cache `nix-cache.niveri.dev`), `couchdb.service` (Obsidian vault sync `livesync.niveri.dev`), `fail2ban.service`, `sshd.service`.
+    - **Off-host GCP alerting:** `nixner-health-check.timer` (every 2m), `boot-rollback-check.service`, and `gcp-log-event` emit to Cloud Logging `projects/nixner/logs/nixner-alerts`. Full runbooks live in `${host.flakePath}/nixos-modules/server/docs/{DEPLOYMENT,NIX-CACHE,BUN-APPS,POSTGRES,LIVESYNC,ALERTING}.md` and `${host.flakePath}/hosts/nixner/`.
 
     ## Preferred Read-Only CLI (`nixner-ctl`)
 
@@ -576,7 +576,7 @@ with lib; let
 
     - **1Password SSH agent awareness:** Because `ssh nixner` signs via 1Password (`~/.1password/agent.sock`), always prefer `nixner-ctl` or batch ad-hoc read-only `ssh -n -o BatchMode=yes -o ConnectTimeout=8 nixner "..."` into **one** command. If SSH times out or reports agent refused, tell Marius to unlock/approve the 1Password SSH prompt instead of retrying in a loop.
     - **Read-only inspection runs directly without confirmation.**
-    - **Never edit live NixOS configuration directly on `nixner`:** Infrastructure changes (Nginx, BIND DNS — remember to bump the zone's `YYYYMMDDNN` SOA serial — PostgreSQL, alerting, sites) belong in `${host.flakePath}/hosts/nixner/` via a delegated `hey-computer coding` session → verify → commit & push `origin main` → `comin` deploys automatically. App code changes deploy via each repo's GitLab CI pipeline.
+    - **Never edit live NixOS configuration directly on `nixner`:** Infrastructure changes (Nginx, BIND DNS — remember to bump the zone's `YYYYMMDDNN` SOA serial — PostgreSQL, alerting, sites) belong in `${host.flakePath}/hosts/nixner/` via a delegated `hey-computer coding` session → verify → commit & push `origin main` → CI builds it and `comin` deploys it automatically. App code changes deploy via each repo's GitLab CI pipeline.
     - **Confirm before mutating remote runtime state:** Never restart services, reboot `nixner`, roll back site profiles, or restore databases unless Marius explicitly requests or confirms it.
   '';
 
