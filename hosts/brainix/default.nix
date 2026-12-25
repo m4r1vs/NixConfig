@@ -323,7 +323,8 @@ in {
     zstd
   ];
 
-  # Keep unattended comin builds gentle on 2 vCPUs so live services never thrash.
+  # comin only builds here after a deployment without CI. Keep that gentle on
+  # 2 vCPUs, so live services never thrash.
   nix.settings.max-jobs = 1;
 
   # Avoid pinning the ~220 MiB nixpkgs source tree and HTML/info manuals.

@@ -762,9 +762,9 @@ in {
                   command = "agenix -e secrets/slack-mcp-xoxc.age && agenix -e secrets/slack-mcp-xoxd.age";
                 }
                 {
-                  title = "Push NixConfig and trigger comin deploy";
-                  detail = "Commit and push main, then let comin deploy on brainix and click Re-check Health.";
-                  command = "git add secrets/slack-mcp-xoxc.age secrets/slack-mcp-xoxd.age && git commit -m 'chore(secrets): rotate Slack MCP tokens' && git push && ssh brainix 'sudo comin fetch'";
+                  title = "Push NixConfig";
+                  detail = "Commit and push main. CI builds brainix and comin deploys it, about a minute in total. Then click Re-check Health.";
+                  command = "git add secrets/slack-mcp-xoxc.age secrets/slack-mcp-xoxd.age && git commit -m 'chore(secrets): rotate Slack MCP tokens' && git push";
                 }
               ];
             };
