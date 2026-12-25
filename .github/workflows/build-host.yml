@@ -21,46 +21,113 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      system: ${{ steps.build.outputs.system }}
+      system: ${{ steps.evaluate.outputs.system }}
+    env:
+      HOST: ${{ inputs.host }}
+      NIKS3_SERVER_URL: https://nix-cache.niveri.dev
+      INPUTS: /tmp/flake-inputs
+      # Gives up on a stalled download, checkout then tries again
+      GIT_HTTP_LOW_SPEED_LIMIT: 1000
+      GIT_HTTP_LOW_SPEED_TIME: 10
+    # What does not depend on each other runs at the same time (`background`).
+    # Outputs and variables of such a step only exist after its `wait`.
     steps:
-      # For the closure of a workstation. A server fits easily into the 85 GiB
-      # that are free anyway, and this takes over a minute.
+      - name: Write to the disk later
+        if: runner.os == 'Linux'
+        run: >-
+          sudo sysctl -w vm.dirty_ratio=80 vm.dirty_background_ratio=60
+          vm.dirty_expire_centisecs=60000 vm.dirty_writeback_centisecs=60000
+      # Puts /nix on a compressed volume of 75 GiB, for the closure of a
+      # workstation. A server fits easily into what is free anyway.
       - uses: wimpysworld/nothing-but-nix@b2574ec1cf1462bee0a34de0fb6ff11ad3c43cb2 # v12
         if: runner.os == 'Linux' && !inputs.server
         with:
-          # In the foreground: it empties the tool cache, which is where
-          # niks3-action installs the uploader.
-          witness-carnage: true
+          # Deletes nothing, which would take over a minute
+          hatchet-protocol: holster
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        background: true
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        id: nix
+        background: true
         with:
+          # Our cache is here for the steps before the evaluation, which adds
+          # the settings of the host
           extra_nix_config: |
             accept-flake-config = true
             always-allow-substitutes = true
             fallback = true
+            extra-substituters = https://nix-cache.niveri.dev
+            extra-trusted-public-keys = nix-cache.niveri.dev-1:0Ivv1AxCrMynK5MvDvjzNnRBWghzVUbVYeAqQq1ZzUk=
       - name: Allow reading from our cache
         env:
           PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
         run: |
+          sudo mkdir -p /etc/nix
           printf 'machine nix-cache.niveri.dev\nlogin nix\npassword %s\n' "$PASSWORD" |
             sudo sh -c 'umask 077; cat >/etc/nix/netrc'
           sudo chown "$USER" /etc/nix/netrc
           sudo mkdir -p -m 0777 "$RUNNER_TOOL_CACHE"
+      - wait: checkout
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: inputs
+        continue-on-error: true
+        with:
+          path: ${{ env.INPUTS }}
+          key: nix-inputs-${{ inputs.host }}-${{ hashFiles('flake.lock') }}
+          restore-keys: nix-inputs-${{ inputs.host }}-
+      - wait: nix
       # Uploads every finished build, also when the job fails or is cancelled
       - uses: Mic92/niks3-action@53fc4d8be8e7f3693e1a6be91eede40590b0d1d2 # v1.12.0
         id: niks3
+        background: true
         with:
-          server-url: https://nix-cache.niveri.dev
-      - name: Build and upload
-        id: build
+          server-url: ${{ env.NIKS3_SERVER_URL }}
+          # The cache would refuse the uploads of another branch
+          skip-push: ${{ github.ref != 'refs/heads/main' }}
+      - name: Load the flake inputs
         env:
-          HOST: ${{ inputs.host }}
-          NIKS3_SERVER_URL: https://nix-cache.niveri.dev
+          EXACT: ${{ steps.inputs.outputs.cache-hit }}
+        run: ci/flake-inputs.sh load "$INPUTS" "$HOST"
+      # Not after an update of the inputs, which may change the whole closure.
+      # Not for nixbook, where it slows down the evaluation more than it helps.
+      - name: Download the last closure
+        id: prefetch
+        if: runner.os == 'Linux' && steps.inputs.outputs.cache-hit == 'true'
+        background: true
+        continue-on-error: true
+        run: ci/prefetch.sh "$HOST"
+      - name: Evaluate
+        id: evaluate
+        run: ci/evaluate-host.sh "$HOST"
+      - wait: niks3
+      - name: Keep the flake inputs
+        id: keep
+        background: true
+        if: steps.inputs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
           NIKS3_BIN_DIR: ${{ steps.niks3.outputs.binary-dir }}
           NIKS3_TOKEN_SCRIPT: ${{ steps.niks3.outputs.auth-token-script }}
-        run: ci/build-host.sh "$HOST"
+        run: ci/flake-inputs.sh save "$INPUTS" "$HOST"
+      - name: Build and upload
+        env:
+          DRV: ${{ steps.evaluate.outputs.drv }}
+          SYSTEM: ${{ steps.evaluate.outputs.system }}
+          NIKS3_BIN_DIR: ${{ steps.niks3.outputs.binary-dir }}
+          NIKS3_TOKEN_SCRIPT: ${{ steps.niks3.outputs.auth-token-script }}
+        run: ci/build-host.sh "$HOST" "$DRV" "$SYSTEM"
+      # Still running if there was nothing to build
+      - cancel: prefetch
+      - wait: keep
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.keep.outputs.saved == 'true'
+        continue-on-error: true
+        with:
+          path: ${{ env.INPUTS }}
+          key: ${{ steps.inputs.outputs.cache-primary-key }}
 
   # On its own, so that no build runs with write access to the repository
   advance:

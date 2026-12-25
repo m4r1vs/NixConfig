@@ -39,18 +39,27 @@ Nix then leaves the cache alone for a minute and tries again.
 
 ## How a push reaches a host
 
-1. `build` evaluates the host. If the cache has the closure already (a change to the docs, say), it only moves the pin.
+1. `build` evaluates the host (`ci/evaluate-host.sh`). If the cache has the closure already (a change to the docs, say), it only moves the pin.
 2. Otherwise it builds. Every finished derivation is uploaded right away, so a failed or cancelled run is not wasted.
 3. The pin named after the host keeps its current closure from being garbage collected.
 4. For brainix and nixner, `advance` adds a commit to `deploy-brainix`/`deploy-nixner`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. Our `comin` is patched (`pkgs/comin.nix`) to download exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
 
 Servers finish a running build and continue with the newest commit. Workstations start over with it.
 
-**nixbook** is different: darwin-shims compiles with the local Xcode and macOS ties its permissions to that build, so it is always built on nixbook. CI builds everything that does not contain it (`ci/nixbook-packages.sh`).
+**nixbook** is different: darwin-shims compiles with the local Xcode and macOS ties its permissions to that build, so it is always built on nixbook. CI builds everything that does not contain it (`ci/nixbook-packages.sh`). It starts with what the cache lacks, so `rebuild` can use those packages before the job is done: the rest of the job only downloads all other packages to renew the pin.
+
+### What makes the build job fast
+
+- Steps that do not depend on each other run at the same time (`background: true` in `build-host.yml`). actionlint does not know this syntax yet, `.github/actionlint.yaml` silences it.
+- The closure of the last build is downloaded during the evaluation (`ci/prefetch.sh`), except on nixbook and after a change of `flake.lock`.
+- The flake inputs come from GitHub's cache (`ci/flake-inputs.sh`), one entry per host and `flake.lock`. Nix does not check them against `flake.lock` again, so they are only used if our Nix cache has their hash, which only a build of `main` can upload. The pins `flake-inputs-<host>` keep those hashes.
+- Nothing is deleted from the runner. Workstations get a compressed volume of 75 GiB for `/nix`. If one outgrows it, replace `hatchet-protocol: holster` with `witness-carnage: true`, which frees more but takes one to two minutes.
+
+All of it only saves time. To start over with the flake inputs, delete the entries with `gh cache delete`; the next run fetches them again.
 
 ## Why this setup
 
-- **GitHub's runners** are free because this repository is public. If it became private, or a workstation outgrew them (6 hours, about 120 GB for `/nix`), a build server of our own would be the next choice.
+- **GitHub's runners** are free because this repository is public. If it became private, or a workstation outgrew them (6 hours, 75 GiB for `/nix`, or about 120 GB after clearing the disk), a build server of our own would be the next choice.
 - **niks3** lets CI upload without a stored key, keeps the pinned closure of every host through garbage collection and redirects downloads to the bucket. Most of it is written by one developer. That is acceptable because nothing in the cache is irreplaceable.
 - **Cloudflare R2** instead of Google Cloud Storage: one run of all hosts downloaded almost 9 GiB through nixner, which would have cost about $20 a month. R2 only charges for storage, about $0.02 per GB and month.
 - **Not chosen:** Attic (cannot pin closures), Cachix (deletes what was used least recently), a bucket without a cache server (we would have to write the garbage collection and keep the upload and signing keys at GitHub), a rented build server (dearer, one more machine, no macOS).
@@ -79,7 +88,7 @@ ssh nixner 'sudo systemctl start nix-cache-size-check; journalctl -u nix-cache-s
 
 ### Pins
 
-`niks3 pins list` shows one pin per host, plus `npu-dictate-speaker-model`: upstream replaced that file (only its metadata changed), so the hash in npu-dictate no longer matches the download. Without the pin, worknix and desknix do not build. It can go once npu-dictate fetches the file from the fixed revision below. To upload it again, as root on nixner:
+`niks3 pins list` shows one pin per host, one `flake-inputs-<host>` each (see above), and `npu-dictate-speaker-model`: upstream replaced that file (only its metadata changed), so the hash in npu-dictate no longer matches the download. Without the pin, worknix and desknix do not build. It can go once npu-dictate fetches the file from the fixed revision below. To upload it again, as root on nixner:
 
 ```bash
 export NIKS3_SERVER_URL=https://nix-cache.niveri.dev
@@ -107,7 +116,7 @@ gh workflow run build.yml
 gh workflow run workstations.yml
 ```
 
-Upload the speech model (see Pins) before the workstations build. Hosts remember for up to 30 days what the cache had, so remove `/root/.cache/nix/binary-cache-v*.sqlite*` on them.
+Upload the speech model (see Pins) before the workstations build. Hosts remember for up to 30 days what the cache had, so remove `/root/.cache/nix/binary-cache-v*.sqlite*` on them. Also delete the `nix-inputs-*` entries (`gh cache list`, `gh cache delete`): their hashes are gone, so CI would ignore them until `flake.lock` changes.
 
 ### Set up the bucket
 
@@ -124,7 +133,7 @@ Then create the key (see Rotate credentials) and set `services.niks3.s3.endpoint
 
 - **Storage key:** create an account API token in the Cloudflare dashboard (R2, "Object Read & Write", only the bucket `nix-cache`), encrypt its access key ID and secret access key into `secrets/nix-cache-s3-*.age`, deploy nixner, then delete the old token.
 - **Read password:** replace `nix-cache-netrc.age`, `nix-cache-htpasswd.age` and the GitHub secret `NIX_CACHE_READ_PASSWORD` together. Hosts build locally until they have the new one.
-- **Signing key:** put the new key first in `signKeyFiles`, add its public key in `hosts/nix-cache.nix`, and drop the old one once every host is deployed.
+- **Signing key:** put the new key first in `signKeyFiles`, add its public key in `hosts/nix-cache.nix` and `build-host.yml`, and drop the old one once every host is deployed.
 
 ## Trust
 

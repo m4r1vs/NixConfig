@@ -1,47 +1,52 @@
 #!/usr/bin/env bash
-# Builds a host's closure and pins it in our Nix cache. Run by
+# Builds what evaluate-host.sh found and pins it in our Nix cache. Run by
 # .github/workflows/build-host.yml, after niks3-action has set up the cache.
 set -euo pipefail
 
-host="${1:?usage: build-host.sh HOST}"
+usage="usage: build-host.sh HOST DRV OUT"
+host="${1:?$usage}"
+drv="${2:?$usage}"
+out="${3:?$usage}"
 cache="${NIKS3_SERVER_URL:?}"
-niks3=("${NIKS3_BIN_DIR:?}/niks3")
-auth=(--auth-token-script "${NIKS3_TOKEN_SCRIPT:?no OIDC token, so nothing could be uploaded}")
 
-if [ "$host" = nixbook ]; then
-  config=".#darwinConfigurations.$host"
-else
-  config=".#nixosConfigurations.$host"
-fi
-
-echo "::group::Substituters of $host"
-# Taken from the host itself, so that this knows the same caches
-mkdir -p ~/.config/nix
-# shellcheck disable=SC2016 # Nix expands these
-nix eval --raw "$config.config.nix.settings" --apply 's: "
-  extra-substituters = ${toString s.substituters}
-  extra-trusted-public-keys = ${toString s.trusted-public-keys}
-"' | sed 's/^ *//' | tee -a ~/.config/nix/nix.conf
-echo "::endgroup::"
-
-echo "::group::Evaluate"
-if [ "$host" = nixbook ]; then
-  drv=$(ci/nixbook-packages.sh .)
-else
-  drv=$(nix eval --raw "$config.config.system.build.toplevel.drvPath")
-fi
-out=$(nix-store --query --outputs "$drv")
-echo "$out"
-echo "system=$out" >>"${GITHUB_OUTPUT:-/dev/null}"
-echo "::endgroup::"
+upload() {
+  if [ "${GITHUB_REF:-}" != refs/heads/main ]; then
+    echo "Not on main, whose builds are the only ones the cache accepts"
+    return
+  fi
+  local command="$1"
+  shift
+  # shellcheck disable=SC2086 # `pins create` is two words
+  "${NIKS3_BIN_DIR:?}/niks3" $command \
+    --auth-token-script "${NIKS3_TOKEN_SCRIPT:?no OIDC token, so nothing could be uploaded}" "$@"
+}
 
 # The cache lists a path only once its whole closure is uploaded
 if nix path-info --store "$cache" "$out" >/dev/null 2>&1; then
   echo "Already in the cache, only moving the pin"
-  "${niks3[@]}" pins create "${auth[@]}" "$host" "$out"
+  upload "pins create" "$host" "$out"
 else
+  if [ "$host" = nixbook ]; then
+    # First what the cache lacks, for nixbook to have it as soon as possible.
+    # The list of all packages needs every one of them here, some 20 GiB.
+    missing=$(mktemp)
+    # shellcheck disable=SC2016 # The inner shell expands these
+    nix-store --query --references "$drv" | grep '\.drv$' |
+      cache="$cache" xargs -P 16 -n 1 sh -c '
+        for out in $(nix-store --query --outputs "$1"); do
+          hash=${out#/nix/store/}
+          curl -fs --netrc-file /etc/nix/netrc -o /dev/null "$cache/${hash%%-*}.narinfo" || echo "$1^*"
+        done
+      ' sh | sort -u >"$missing"
+    echo "$(wc -l <"$missing") packages are not in the cache:"
+    cat "$missing"
+    if [ -s "$missing" ]; then
+      xargs nix build --no-link --print-build-logs --keep-going <"$missing"
+    fi
+    echo "Everything is built, collecting all packages for the pin"
+  fi
   nix build --no-link --print-build-logs --keep-going "$drv^*"
-  "${niks3[@]}" push "${auth[@]}" --retry-timeout 5m --pin "$host" "$out"
+  upload push --retry-timeout 5m --pin "$host" "$out"
 fi
 
 {

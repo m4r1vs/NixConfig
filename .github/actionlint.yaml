@@ -1,0 +1,7 @@
+# actionlint 1.7.12 does not know steps that run in parallel yet (`background`,
+# `wait`, `cancel`). Remove this once it does.
+paths:
+  .github/workflows/build-host.yml:
+    ignore:
+      - 'unexpected key "(background|wait|cancel)" for'
+      - 'step must run script with "run" section or run action with "uses" section'

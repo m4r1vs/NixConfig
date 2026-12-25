@@ -7,14 +7,12 @@
 # always built on nixbook itself, and CI can only prepare the rest.
 set -euo pipefail
 
-flake="${1:-.}"
-# Further arguments go to every nix command, e.g. `--store DIR` to try this
-# locally. Never empty, which the bash 3.2 of macOS would call unbound.
-nix_args=(--option warn-dirty false "${@:2}")
-config="$flake#darwinConfigurations.nixbook"
+system="${1:?usage: nixbook-packages.sh SYSTEM_DRV DARWIN_SHIMS_DRV [NIX_OPTION...]}"
+shims="${2:?}"
+# Further arguments go to every nix command. Never empty, which the bash 3.2 of
+# macOS would call unbound.
+nix_args=(--option warn-dirty false "${@:3}")
 
-system=$(nix eval "${nix_args[@]}" --raw "$config.system.drvPath")
-shims=$(nix eval "${nix_args[@]}" --raw "$config.pkgs.darwin-shims.drvPath")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -40,16 +38,18 @@ comm -12 "$tmp/build" "$tmp/local" | xargs nix-store "${nix_args[@]}" --query --
 echo "$(wc -l <"$tmp/build") to build: $(comm -12 "$tmp/build" "$tmp/local" | wc -l) only on nixbook," \
   "$(wc -l <"$tmp/shared") here for $(wc -l <"$tmp/wanted") packages" >&2
 
-url=$(nix flake metadata "$flake" --json | jq -r .url)
-# shellcheck disable=SC2016 # Nix expands these
-FLAKE_URL="$url" WANTED="$tmp/wanted" nix eval "${nix_args[@]}" --impure --raw --expr '
+# A derivation by hand, since evaluating nixpkgs again would only be slow
+# shellcheck disable=SC2016 # Nix and the builder expand these
+WANTED="$tmp/wanted" nix eval "${nix_args[@]}" --impure --raw --expr '
   let
-    inherit (builtins.getFlake (builtins.getEnv "FLAKE_URL")) darwinConfigurations;
-    inherit (darwinConfigurations.nixbook) pkgs;
-    inherit (pkgs) lib;
-    lines = lib.splitString "\n" (builtins.readFile (builtins.getEnv "WANTED"));
-    drvs = map import (lib.filter (line: line != "") lines);
-    outputs = drv: map toString drv.all;
+    lines = builtins.split "\n" (builtins.readFile (builtins.getEnv "WANTED"));
+    drvs = map import (builtins.filter (line: builtins.isString line && line != "") lines);
   in
-    (pkgs.writeText "nixbook-packages" (lib.concatLines (lib.concatMap outputs drvs))).drvPath
+    (derivation {
+      name = "nixbook-packages";
+      system = "aarch64-darwin";
+      builder = "/bin/sh";
+      args = ["-c" "for path in $packages; do echo \"$path\"; done >\"$out\""];
+      packages = builtins.concatMap (drv: map toString drv.all) drvs;
+    }).drvPath
 '
