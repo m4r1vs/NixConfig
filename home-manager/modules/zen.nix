@@ -171,6 +171,10 @@ in {
             # NSVisualEffectView to the active state, so the vibrancy blur stays
             # instead of turning opaque grey when the window loses focus.
             "zen.view.grey-out-inactive-windows" = false;
+            # Zen hides the native traffic lights behind grey dots until they are
+            # hovered, even in the focused window. Without this they follow focus
+            # like in every other app.
+            "zen.widget.mac.mono-window-controls" = false;
           }
           // optionalAttrs host.isDesktop {
             # Route file pickers through xdg-desktop-portal-termfilechooser (Yazi)
