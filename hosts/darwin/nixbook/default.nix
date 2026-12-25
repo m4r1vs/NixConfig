@@ -11,6 +11,9 @@ in {
     nixCache.enable = true;
   };
 
+  # Temporary, to measure how long a deployment takes
+  environment.etc."nix-cache-benchmark".text = "1";
+
   homebrew.casks = [
     "middleclick"
   ];
