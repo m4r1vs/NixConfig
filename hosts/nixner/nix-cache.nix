@@ -1,5 +1,5 @@
-# Nix cache for our hosts, filled by CI: niks3 keeps the data in Cloud Storage
-# and only the references in PostgreSQL. See nixos-modules/server/docs/NIX-CACHE.md
+# Nix cache for our hosts, filled by CI: niks3 keeps the data in Cloudflare
+# R2 and only the references in PostgreSQL. See nixos-modules/server/docs/NIX-CACHE.md
 {
   config,
   inputs,
@@ -39,12 +39,13 @@ in {
     package = packages.niks3;
     serverPackage = packages.niks3-server;
 
-    # Created by gcp-nix-cache/apply.sh, which also sets the lifecycle rule for
-    # unfinished uploads: the key of niks3 may not change the bucket itself.
+    # R2 because it does not charge for downloads, unlike Cloud Storage. The key
+    # may only read and write objects in this bucket, so R2's own default rule
+    # removes unfinished uploads.
     s3 = {
-      endpoint = "storage.googleapis.com";
-      region = "europe-west1";
-      bucket = "nixner-nix-cache";
+      endpoint = "666a97aea7fd5ae782cbff7ca7f16697.r2.cloudflarestorage.com";
+      region = "auto";
+      bucket = "nix-cache";
       accessKeyFile = config.age.secrets.nix-cache-s3-access-key.path;
       secretKeyFile = config.age.secrets.nix-cache-s3-secret-key.path;
     };
@@ -55,9 +56,12 @@ in {
     cacheUrl = "https://${domain}";
     serverUrl = "https://${domain}";
 
-    # The bucket is private. Streaming through nixner is cheaper than letting
-    # hosts download from Cloud Storage, so no redirectTTL.
-    readProxy.enable = true;
+    # The bucket is private: whoever has the password gets a link to R2 that is
+    # valid this long, so that the traffic does not leave through nixner.
+    readProxy = {
+      enable = true;
+      redirectTTL = "15m";
+    };
     # niks3 stores whole closures. Behind cache.nixos.org (40), so that hosts
     # get public paths from there.
     priority = 50;
