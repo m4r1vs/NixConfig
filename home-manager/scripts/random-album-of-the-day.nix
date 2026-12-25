@@ -527,7 +527,7 @@ in {
 
       def cmd_default():
           today = dt.datetime.now(TZ).date().isoformat()
-          notify("Connecting to Bandcamp...", urgency="low")
+          notify("Connecting to Bandcamp...", "Picking a random Album of the Day", urgency="low")
           tried = set()
           rec = None
           try:
@@ -542,7 +542,7 @@ in {
               return 0
 
           if not rec:
-              notify("Failed to query Bandcamp")
+              notify("Failed to query Bandcamp", "No album found")
               return 0
 
           title_line = f"{rec['artist']}, “{rec['album']}”"

@@ -20,6 +20,7 @@ in {
     text =
       # bash
       ''
+        NOTIFY_TITLE=""
         NOTIFY_STRING=""
         TARGET_MODE=""
         ALWAYS_NOTIFY=0
@@ -37,6 +38,7 @@ in {
           HYPR_ACTIVE_BORDER="rgba(ffffffcc)"
           HYPR_INACTIVE_BORDER="rgba(ffffff24)"
         ''}
+          NOTIFY_TITLE="Dark Mode"
           NOTIFY_STRING="I'm switching to dark mode 󰏒 "
         elif [[ "''${1:-}" == "light" ]]; then
           TARGET_MODE="light"
@@ -50,6 +52,7 @@ in {
           HYPR_ACTIVE_BORDER="rgba(${darkBgHex}99)"
           HYPR_INACTIVE_BORDER="rgba(${darkBgHex}22)"
         ''}
+          NOTIFY_TITLE="Light Mode"
           NOTIFY_STRING="Let there be light 󰓠 "
         ${lib.optionalString host.isDarwin ''
           elif [[ "''${1:-}" == "toggle" ]]; then
@@ -58,10 +61,12 @@ in {
             if [[ "$(/usr/bin/defaults read -g AppleInterfaceStyle 2>/dev/null || true)" == "Dark" ]]; then
               TARGET_MODE="dark"
               printf 'dark\n' > "$HOME/.theme/mode"
+              NOTIFY_TITLE="Dark Mode"
               NOTIFY_STRING="I'm switching to dark mode 󰏒 "
             else
               TARGET_MODE="light"
               printf 'light\n' > "$HOME/.theme/mode"
+              NOTIFY_TITLE="Light Mode"
               NOTIFY_STRING="Let there be light 󰓠 "
             fi
         ''}
@@ -85,7 +90,7 @@ in {
         fi
         if [[ -n "$NOTIFY_STRING" ]]; then
           if [[ "$ALWAYS_NOTIFY" -eq 1 ]] || { [[ -n "$PREV_SESSION_MODE" ]] && [[ "$PREV_SESSION_MODE" != "$TARGET_MODE" ]]; }; then
-            ${scripts.nixos-notify} -u low -n nix-mascot-with-lantern -e -t 4000 -h string:synchronous:dark-light-theme "$NOTIFY_STRING" || true
+            ${scripts.nixos-notify} -u low -n nix-mascot-with-lantern -e -t 4000 -h string:synchronous:dark-light-theme "$NOTIFY_TITLE" "$NOTIFY_STRING" || true
           fi
         fi
       '';

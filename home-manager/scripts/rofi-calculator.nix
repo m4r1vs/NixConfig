@@ -120,11 +120,16 @@ in {
           case "$info" in
             copy)
               if [ -f "$answer_file" ]; then
+                result="$(<"$answer_file")"
                 ${helpers.clipboard.copy} <"$answer_file" >/dev/null
               else
-                printf '%s' "''${input#󰆏 }" | ${helpers.clipboard.copy} >/dev/null
+                result="''${input#󰆏 }"
+                printf '%s' "$result" | ${helpers.clipboard.copy} >/dev/null
               fi
-              ${scripts.nixos-notify} -u low -n nix-mascot-with-clipboard -e -t 2000 "Copied Result" || true
+              if [ "''${#result}" -gt 120 ]; then
+                result="''${result:0:120}…"
+              fi
+              ${scripts.nixos-notify} -u low -n nix-mascot-with-clipboard -e -t 2000 -- "Copied Result" "$result" || true
               ${helpers.playSound "clipboard"}
               exit 0
               ;;
@@ -209,7 +214,7 @@ in {
 
         # The API answers in plain text, so match with and without quotes
         if [[ "$RESPONSE" == *"No short answer available"* ]]; then
-          ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 2000 "There is no short answer. I'm opening the website for you..." || true
+          ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 2000 "No Short Answer" "I'm opening the website for you..." || true
           (${helpers.openUrl} "https://wolframalpha.com/input?i=$QUERY") </dev/null >/dev/null 2>&1 &
           ${killallCmd} rofi 2>/dev/null || true
           exit 0
@@ -245,7 +250,7 @@ in {
             fi
           ''
           else ''
-            ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 2000 "Wait, let me query OpenAI..." || true
+            ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 2000 -- "Asking OpenAI..." "$input" || true
             (${helpers.openUrl} "https://chatgpt.com/?q=$QUERY") </dev/null >/dev/null 2>&1 &
             ${killallCmd} rofi 2>/dev/null || true
             exit 0

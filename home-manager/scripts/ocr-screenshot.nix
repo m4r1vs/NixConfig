@@ -36,7 +36,7 @@ in {
       if host.isDarwin
       then ''
         if ! /usr/sbin/screencapture -i "$TMP_IMG" || [ ! -f "$TMP_IMG" ]; then
-          ${scripts.nixos-notify} -u low -e -h string:synchronous:ocr-cancelled "OCR Cancelled"
+          ${scripts.nixos-notify} -u low -e -h string:synchronous:ocr-cancelled "OCR Cancelled" "No area was selected."
           exit 0
         fi
       ''
@@ -44,7 +44,7 @@ in {
       then ''
         capture_region "$TMP_IMG" || case $? in
           1)
-            ${scripts.nixos-notify} -u low -e -h string:synchronous:ocr-cancelled "OCR Cancelled"
+            ${scripts.nixos-notify} -u low -e -h string:synchronous:ocr-cancelled "OCR Cancelled" "No area was selected."
             exit 0
             ;;
           *) exit 1 ;;
