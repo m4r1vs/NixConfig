@@ -137,27 +137,35 @@ in {
     };
   };
 
-  # Not services.niks3.nginx: reads need our password. The token that niks3
-  # would accept for them has admin rights, so hosts must not have it.
-  services.nginx.virtualHosts.${domain} = {
-    enableACME = true;
-    forceSSL = true;
-    # NARs are compressed already
-    extraConfig = ''
-      gzip off;
-      brotli off;
-    '';
-    locations = {
-      "/" =
-        proxy ''
-          proxy_set_header Authorization "";
-          proxy_max_temp_file_size 0;
-        ''
-        // {basicAuthFile = config.age.secrets.nix-cache-htpasswd.path;};
-      # niks3 checks the token itself. A push lists every object of the closure.
-      "/api/" = proxy "client_max_body_size 128m;";
-      "= /health" = proxy "";
-      "= /metrics".return = "404";
+  services.nginx = {
+    # Several builds at once open more connections than the default of 512 per
+    # worker, and nginx then answers with an error. Each one to niks3 is a second
+    # connection, and a worker may only open 1024 files by default.
+    eventsConfig = "worker_connections 4096;";
+    appendConfig = "worker_rlimit_nofile 16384;";
+
+    # Not services.niks3.nginx: reads need our password. The token that niks3
+    # would accept for them has admin rights, so hosts must not have it.
+    virtualHosts.${domain} = {
+      enableACME = true;
+      forceSSL = true;
+      # NARs are compressed already
+      extraConfig = ''
+        gzip off;
+        brotli off;
+      '';
+      locations = {
+        "/" =
+          proxy ''
+            proxy_set_header Authorization "";
+            proxy_max_temp_file_size 0;
+          ''
+          // {basicAuthFile = config.age.secrets.nix-cache-htpasswd.path;};
+        # niks3 checks the token itself. A push lists every object of the closure.
+        "/api/" = proxy "client_max_body_size 128m;";
+        "= /health" = proxy "";
+        "= /metrics".return = "404";
+      };
     };
   };
 }
