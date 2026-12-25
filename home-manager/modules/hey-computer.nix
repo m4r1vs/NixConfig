@@ -946,7 +946,7 @@ with lib; let
       }
       {
         from = "Use `rename` and `move`, not filesystem `mv`";
-        to = "**Daily notes warning (`daily:append`):** `obsidian daily:append` appends to the very **bottom** of the daily note (after `## Morning Brief` and `## Evening Wrap-Up`). Never use `daily:append` to add daily-note TODOs — edit `Journal/YYYY-MM-DD.md` directly and insert `- [ ]` checkboxes (with `\\t`-indented sub-TODOs) under the matching `##` TODO section (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`, defaulting to `## Personal`).\n\nUse `rename` and `move`, not filesystem `mv`";
+        to = "**Daily notes warning (`daily:append`):** `obsidian daily:append` appends to the very **bottom** of the daily note (after `## Morning Brief` and `## Evening Wrap-Up`). Never use `daily:append` to add daily-note TODOs — edit `Journal/YYYY-MM-DD.md` directly and insert `- [ ]` checkboxes (with `\\t`-indented sub-TODOs) under the matching `##` TODO section below `# TODOs` (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`, defaulting to `## Personal`; add the section if it is missing).\n\nUse `rename` and `move`, not filesystem `mv`";
       }
       {
         from = "Run `obsidian help` to see additional developer commands including CDP and debugger controls.";
@@ -1856,8 +1856,8 @@ in {
                 "- **Workday boundary:** On weekends or weekdays without `\"Arbeit\"` on `${personalGoogleEmail}` (or vacation/OOO override), broad prompts stay personal-only unless work is explicitly asked."
               ]))
               (mkSection "Obsidian daily notes, reminders & Google Tasks" [
-                "- `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), 6 TODO sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`) with `- [ ]` and `\\t`-indented sub-TODOs (no `# TODOs` heading), then `## Day Plan`, `## Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`)."
-                "- **Undated TODOs/reminders → Obsidian:** Insert `- [ ] …` under the matching `##` TODO section in today's `Journal/YYYY-MM-DD.md` (default `## Personal`, or after frontmatter if no TODO sections exist yet), using `\\t` tabs for nested checkboxes. Never use `obsidian daily:append` for TODOs (appends to EOF after `## Morning Brief`/`## Evening Wrap-Up`)."
+                "- `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), `# Gedanken` (his own journal text, never write there), `# TODOs` with up to 6 sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`; only those that have TODOs) with `- [ ]` and `\\t`-indented sub-TODOs (`- [>]` = carried over to a later note, not open), then `## Day Plan`, `## Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`)."
+                "- **Undated TODOs/reminders → Obsidian:** Insert `- [ ] …` under the matching `##` TODO section in today's `Journal/YYYY-MM-DD.md` (default `## Personal`; add the section below `# TODOs` if it is missing), using `\\t` tabs for nested checkboxes. Never use `obsidian daily:append` for TODOs (appends to EOF after `## Morning Brief`/`## Evening Wrap-Up`)."
                 "- **Dated/timed reminders or explicit tasks → Personal Google Tasks (`${personalGoogleEmail}`):** `manage_task` on `${personalGoogleEmail}` (never work), list `\"@default\"` unless specified (`list_task_lists`), RFC 3339 due date + put any clock time in title/notes."
               ])
               (mkSection "Day planning & projects" [

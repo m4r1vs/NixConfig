@@ -924,7 +924,7 @@ in {
 
         ## Obsidian daily notes, reminders & Google Tasks
 
-        - `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), 6 TODO sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`) with `- [ ]` and `\t`-indented sub-TODOs, then `## Day Plan`, `## Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`).
+        - `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), `# Gedanken` (his own journal text, never write there), `# TODOs` with up to 6 sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`; only those that have TODOs, add a missing one when needed) with `- [ ]` and `\t`-indented sub-TODOs (`- [>]` = carried over to a later note, not open), then `## Day Plan`, `## Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`).
         - Edit vault Markdown files directly in `${vaultDir}` (`livesync-cli` syncs automatically, within a minute).
         - Dated/timed reminders or explicit tasks → Personal Google Tasks (`marius.niveri@gmail.com`).
 
