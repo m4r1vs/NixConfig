@@ -14,6 +14,8 @@ Use the `help` script in PATH for a refresher on the installation commands.
 
 A bash script `rebuild` is in PATH that runs `nh os switch` or `nh darwin switch` depending on the host.
 
+GitHub Actions builds the servers and most workstations on every push to `main` and uploads them to a private [Nix cache](./nixos-modules/server/docs/NIX-CACHE.md). `rebuild` downloads what is there and builds the rest, so it also works without it.
+
 ## Global Arguments
 
 The argument `systemArgs` is passed down to all modules both in home-manager, nixos and nix-darwin setups.
@@ -47,16 +49,17 @@ There is also a concept of primary and secondary color. These are defined per-wa
 
 ## Server
 
-Server modules (push-deployed Bun/SvelteKit sites, Bind DNS, ACME, Nix cache, GitLab Runners, Minecraft) are defined in `./nixos-modules/server/` and deployed on `nixner` (GCP, managed via `comin` GitOps):
+Server modules (push-deployed Bun/SvelteKit sites, Bind DNS, ACME, Obsidian sync, GitLab Runners, Minecraft) are defined in `./nixos-modules/server/`. The two servers, `nixner` and `brainix` (both on GCP), deploy every push to `main` by themselves: CI builds the system and `comin` on the server downloads it from the Nix cache.
 
 - [Deployment & Server Architecture](./nixos-modules/server/docs/DEPLOYMENT.md)
 - [Hosting Bun/SvelteKit Apps (`bun-sites`)](./nixos-modules/server/docs/BUN-APPS.md)
 - [PostgreSQL & GCS Backups](./nixos-modules/server/docs/POSTGRES.md)
 - [Nix Cache & CI Builds](./nixos-modules/server/docs/NIX-CACHE.md)
 - [Centralized `hey-computer` server (`brainix`)](./nixos-modules/server/docs/BRAINIX.md)
+- [Obsidian Vault Sync (LiveSync)](./nixos-modules/server/docs/LIVESYNC.md)
 - [Off-Host Alerting & Billing Protection (`nixner`)](./nixos-modules/server/docs/ALERTING.md)
 
-There are also slim Kubernetes-focused hosts `kubenix` (`./hosts/kubenix/`) that are synced to my ArgoCD App of Apps in [argo-apps](https://github.com/m4r1vs/argo-apps).
+There are also slim Kubernetes-focused hosts `kubenix` (`./hosts/kubenix/`) that are synced to my ArgoCD App of Apps in [argo-apps](https://github.com/m4r1vs/argo-apps). CI does not build them: `comin` on the nodes follows `main` and builds there.
 
 ## Secure Boot
 

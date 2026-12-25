@@ -18,8 +18,9 @@ flowchart LR
 |---|---|
 | [`hosts/nixner/nix-cache.nix`](../../../hosts/nixner/nix-cache.nix) | niks3 server, garbage collection, size check, nginx with the read password |
 | [`hosts/nix-cache.nix`](../../../hosts/nix-cache.nix) | `configured.nixCache.enable`, the client side |
-| [`.github/workflows/build.yml`](../../../.github/workflows/build.yml) | Which servers are built |
+| [`.github/workflows/build.yml`](../../../.github/workflows/build.yml) | Which servers are built, and hey-computer's Android app |
 | [`.github/workflows/workstations.yml`](../../../.github/workflows/workstations.yml) | Which workstations are built, and on which runner |
+| [`.github/workflows/build-host.yml`](../../../.github/workflows/build-host.yml) | The job itself, called by both |
 | [`ci/`](../../../ci) | The scripts these jobs run |
 
 The packages are in the private bucket `nix-cache` on Cloudflare R2, which does not charge for downloads. niks3 checks the password and then answers with a link to R2 that is valid for 15 minutes. Whoever has such a link can download that one file without the password.
@@ -39,20 +40,24 @@ Nix then leaves the cache alone for a minute and tries again.
 
 ## How a push reaches a host
 
+A small change runs on a server about a minute after the push (64 s on nixner, 85 s on brainix, measured on 2026-12-25). hey-computer is a flake input: to deploy a new version, run `nix flake update hey-computer` here, commit and push. A push to its own repository builds and deploys nothing.
+
 1. `build` evaluates the host (`ci/evaluate-host.sh`). If the cache has the closure already (a change to the docs, say), it only moves the pin.
 2. Otherwise it builds. Every finished derivation is uploaded right away, so a failed or cancelled run is not wasted.
 3. The pin named after the host keeps its current closure from being garbage collected. The pins `<host>-hey-computer[-server]-deps` do the same for the compiled dependencies of hey-computer: they speed up its build, but no host refers to them.
-4. For brainix and nixner, `advance` adds a commit to `deploy-brainix`/`deploy-nixner`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. Our fork [`m4r1vs/comin`](https://github.com/m4r1vs/comin) downloads exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
+4. For brainix and nixner, `advance` adds a commit to `deploy-brainix`/`deploy-nixner`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. `comin` looks at that branch every 15 seconds. Our fork [`m4r1vs/comin`](https://github.com/m4r1vs/comin) downloads exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
 
 Servers finish a running build and continue with the newest commit. Workstations start over with it.
 
 **nixbook** is different: darwin-shims compiles with the local Xcode and macOS ties its permissions to that build, so it is always built on nixbook. CI builds everything that does not contain it (`ci/nixbook-packages.sh`). It starts with what the cache lacks, so `rebuild` can use those packages before the job is done: the rest of the job only downloads all other packages to renew the pin.
 
+**kubenix** is not part of this: CI does not build it, its nodes do not use the cache, and `comin` there follows `main` and builds on the node.
+
 ### What makes the build job fast
 
 - Steps that do not depend on each other run at the same time (`background: true` in `build-host.yml`). actionlint does not know this syntax yet, `.github/actionlint.yaml` silences it.
 - The closure of the last build is downloaded during the evaluation (`ci/prefetch.sh`), except on nixbook. Workstations skip it after a change of `flake.lock`, which may replace most of it.
-- hey-computer's Android app is built on a runner of its own (`hey-computer-android` in `build.yml`). The job of brainix compiles the server in the meantime, then waits until the app is in the cache. After 15 minutes it builds the app itself.
+- hey-computer's Android app is built on a runner of its own (`hey-computer-android` in `build.yml`). The job of brainix compiles the server in the meantime, then waits until the app is in the cache. After 15 minutes it builds the app itself. If the app did not change, its job only moves the pin.
 - The flake inputs come from GitHub's cache (`ci/flake-inputs.sh`), one entry per host and `flake.lock`. Nix does not check them against `flake.lock` again, so they are only used if our Nix cache has their hash, which only a build of `main` can upload. The pins `flake-inputs-<host>` keep those hashes.
 - Nothing is deleted from the runner. Workstations get a compressed volume of 75 GiB for `/nix`. If one outgrows it, replace `hatchet-protocol: holster` with `witness-carnage: true`, which frees more but takes one to two minutes.
 
@@ -60,7 +65,7 @@ All of it only saves time. To start over with the flake inputs, delete the entri
 
 ## Why this setup
 
-- **GitHub's runners** are free because this repository is public. If it became private, or a workstation outgrew them (6 hours, 75 GiB for `/nix`, or about 120 GB after clearing the disk), a build server of our own would be the next choice.
+- **GitHub's runners** are free because this repository is public. If it became private, or a workstation outgrew them (6 hours, 75 GiB for `/nix`, or about 120 GB with `witness-carnage`), a build server of our own would be the next choice.
 - **niks3** lets CI upload without a stored key, keeps the pinned closure of every host through garbage collection and redirects downloads to the bucket. Most of it is written by one developer. That is acceptable because nothing in the cache is irreplaceable.
 - **Cloudflare R2** instead of Google Cloud Storage: one run of all hosts downloaded almost 9 GiB through nixner, which would have cost about $20 a month. R2 only charges for storage, about $0.02 per GB and month.
 - **Not chosen:** Attic (cannot pin closures), Cachix (deletes what was used least recently), a bucket without a cache server (we would have to write the garbage collection and keep the upload and signing keys at GitHub), a rented build server (dearer, one more machine, no macOS).
@@ -69,11 +74,13 @@ All of it only saves time. To start over with the flake inputs, delete the entri
 
 ### Deploy a server without CI
 
+Only when GitHub Actions or the cache is down:
+
 ```bash
-git push --force origin main:deploy-brainix
+git push --force origin main:deploy-nixner
 ```
 
-The server builds what the cache lacks. For brainix, do [the closure push](./BRAINIX.md#closure-push-without-ci) first, it has 2 vCPUs.
+Without the file `.comin/<host>`, `comin` evaluates the flake on the server, downloads what the cache has and builds the rest there. brainix has 2 vCPUs, so do [the closure push](./BRAINIX.md#closure-push-without-ci) instead. The next run of CI takes the branch over again.
 
 ### Add a host
 
@@ -89,7 +96,7 @@ ssh nixner 'sudo systemctl start nix-cache-size-check; journalctl -u nix-cache-s
 
 ### Pins
 
-`niks3 pins list` shows one pin per host, one `flake-inputs-<host>` each (see above), and `npu-dictate-speaker-model`: upstream replaced that file (only its metadata changed), so the hash in npu-dictate no longer matches the download. Without the pin, worknix and desknix do not build. It can go once npu-dictate fetches the file from the fixed revision below. To upload it again, as root on nixner:
+`niks3 pins list` shows the pins of the hosts and of `hey-computer-android`, `flake-inputs-<host>` and `<host>-hey-computer[-server]-deps` (see above), and `npu-dictate-speaker-model`: upstream replaced that file (only its metadata changed), so the hash in npu-dictate no longer matches the download. Without the pin, worknix and desknix do not build. It can go once npu-dictate fetches the file from the fixed revision below. To upload it again, as root on nixner:
 
 ```bash
 export NIKS3_SERVER_URL=https://nix-cache.niveri.dev

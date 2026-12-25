@@ -177,7 +177,7 @@ Delete `/tmp/id_deploy_<name>*` once saved in GitLab CI variables.
    (If the app needs PostgreSQL, also set `user`, `after`, `requires`, and `environment.DATABASE_URL` — see [POSTGRES.md](./POSTGRES.md#adding-a-new-database-and-app-user).)
 2. If using a new domain or explicit DNS record (outside the `*.niveri.dev` wildcard), add it to [`hosts/nixner/dns.nix`](../../../hosts/nixner/dns.nix) and **increment the zone's SOA serial** (`YYYYMMDDNN`).
 3. Verify evaluation (`nix build --dry-run .#checks.x86_64-linux.eval-hosts`), commit, and push to `NixConfig` `main`.
-4. Wait ~1 minute for `comin` on `nixner` to activate the new config (check `comin status`).
+4. Wait about a minute until CI has built the new config and `comin` on `nixner` has activated it (check `gh run list`, then `comin status`).
 
 ### 3. Configure GitLab CI in the app repository
 

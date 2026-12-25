@@ -76,7 +76,7 @@ sudo systemctl reset-failed livesync-cli && sudo systemctl start livesync-cli
 
 Read the [release notes](https://github.com/vrtmrz/obsidian-livesync/releases), then update both sides at the same time:
 
-1. `pkgs/livesync-cli/default.nix`: version, `hash` and `npmDepsHash`. Build the closure of `brainix` elsewhere first, see [BRAINIX.md](./BRAINIX.md).
+1. `pkgs/livesync-cli/default.nix`: version, `hash` and `npmDepsHash`. Push it to `main` to deploy it, see [BRAINIX.md](./BRAINIX.md#deploying-updates-brainix).
 2. The plugin on every device. Obsidian does not update community plugins by itself.
 
 ## Change the devices' password

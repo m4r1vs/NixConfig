@@ -21,7 +21,7 @@ See also:
 | **SSH Access** | **IAP-only** (`35.235.240.0/20` → TCP 22; zero public SSH) via `ssh brainix` |
 | **Backup Bucket** | `gs://nixner-hc-backups` (nightly `03:30`, `zstd \| age` public-key encrypted, 30-day lifecycle) |
 | **Alert Log Stream** | `projects/nixner/logs/brainix-alerts` + HTTPS uptime check `https://hc.niveri.dev/api/v1/auth/status` |
-| **OS Deployment** | `comin` polling `github:m4r1vs/NixConfig` (`deploy-brainix`, moved by CI), +2 retention, post-deploy GC, work-aware nightly reboot |
+| **OS Deployment** | `comin` follows the branch `deploy-brainix` of `github:m4r1vs/NixConfig`, which CI moves, +2 retention, post-deploy GC, work-aware nightly reboot |
 | **Dedicated Users** | `hey-computer` (system user with `linger = true` for `systemd --user` + D-Bus Secret Service), `hc-sandbox` (unprivileged system user isolated under `hc-sandbox.slice`) |
 
 ---
@@ -40,16 +40,18 @@ See also:
 
 ## Deploying Updates (`brainix`)
 
-Push `main`. CI builds the closure, uploads it to our cache and then moves `deploy-brainix`, which `comin` follows, so nothing is compiled on the 2 vCPUs of `brainix`. See [Nix Cache & CI Builds](./NIX-CACHE.md).
+Push `main`. CI builds the system, uploads it to our cache and writes its store path to `deploy-brainix`. `comin` only downloads that path, so nothing is evaluated or compiled on the 2 vCPUs of `brainix`. See [Nix Cache & CI Builds](./NIX-CACHE.md#how-a-push-reaches-a-host).
 
 ```bash
+nix flake update hey-computer   # for a new version of hey-computer, then commit flake.lock
+git push origin main
 gh run watch
 nix develop -c ssh brainix 'comin status'
 ```
 
 ### Closure push (without CI)
 
-If GitHub or the cache is down, build the closure on an `x86_64-linux` workstation (`worknix`/`desknix`) and copy it over **before** moving the branch yourself. Otherwise `brainix` compiles everything (`nix.settings.max-jobs = 1`), which is very slow:
+Only when GitHub Actions or the cache is down: build the closure on an `x86_64-linux` workstation (`worknix`/`desknix`) and copy it over **before** moving the branch yourself. `brainix` then still evaluates the flake, but finds the result in its store. Otherwise it compiles everything (`nix.settings.max-jobs = 1`), which is very slow:
 
 ```bash
 cd ~/NixConfig
@@ -103,7 +105,7 @@ Defined in [`nixos-modules/server/services/netbird-gitlab.nix`](../services/netb
    git push origin main
    ```
 
-Once pushed, wait for `comin` to activate `brainix` (`ssh brainix 'comin status'`).
+Once pushed, wait until CI has built the system and `comin` has activated it (`gh run watch`, then `ssh brainix 'comin status'`).
 
 ### 1. Interactive Service Logins on `brainix`
 

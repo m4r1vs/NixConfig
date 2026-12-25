@@ -1,14 +1,14 @@
 # Server & Deployment Architecture (`nixner`)
 
-`nixner` (`nixner.niveri.dev`) is a single `x86_64-linux` NixOS VM on Google Cloud Platform (`e2-medium`, 4 GB RAM, 50 GB disk; static IPv4 defined in `flake.nix` under `systemArgs.ipv4`) hosting the personal web applications, authoritative DNS, and local PostgreSQL database.
+`nixner` (`nixner.niveri.dev`) is a single `x86_64-linux` NixOS VM on Google Cloud Platform (`e2-medium`, 4 GB RAM, 50 GB disk; static IPv4 defined in `flake.nix` under `systemArgs.ipv4`) hosting the personal web applications, authoritative DNS, local PostgreSQL database, [Nix cache](./NIX-CACHE.md) and the CouchDB of the [Obsidian vault sync](./LIVESYNC.md).
 
 The server splits state and updates into **two independent deployment planes**:
 
 ```mermaid
 flowchart LR
   subgraph GitOps["OS & Infra Plane (GitOps)"]
-    NC["NixConfig (GitHub main)"] -->|"CI builds, moves deploy-nixner"| Comin["comin on nixner"]
-    Comin -->|"switch + GC (+2 gens)"| NixOS["NixOS System (nginx, BIND, postgres, systemd)"]
+    NC["NixConfig (GitHub main)"] -->|"CI builds, writes store path to deploy-nixner"| Comin["comin on nixner"]
+    Comin -->|"download, switch + GC (+2 gens)"| NixOS["NixOS System (nginx, BIND, postgres, systemd)"]
   end
 
   subgraph PushDeploy["App Plane (CI Push-Deploy)"]
@@ -21,7 +21,7 @@ flowchart LR
   Unit -->|"http://unix:/run/site-<name>/server.sock"| Nginx["Nginx (TLS/ACME + Brotli)"]
 ```
 
-- **OS & Infrastructure (pull / GitOps):** Pushing to `NixConfig` `main` makes CI build the closure and write its store path to `deploy-nixner`. [`comin`](https://github.com/nlewo/comin) on `nixner` follows that branch (checked every 15 seconds), downloads the closure from [our cache](./NIX-CACHE.md) and activates it.
+- **OS & Infrastructure (pull / GitOps):** Pushing to `NixConfig` `main` makes CI build the closure and write its store path to `deploy-nixner`. [`comin`](https://github.com/m4r1vs/comin) (our fork) on `nixner` follows that branch (checked every 15 seconds), downloads the closure from [our cache](./NIX-CACHE.md) and activates it. It does not evaluate or build anything, except after a [deployment without CI](./NIX-CACHE.md#deploy-a-server-without-ci).
 - **Web Applications (push / CI):** App repositories are **not** flake inputs to `NixConfig`. Pushing to an app's default branch builds its Nix derivation in CI, copies the closure to `nixner` over SSH (`nix copy`), and switches its profile symlink via a restricted `deploy` wrapper.
 
 See also:
@@ -36,17 +36,18 @@ See also:
 
 | File | Responsibility |
 | :--- | :--- |
-| [`hosts/nixner/default.nix`](../../../hosts/nixner/default.nix) | `comin` GitOps (loopback metrics exporter) + post-deploy GC & failure hook, guarded nightly auto-reboot (`04:30`) + `systemd-boot` boot counting & `softdog` watchdog, `configured.server.enable`, `zramSwap`, slim closure settings, passwordless `wheel` sudo |
+| [`hosts/nixner/default.nix`](../../../hosts/nixner/default.nix) | `comin` GitOps (loopback metrics exporter) + post-deploy GC, guarded nightly auto-reboot (`04:30`) + `systemd-boot` boot counting & `softdog` watchdog, `configured.server.enable`, `zramSwap`, slim closure settings, passwordless `wheel` sudo |
 | [`hosts/nixner/alerting.nix`](../../../hosts/nixner/alerting.nix) | Zero-daemon `gcp-log-event` emitter (`entries:write` via GCE metadata OAuth), 2-min service/`comin` health check, `OnFailure` hooks, and boot-rollback detector |
 | [`hosts/nixner/gcp-alerting/`](../../../hosts/nixner/gcp-alerting/) | Reproducible GCP Cloud Monitoring policy JSONs + idempotent `apply.sh` (uptime checks, log-based alerts, egress spike alert, €100/mo billing budget) |
 | [`hosts/nixner/nix-cache.nix`](../../../hosts/nixner/nix-cache.nix) | niks3, the private Nix cache for all our hosts, with its data on Cloudflare R2 (see [NIX-CACHE.md](./NIX-CACHE.md)) |
+| [`hosts/nixner/livesync.nix`](../../../hosts/nixner/livesync.nix) | CouchDB for the Obsidian vault sync (see [LIVESYNC.md](./LIVESYNC.md)) |
 | [`hosts/nixner/hardware-configuration.nix`](../../../hosts/nixner/hardware-configuration.nix) | `headless` + `qemu-guest` profiles, `boot.growPartition`, `softdog` watchdog module, serial console (`ttyS0`), DHCP (`noarp`) with `ens4` MTU `1460` (GCP VPC default) |
 | [`hosts/nixner/disks.nix`](../../../hosts/nixner/disks.nix) | `disko` GPT layout on `/dev/sda` (500 MiB vfat `/boot` ESP + ext4 `/`) |
 | [`hosts/nixner/dns.nix`](../../../hosts/nixner/dns.nix) | Authoritative IPv4 BIND zones (`niveri.dev`, `niveri.de`, `josis.art`) via [`bind.nix`](../services/bind.nix) with Hurricane Electric secondaries (`ns2-5.he.net`) |
 | [`hosts/nixner/sites.nix`](../../../hosts/nixner/sites.nix) | Push-deployed Bun/SvelteKit sites via [`bun-sites.nix`](../services/bun-sites.nix) |
 | [`hosts/nixner/postgres.nix`](../../../hosts/nixner/postgres.nix) | Pinned PostgreSQL 18 (Unix socket only), app system users, and daily zstd backups uploaded to GCS |
 
-Reusable server modules live in [`nixos-modules/server/`](../). `nixner` currently enables `configured.server` (OpenSSH key-only on port 22, `fail2ban`, `pkgs.ghostty.terminfo`), `configured.server.services.bind`, and `configured.server.services.bun-sites`. Other reusable modules (`acme.nix`, `gitlab-runner.nix`, `minecraft.nix`) remain available but are not currently enabled on `nixner`.
+Reusable server modules live in [`nixos-modules/server/`](../). `nixner` currently enables `configured.server` (OpenSSH key-only on port 22, `fail2ban`, `pkgs.ghostty.terminfo`), `configured.server.services.bind`, `configured.server.services.bun-sites`, and `configured.server.services.livesync-couchdb`. Other reusable modules (`acme.nix`, `gitlab-runner.nix`, `minecraft.nix`) remain available but are not currently enabled on `nixner`.
 
 ---
 
@@ -54,7 +55,7 @@ Reusable server modules live in [`nixos-modules/server/`](../). `nixner` current
 
 | Site | Primary Domain | Redirect Domains (301) | Binary | Service User | Database | Repo |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `homepage` | `marius.niveri.dev` | `niveri.dev`, `niveri.de` | `homepage-server` | `DynamicUser` | — | `gitlab:m4r1vs/homepage` |
+| `homepage` | `marius.niveri.dev` | `niveri.dev`, `niveri.de`, `marius.niveri.de` | `homepage-server` | `DynamicUser` | — | `gitlab:m4r1vs/homepage` |
 | `josis-art` | `josis.art` | `www.josis.art` | `josis-art` | `DynamicUser` | — | `github:m4r1vs/Josis-Art` / `gitlab:m4r1vs/JosisArt` |
 | `terratracker` | `terratracker.niveri.dev` | — | `terratracker-server` | `terratracker` | `terratracker` (PostgreSQL 18) | `gitlab:m4r1vs/TerraTracker` |
 
@@ -88,7 +89,7 @@ A compromised CI key for one app can only upload Nix store paths and switch/rest
 - **Post-deploy GC (`comin-post-deploy-gc`):** After every successful `comin` switch, prunes `/nix/var/nix/profiles/system-profiles/comin` to `+2`, `/nix/var/nix/profiles/system` to `+1`, and runs `nix-collect-garbage`.
 - **Site GC roots:** Each site under `/nix/var/nix/profiles/sites/<name>` keeps `+2` generations (current + 1 rollback), so `comin`'s GC never collects active or previous app releases.
 - **Closure slimming:** Non-dev server hosts omit heavy developer toolchains (gated behind `host.isDev`), disable flake registry pinning and HTML/info manuals, and run bare `neovim-unwrapped`.
-- **Memory safety:** `zramSwap.enable = true` prevents OOM kills during `comin` evaluations/rebuilds.
+- **Memory safety:** `zramSwap.enable = true` prevents OOM kills, above all when `comin` has to evaluate after a deployment without CI.
 - **Bounded 30-day logging:** `configured.server` caps `journald` at 30 days (`MaxRetentionSec=30day`, `MaxFileSec=1day`, `SystemMaxUse=4G`, `SystemKeepFree=5G`, ZSTD compression), and `bun-sites.nix` rotates Nginx's `detailed` access log daily for 30 days (`maxsize=100M`, gzipped). Structured/audit logging is enabled across `nginx` (`info` + `detailed` access log), `bind` (`security` and `rate-limit` categories), `postgresql` (connections, slow queries >200ms, DDL, lock waits, checkpoints), `fail2ban`, and `sshd` (`VERBOSE`).
 
 ## Automated Reboots & Boot Assessment
@@ -120,6 +121,8 @@ ssh mn@nixner.niveri.dev
 comin status
 journalctl -u comin -n 100 --no-pager
 ```
+
+If a push does not arrive, look at the build first (`gh run list` in `NixConfig`): the server keeps its system until CI has succeeded.
 
 ### Inspect logs and service health
 
