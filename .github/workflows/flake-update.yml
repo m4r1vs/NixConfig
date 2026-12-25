@@ -1,5 +1,5 @@
 # Updates flake.lock every night, for the servers and for the auto-upgrade of
-# worknix and desknix. The update only gets to main once every host has been
+# the workstations. The update only gets to main once every host has been
 # built with it, see nixos-modules/server/docs/NIX-CACHE.md.
 name: Update flake inputs
 

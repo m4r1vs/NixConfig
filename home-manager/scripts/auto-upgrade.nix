@@ -177,6 +177,85 @@
         exit 0
       }
     '';
+
+  # For the hosts that wait for CI: it updates flake.lock every night and says in
+  # deploy-<hostname> which commit of main it has built.
+  ciHelpers =
+    # bash
+    ''
+      notify_failure() {
+        ${scripts.nixos-notify} -u critical -t 0 -n nix-mascot-panicked "$1" "$2"
+      }
+
+      ${networkAndCadenceHelpers}
+
+      # Not now, but the next run in an hour may succeed
+      defer() {
+        echo "auto-upgrade: $1; deferring to next run" >&2
+        if [ "$IS_SCHEDULED" != "1" ]; then
+          ${scripts.nixos-notify} -n nix-mascot-with-packages "No System Update Yet" "$1."
+        fi
+        exit 0
+      }
+    '';
+
+  # Stops here unless CI has finished the newest commit of main, then brings the
+  # checkout to it. Leaves the commit in MAIN and the branch of CI in DEPLOY.
+  followCi =
+    # bash
+    ''
+      cd ${flakeDir}
+      wait_for_network
+
+      UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+      if [[ "$UPSTREAM" != */main ]]; then
+        defer "${host.flakePath} does not have main checked out"
+      fi
+
+      FETCH_STATUS=0
+      fetch_upstream "$UPSTREAM" || FETCH_STATUS=$?
+      if [ "$FETCH_STATUS" -eq 75 ]; then
+        defer "The SSH agent is unavailable or did not approve git fetch"
+      elif [ "$FETCH_STATUS" -ne 0 ]; then
+        notify_failure "System Update Failed" "git fetch failed in ${host.flakePath}."
+        exit 1
+      fi
+
+      # Only the system of the newest commit: an older one could undo what
+      # was installed with rebuild since.
+      MAIN="$(git rev-parse "$UPSTREAM")"
+      DEPLOY="''${UPSTREAM%/main}/deploy-${systemArgs.hostname}"
+      if [ "$(git rev-parse --verify --quiet "$DEPLOY^1" || true)" != "$MAIN" ]; then
+        # CI needs minutes to hours. After a day it has failed.
+        STALE_FILE="$STATE_DIR/stale"
+        MAIN_AGE=$(($(date +%s) - $(git log -1 --format=%ct "$MAIN")))
+        if [ "$MAIN_AGE" -gt 86400 ] && [ "$(cat "$STALE_FILE" 2>/dev/null || true)" != "$MAIN" ]; then
+          notify_failure \
+            "System Update Stuck" \
+            "CI has no system of ${systemArgs.hostname} for the newest commit, which is over a day old. Check gh run list."
+          mkdir -p -- "$STATE_DIR"
+          echo "$MAIN" >"$STALE_FILE"
+        fi
+        defer "CI has not built the newest commit for ${systemArgs.hostname}"
+      fi
+
+      # Bring the checkout along, or the next rebuild would go back
+      if [ "$(git rev-parse HEAD)" != "$MAIN" ]; then
+        if ! git merge-base --is-ancestor HEAD "$MAIN"; then
+          defer "${host.flakePath} has commits that are not pushed"
+        fi
+        # Stashes local edits only if the pulled commits touch the same files
+        if ! git merge --quiet --ff-only "$MAIN" && ! git merge --quiet --ff-only --autostash "$MAIN"; then
+          notify_failure "System Update Failed" "git merge failed in ${host.flakePath}."
+          exit 1
+        fi
+        if [ -n "$(git ls-files --unmerged)" ]; then
+          notify_failure \
+            "Local Edits Conflict" \
+            "Local edits in ${host.flakePath} conflict with the pulled changes. They are kept in git stash."
+        fi
+      fi
+    '';
 in {
   auto-upgrade =
     helpers.mkScript
@@ -188,115 +267,62 @@ in {
           pkgs.coreutils
           pkgs.git
           pkgs.gnugrep
+          pkgs.jq
           pkgs.openssh
           config.nix.package
         ];
+        # CI cannot build the system of a Mac, which contains darwin-shims, only
+        # its other packages. So this builds the rest in advance and leaves the
+        # switch to `rebuild`, which asks for Touch ID.
         text = ''
-          export PATH="/run/current-system/sw/bin:$PATH"
-
-          notify_failure() {
-            ${scripts.nixos-notify} -u critical -t 0 -n nix-mascot-panicked "$1" "$2"
-          }
-
-          ${networkAndCadenceHelpers}
-
-          LOCK_CHANGED=0
-          restore_lock() {
-            if [ "$LOCK_CHANGED" -eq 1 ]; then
-              git checkout -- flake.lock
-            fi
-          }
+          ${ciHelpers}
 
           cadence_skip_if_recent 0
 
-          cd ${flakeDir}
-
-          # Compared against HEAD so a staged edit is caught as well: the lock
-          # commit below must only ever contain what nix flake update wrote.
-          if ! git diff --quiet HEAD -- flake.lock; then
-            notify_failure "Flake Auto-Update Skipped" "flake.lock has uncommitted local changes in ${host.flakePath}."
-            exit 1
+          if [ "$IS_SCHEDULED" = "1" ] && ! /usr/bin/pmset -g batt | grep -q "AC Power"; then
+            defer "On battery"
           fi
 
-          wait_for_network
+          ${followCi}
 
-          OLD_HEAD=$(git rev-parse HEAD)
-
-          # A checkout without an upstream branch has nothing to pull or to push to
-          UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
-          HAS_UPSTREAM=0
-          if [ -n "$UPSTREAM" ]; then
-            HAS_UPSTREAM=1
-          fi
-
-          if [ "$HAS_UPSTREAM" -eq 1 ]; then
-            FETCH_STATUS=0
-            fetch_upstream "$UPSTREAM" || FETCH_STATUS=$?
-            if [ "$FETCH_STATUS" -eq 75 ] && [ "$IS_SCHEDULED" = "1" ]; then
-              echo "auto-upgrade: SSH agent unavailable or unapproved during git fetch; deferring to next run" >&2
-              exit 0
-            elif [ "$FETCH_STATUS" -ne 0 ]; then
-              notify_failure "Flake Auto-Update Failed" "git fetch failed in ${host.flakePath}."
-              exit 1
-            fi
-
-            # --autostash: local edits to other tracked files must not stall the update
-            if ! git rebase --autostash "$UPSTREAM"; then
-              notify_failure "Flake Auto-Update Failed" "git rebase failed in ${host.flakePath}."
-              exit 1
-            fi
-          fi
-
-          # A local edit that clashes with the pulled commits is left as a conflict
-          # (and kept in git stash); building or committing on top of it is wrong.
-          if [ -n "$(git ls-files --unmerged)" ]; then
-            notify_failure "Flake Auto-Update Stopped" "Local edits in ${host.flakePath} conflict with the pulled changes. They are kept in git stash."
-            exit 1
-          fi
-
-          if ! nix flake update; then
-            git checkout -- flake.lock
-            notify_failure "Flake Auto-Update Failed" "nix flake update failed."
-            exit 1
-          fi
-
-          if ! git diff --quiet -- flake.lock; then
-            LOCK_CHANGED=1
-          fi
-
-          PULLED_CHANGES=0
-          if [ "$OLD_HEAD" != "$(git rev-parse HEAD)" ]; then
-            PULLED_CHANGES=1
-          fi
-
-          if [ "$LOCK_CHANGED" -eq 0 ] && [ "$PULLED_CHANGES" -eq 0 ]; then
+          # With local edits the revision ends in -dirty
+          CURRENT="$(jq -r '.configurationRevision // empty' /run/current-system/darwin-version.json || true)"
+          if git merge-base --is-ancestor "$MAIN" "''${CURRENT%-dirty}" 2>/dev/null; then
             mark_success
             exit 0
           fi
 
-          if ! darwin-rebuild build --flake ${lib.escapeShellArg "${host.flakePath}#${systemArgs.hostname}"}; then
-            restore_lock
-            notify_failure "Flake Auto-Update Failed" "darwin-rebuild build failed for ${systemArgs.hostname}."
+          # The commit, not the checkout, whose edits may be half done. The link
+          # keeps the garbage collector away until the switch.
+          mkdir -p -- "$STATE_DIR"
+          if ! nix build --out-link "$STATE_DIR/result" \
+            "git+file://$PWD?rev=$MAIN#darwinConfigurations.${systemArgs.hostname}.system"; then
+            notify_failure "System Update Failed" "Building ${systemArgs.hostname} failed. Check ~/Library/Logs/auto-upgrade.log."
             exit 1
           fi
-
-          PUSH_FAILED=0
-          if [ "$LOCK_CHANGED" -eq 1 ]; then
-            # --only: commit flake.lock alone, never other staged or local edits
-            git commit --only -m "nix: auto-update" -- flake.lock
-            if [ "$HAS_UPSTREAM" -eq 1 ] && ! git push; then
-              PUSH_FAILED=1
-            fi
-          fi
-
           mark_success
 
-          BODY="Flake inputs updated successfully and the build succeeded."
-          if [ "$PUSH_FAILED" -eq 1 ]; then
-            BODY="Flake inputs updated and the build succeeded (git push failed — push manually)."
-          fi
+          # Not forever, or launchd would never start the next run
+          RESPONSE="$(
+            timeout 22h ${scripts.nixos-notify} \
+              -u critical \
+              -t 0 \
+              -n nix-mascot-with-packages \
+              -h string:synchronous:auto-upgrade \
+              --action="switch=Switch" \
+              "System Update Ready" \
+              "Everything is built. Switch now, or run rebuild later." || true
+          )"
 
-          ${scripts.nixos-notify} -e -n nix-mascot-with-packages "Flake Update Available" "$BODY"
+          if [[ "$RESPONSE" == *"switch"* ]]; then
+            # Through `open`, since the switch restarts this agent and launchd
+            # stops everything that the agent has started itself
+            /usr/bin/open -na ${pkgs.ghostty}/Applications/Ghostty.app --args \
+              --window-save-state=never \
+              --quit-after-last-window-closed=true \
+              --wait-after-command=true \
+              -e /bin/zsh -lc rebuild
+          fi
         '';
       }
       else let
@@ -349,23 +375,10 @@ in {
             pkgs.procps
             pkgs.systemd
           ];
-          # Evaluates and builds nothing: CI updates flake.lock every night,
-          # builds main and names the finished system in deploy-<hostname>.
+          # Evaluates and builds nothing: CI names the finished system in
+          # deploy-<hostname>
           text = ''
-            notify_failure() {
-              ${scripts.nixos-notify} -u critical -t 0 -n nix-mascot-panicked "$1" "$2"
-            }
-
-            ${networkAndCadenceHelpers}
-
-            # Not now, but the next run in an hour may succeed
-            defer() {
-              echo "auto-upgrade: $1; deferring to next run" >&2
-              if [ "$IS_SCHEDULED" != "1" ]; then
-                ${scripts.nixos-notify} -n nix-mascot-with-packages "No System Update Yet" "$1."
-              fi
-              exit 0
-            }
+            ${ciHelpers}
 
             boot_system() {
               readlink -f -- /nix/var/nix/profiles/system 2>/dev/null || true
@@ -377,57 +390,8 @@ in {
               defer "The session is locked"
             fi
 
-            cd ${flakeDir}
-            wait_for_network
-
-            UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
-            if [[ "$UPSTREAM" != */main ]]; then
-              defer "${host.flakePath} does not have main checked out"
-            fi
-
-            FETCH_STATUS=0
-            fetch_upstream "$UPSTREAM" || FETCH_STATUS=$?
-            if [ "$FETCH_STATUS" -eq 75 ]; then
-              defer "The SSH agent is unavailable or did not approve git fetch"
-            elif [ "$FETCH_STATUS" -ne 0 ]; then
-              notify_failure "NixOS Auto-Update Failed" "git fetch failed in ${host.flakePath}."
-              exit 1
-            fi
-
-            # Only the system of the newest commit: an older one could undo what
-            # was installed with rebuild since.
-            MAIN="$(git rev-parse "$UPSTREAM")"
-            DEPLOY="''${UPSTREAM%/main}/deploy-${systemArgs.hostname}"
-            if [ "$(git rev-parse --verify --quiet "$DEPLOY^1" || true)" != "$MAIN" ]; then
-              # CI needs minutes to hours. After a day it has failed.
-              STALE_FILE="$STATE_DIR/stale"
-              MAIN_AGE=$(($(date +%s) - $(git log -1 --format=%ct "$MAIN")))
-              if [ "$MAIN_AGE" -gt 86400 ] && [ "$(cat "$STALE_FILE" 2>/dev/null || true)" != "$MAIN" ]; then
-                notify_failure \
-                  "NixOS Auto-Update Stuck" \
-                  "CI has no system of ${systemArgs.hostname} for the newest commit, which is over a day old. Check gh run list."
-                mkdir -p -- "$STATE_DIR"
-                echo "$MAIN" >"$STALE_FILE"
-              fi
-              defer "CI has not built the newest commit for ${systemArgs.hostname}"
-            fi
+            ${followCi}
             SYSTEM_PATH="$(git show "$DEPLOY:.comin/${systemArgs.hostname}")"
-
-            # Bring the checkout along, or the next rebuild would go back
-            if [ "$(git rev-parse HEAD)" != "$MAIN" ]; then
-              if ! git merge-base --is-ancestor HEAD "$MAIN"; then
-                defer "${host.flakePath} has commits that are not pushed"
-              fi
-              if ! git merge --ff-only --autostash "$MAIN"; then
-                notify_failure "NixOS Auto-Update Failed" "git merge failed in ${host.flakePath}."
-                exit 1
-              fi
-              if [ -n "$(git ls-files --unmerged)" ]; then
-                notify_failure \
-                  "Local Edits Conflict" \
-                  "Local edits in ${host.flakePath} conflict with the pulled changes. They are kept in git stash."
-              fi
-            fi
 
             # Each system is installed once, so that a rebuild with local edits
             # stays until there is something new

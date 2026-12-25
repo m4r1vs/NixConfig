@@ -1,6 +1,6 @@
 # Nix Cache & CI Builds (`nix-cache.niveri.dev`)
 
-GitHub Actions builds the closures of our hosts on every push to `main` and uploads them to a private cache. `comin` deploys a server only once its closure is there, `rebuild` on a workstation downloads what it would otherwise compile, and worknix and desknix upgrade themselves to the finished system once a day.
+GitHub Actions builds the closures of our hosts on every push to `main` and uploads them to a private cache. `comin` deploys a server only once its closure is there, `rebuild` on a workstation downloads what it would otherwise compile, and worknix, desknix and nixbook upgrade themselves once a day.
 
 ```mermaid
 flowchart LR
@@ -46,7 +46,7 @@ A small change runs on a server about a minute after the push (64 s on nixner, 8
 1. `build` evaluates the host (`ci/evaluate-host.sh`). If the cache has the closure already (a change to the docs, say), it only moves the pin.
 2. Otherwise it builds. Every finished derivation is uploaded right away, so a failed or cancelled run is not wasted.
 3. The pin named after the host keeps its current closure from being garbage collected. The pins `<host>-hey-computer[-server]-deps` do the same for the compiled dependencies of hey-computer: they speed up its build, but no host refers to them.
-4. For every host except nixbook, `advance` adds a commit to `deploy-<host>`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. On the servers, `comin` looks at that branch every 15 seconds. Our fork [`m4r1vs/comin`](https://github.com/m4r1vs/comin) downloads exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
+4. For every host, `advance` adds a commit to `deploy-<host>`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. On the servers, `comin` looks at that branch every 15 seconds. Our fork [`m4r1vs/comin`](https://github.com/m4r1vs/comin) downloads exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
 
 Servers finish a running build and continue with the newest commit. Workstations start over with it.
 
@@ -64,14 +64,16 @@ All inputs are updated, our own projects included: what is on `master` of hey-co
 
 Start it by hand with `gh workflow run flake-update.yml`.
 
-### Auto-upgrade of worknix and desknix
+### Auto-upgrade of the workstations
 
-With `services.configured.auto-upgrade.prebuilt` ([`auto-upgrade.nix`](../../auto-upgrade.nix)), a workstation evaluates and builds nothing. Once a day (it checks hourly until it succeeds, on AC power and with an unlocked session) it
+worknix and desknix evaluate and build nothing (`services.configured.auto-upgrade.prebuilt` in [`auto-upgrade.nix`](../../auto-upgrade.nix)). Once a day (it checks hourly until it succeeds, on AC power and with an unlocked session) they
 
-1. fetches `main` and `deploy-<host>`. It only goes on if the system there was built from the newest commit of `main`, since an older one could undo a manual `rebuild`.
-2. fast-forwards the checkout, keeping local edits. With commits that are not pushed or another branch checked out, it leaves everything alone and waits, for as long as that lasts and without a notification.
-3. starts `auto-upgrade-boot.service`, which reads the branch itself as root, downloads the system, and installs it for the next boot.
-4. shows a notification with a button to switch right away.
+1. fetch `main` and `deploy-<host>`. They only go on if the system there was built from the newest commit of `main`, since an older one could undo a manual `rebuild`.
+2. fast-forward the checkout, keeping local edits. With commits that are not pushed or another branch checked out, they leave everything alone and wait, for as long as that lasts and without a notification.
+3. start `auto-upgrade-boot.service`, which reads the branch itself as root, downloads the system, and installs it for the next boot.
+4. show a notification with a button to switch right away.
+
+nixbook does the same first two steps (a launchd agent, also only on AC power, log in `~/Library/Logs/auto-upgrade.log`). `deploy-nixbook` does not name a system there, only the packages CI could build, and tells it that they are in the cache. It then builds the commit of `main` itself, which leaves little more than darwin-shims to compile. macOS cannot install a system for the next boot, so nothing changes until "Switch" in the notification opens a terminal with `rebuild`, which asks for Touch ID. Without an answer it offers the update again the next day.
 
 If CI has had no system for the newest commit for over a day, a notification says so once. Run `auto-upgrade` in a terminal to upgrade right away, or to see why there is nothing to install.
 

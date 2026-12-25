@@ -30,7 +30,7 @@ in {
       kdeconnect.enable = host.isDesktop;
       auto-power-management.enable = host.hasPowerProfiles;
       battery-notify.enable = lib.mkDefault host.hasPowerProfiles;
-      auto-upgrade.enable = host.isDesktop;
+      auto-upgrade.enable = host.isDesktop || host.isDarwin;
       sd-card-automount.enable = lib.mkDefault host.isDesktop;
     };
     awww.enable = host.windowManager == "hyprland";

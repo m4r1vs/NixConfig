@@ -1,6 +1,6 @@
 # Builds the closures of our workstations on every push and uploads them to our
-# Nix cache, see nixos-modules/server/docs/NIX-CACHE.md. worknix and desknix
-# install them with their auto-upgrade. To build one by hand:
+# Nix cache, see nixos-modules/server/docs/NIX-CACHE.md. Their
+# auto-upgrade waits for it. To build one by hand:
 # gh workflow run workstations.yml -f host=worknix
 name: Build workstations
 
@@ -41,8 +41,7 @@ jobs:
       host: ${{ matrix.host }}
       runner: ${{ matrix.host == 'nixbook' && 'macos-26' || 'ubuntu-24.04' }}
       server: false
-      # Its system can only be built on nixbook itself
-      deploy: ${{ matrix.host != 'nixbook' }}
+      deploy: true
       candidate: ${{ inputs.candidate }}
     secrets:
       NIX_CACHE_READ_PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
