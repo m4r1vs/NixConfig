@@ -46,7 +46,7 @@ in {
 
           ## Hey Computer Project Slugs
 
-          - Use `--project meetovo` by default for Meetovo memory updates and queries; use `--project meetovo-mcp-prototype` for Meetovo MCP v2 (`P-DEV-147`) work.
+          - Use `--project meetovo` by default for Meetovo memory updates and queries; use `--project meetovo-mcp` for Meetovo MCP v2 (`P-DEV-147`) work.
         '';
     };
 
