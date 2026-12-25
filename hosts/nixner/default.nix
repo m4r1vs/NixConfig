@@ -80,9 +80,6 @@
     exec ${pkgs.systemd}/bin/systemctl reboot
   '';
 in {
-  # Temporary, to measure how long a deployment takes
-  environment.etc."nix-cache-benchmark".text = "2";
-
   imports = [
     ./alerting.nix
     ./disks.nix
