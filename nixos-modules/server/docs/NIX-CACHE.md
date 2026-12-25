@@ -42,7 +42,7 @@ Nix then leaves the cache alone for a minute and tries again.
 1. `build` evaluates the host. If the cache has the closure already (a change to the docs, say), it only moves the pin.
 2. Otherwise it builds. Every finished derivation is uploaded right away, so a failed or cancelled run is not wasted.
 3. The pin named after the host keeps its current closure from being garbage collected.
-4. For brainix and nixner, `advance` moves `deploy-brainix`/`deploy-nixner` to the commit. It only moves forward, unless `main` itself was rewritten.
+4. For brainix and nixner, `advance` adds a commit to `deploy-brainix`/`deploy-nixner`: the commit from `main` plus the file `.comin/<host>` with the store path of the finished system. Our `comin` is patched (`pkgs/comin.nix`) to download exactly that path, so the server does not evaluate anything, and it cannot start compiling either. It retries a failed download every 30 seconds. An older commit never replaces a newer one, unless `main` itself was rewritten.
 
 Servers finish a running build and continue with the newest commit. Workstations start over with it.
 
@@ -60,7 +60,7 @@ Servers finish a running build and continue with the newest commit. Workstations
 ### Deploy a server without CI
 
 ```bash
-git push origin main:deploy-brainix
+git push --force origin main:deploy-brainix
 ```
 
 The server builds what the cache lacks. For brainix, do [the closure push](./BRAINIX.md#closure-push-without-ci) first, it has 2 vCPUs.

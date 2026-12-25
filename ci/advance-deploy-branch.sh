@@ -1,25 +1,59 @@
 #!/usr/bin/env bash
-# Moves deploy-HOST, the branch comin follows on a server, to a commit whose
-# closure is in the cache.
+# Lets comin deploy SYSTEM, which CI has built from COMMIT and uploaded to our
+# cache: adds a commit to deploy-HOST that is COMMIT plus the file .comin/HOST
+# with the store path. comin downloads that instead of evaluating the flake
+# (pkgs/comin.nix).
 set -euo pipefail
 
-host="${1:?usage: advance-deploy-branch.sh HOST COMMIT}"
+host="${1:?usage: advance-deploy-branch.sh HOST COMMIT SYSTEM}"
 commit="${2:?}"
+system="${3:?}"
 branch="deploy-$host"
 
-git fetch --quiet origin "+refs/heads/*:refs/remotes/origin/*"
+if [[ ! "$system" =~ ^/nix/store/[0-9a-z]{32}-[^/[:space:]]+$ ]]; then
+  echo "not a store path: $system" >&2
+  exit 1
+fi
+
+git fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main"
 if ! git merge-base --is-ancestor "$commit" origin/main; then
   echo "$commit is no longer on main, leaving $branch alone"
   exit 0
 fi
 
-current=$(git rev-parse --verify --quiet "origin/$branch" || true)
-if [ -z "$current" ] || git merge-base --is-ancestor "$current" "$commit"; then
-  git push origin "$commit:refs/heads/$branch"
-elif git merge-base --is-ancestor "$commit" "$current"; then
-  # comin would follow the branch back to the older commit
-  echo "$branch is already ahead of $commit"
-else
-  echo "main was rewritten since $current"
-  git push --force-with-lease="$branch:$current" origin "$commit:refs/heads/$branch"
+# COMMIT comes first, so that the diff shows just the file. The old head as the
+# second parent makes every update a fast-forward.
+parents=(-p "$commit")
+if git fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null; then
+  head=$(git rev-parse "origin/$branch")
+  if deployed_system=$(git show "$head:.comin/$host" 2>/dev/null); then
+    deployed_commit=$(git rev-parse "$head^1")
+  else
+    # Somebody pushed main here by hand
+    deployed_system=""
+    deployed_commit="$head"
+  fi
+  if [ "$deployed_commit" = "$commit" ] && [ "$deployed_system" = "$system" ]; then
+    echo "$branch already deploys $system"
+    exit 0
+  elif [ "$deployed_commit" != "$commit" ] && git merge-base --is-ancestor "$commit" "$deployed_commit"; then
+    # comin would go back to the older commit
+    echo "$branch is already ahead of $commit"
+    exit 0
+  fi
+  parents+=(-p "$head")
 fi
+
+file=$(printf '%s\n' "$system" | git hash-object -w --stdin)
+dir=$(printf '100644 blob %s\t%s\n' "$file" "$host" | git mktree)
+tree=$({
+  git ls-tree "$commit"
+  printf '040000 tree %s\t.comin\n' "$dir"
+} | git mktree --missing)
+
+export GIT_AUTHOR_NAME="github-actions[bot]" GIT_COMMITTER_NAME="github-actions[bot]"
+export GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+new=$(git log -1 --format="%s%n%nDeploys %H" "$commit" | git commit-tree "$tree" "${parents[@]}")
+git push --quiet origin "$new:refs/heads/$branch"
+echo "$branch now deploys $system"

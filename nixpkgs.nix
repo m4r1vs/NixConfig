@@ -128,6 +128,9 @@ in {
         Own Forks
         */
 
+        comin = prev.callPackage ./pkgs/comin.nix {
+          inherit (inputs.comin.packages.${system}) comin;
+        };
         swaynotificationcenter = prev.callPackage ./pkgs/swaynotificationcenter.nix {
           inherit (prev) swaynotificationcenter;
         };

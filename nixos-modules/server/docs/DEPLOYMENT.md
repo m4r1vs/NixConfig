@@ -21,7 +21,7 @@ flowchart LR
   Unit -->|"http://unix:/run/site-<name>/server.sock"| Nginx["Nginx (TLS/ACME + Brotli)"]
 ```
 
-- **OS & Infrastructure (pull / GitOps):** Pushing to `NixConfig` `main` makes CI build the closure and move `deploy-nixner`. [`comin`](https://github.com/nlewo/comin) on `nixner` follows that branch, downloads the closure from [our cache](./NIX-CACHE.md) and activates it.
+- **OS & Infrastructure (pull / GitOps):** Pushing to `NixConfig` `main` makes CI build the closure and write its store path to `deploy-nixner`. [`comin`](https://github.com/nlewo/comin) on `nixner` follows that branch (checked every 15 seconds), downloads the closure from [our cache](./NIX-CACHE.md) and activates it.
 - **Web Applications (push / CI):** App repositories are **not** flake inputs to `NixConfig`. Pushing to an app's default branch builds its Nix derivation in CI, copies the closure to `nixner` over SSH (`nix copy`), and switches its profile symlink via a restricted `deploy` wrapper.
 
 See also:

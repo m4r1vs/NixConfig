@@ -101,6 +101,7 @@ in {
         url = "https://github.com/m4r1vs/NixConfig.git";
         # Moved by CI once the closure is in our cache (.github/workflows/build.yml)
         branches.main.name = "deploy-nixner";
+        poller.period = 15;
       }
     ];
     # Retain current + 1 rollback generation so old builds don't fill the 50 GB disk.

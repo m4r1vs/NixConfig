@@ -56,7 +56,7 @@ cd ~/NixConfig
 nix build .#nixosConfigurations.brainix.config.system.build.toplevel --out-link /tmp/brainix-toplevel
 nix develop -c nix copy --no-check-sigs --to ssh-ng://brainix /tmp/brainix-toplevel
 rm -f /tmp/brainix-toplevel
-git push origin main main:deploy-brainix
+git push origin main && git push --force origin main:deploy-brainix
 nix develop -c ssh brainix 'sudo comin fetch && comin status'
 ```
 

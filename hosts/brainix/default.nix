@@ -142,6 +142,7 @@ in {
           url = "https://github.com/m4r1vs/NixConfig.git";
           # Moved by CI once the closure is in our cache (.github/workflows/build.yml)
           branches.main.name = "deploy-brainix";
+          poller.period = 15;
         }
       ];
       retention = {

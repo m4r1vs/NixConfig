@@ -32,6 +32,7 @@ else
 fi
 out=$(nix-store --query --outputs "$drv")
 echo "$out"
+echo "system=$out" >>"${GITHUB_OUTPUT:-/dev/null}"
 echo "::endgroup::"
 
 # The cache lists a path only once its whole closure is uploaded
