@@ -48,6 +48,13 @@ Servers finish a running build and continue with the newest commit. Workstations
 
 **nixbook** is different: darwin-shims compiles with the local Xcode and macOS ties its permissions to that build, so it is always built on nixbook. CI builds everything that does not contain it (`ci/nixbook-packages.sh`).
 
+## Why this setup
+
+- **GitHub's runners** are free because this repository is public. If it became private, or a workstation outgrew them (6 hours, about 120 GB for `/nix`), a build server of our own would be the next choice.
+- **niks3** lets CI upload without a stored key, keeps the pinned closure of every host through garbage collection and redirects downloads to the bucket. Most of it is written by one developer. That is acceptable because nothing in the cache is irreplaceable.
+- **Cloudflare R2** instead of Google Cloud Storage: one run of all hosts downloaded almost 9 GiB through nixner, which would have cost about $20 a month. R2 only charges for storage, about $0.02 per GB and month.
+- **Not chosen:** Attic (cannot pin closures), Cachix (deletes what was used least recently), a bucket without a cache server (we would have to write the garbage collection and keep the upload and signing keys at GitHub), a rented build server (dearer, one more machine, no macOS).
+
 ## Operations
 
 ### Deploy a server without CI
@@ -66,14 +73,23 @@ Add its host key to `nix-cache-netrc.age` in `secrets/secrets.nix` and rekey, se
 
 ```bash
 ssh nixner 'systemctl status niks3 niks3-gc.timer; journalctl -u niks3 -n 50 --no-pager'
-curl -s https://nix-cache.niveri.dev/api/cache-stats | jq
+ssh nixner 'curl -s http://127.0.0.1:5751/api/cache-stats'
 ssh nixner 'sudo systemctl start nix-cache-size-check; journalctl -u nix-cache-size-check -n 2 -o cat'   # size and object count
 ```
 
 ### Pins
 
-`niks3 pins list` shows one pin per host, plus `npu-dictate-speaker-model`: upstream replaced that file (only its metadata changed), so the hash in npu-dictate no longer matches the download. The pin can go once npu-dictate fetches it from a fixed revision:
-`https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/a8055d6daef723a6a4ecf4de233708575bf4994f/wespeaker_en_voxceleb_CAM%2B%2B.onnx`
+`niks3 pins list` shows one pin per host, plus `npu-dictate-speaker-model`: upstream replaced that file (only its metadata changed), so the hash in npu-dictate no longer matches the download. Without the pin, worknix and desknix do not build. It can go once npu-dictate fetches the file from the fixed revision below. To upload it again, as root on nixner:
+
+```bash
+export NIKS3_SERVER_URL=https://nix-cache.niveri.dev
+niks3=$(systemctl cat niks3-gc | grep -o '/nix/store/[^ ]*/bin/niks3' | head -1)
+model=$(nix store prefetch-file --json --name 'wespeaker_en_voxceleb_CAM-2B-2B.onnx' \
+  --expected-hash sha256-es01KgNy3iPOSTebAoZIM7fz9QG06iUkj8l3OJ8I5fw= \
+  'https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/a8055d6daef723a6a4ecf4de233708575bf4994f/wespeaker_en_voxceleb_CAM%2B%2B.onnx' | jq -r .storePath)
+"$niks3" push --auth-token-path /run/agenix/nix-cache-api-token --pin npu-dictate-speaker-model "$model"
+"$niks3" pins list --auth-token-path /run/agenix/nix-cache-api-token
+```
 
 ### The bucket grows too large
 
@@ -91,7 +107,18 @@ gh workflow run build.yml
 gh workflow run workstations.yml
 ```
 
-Then push and pin the speech model again (see Pins).
+Upload the speech model (see Pins) before the workstations build. Hosts remember for up to 30 days what the cache had, so remove `/root/.cache/nix/binary-cache-v*.sqlite*` on them.
+
+### Set up the bucket
+
+`wrangler`, Cloudflare's CLI, is in the dev shell:
+
+```bash
+nix develop -c wrangler login --use-keyring --scopes account:read user:read workers:write
+nix develop -c wrangler r2 bucket create nix-cache --location weur
+```
+
+Then create the key (see Rotate credentials) and set `services.niks3.s3.endpoint` to `<account id>.r2.cloudflarestorage.com`. That address refused connections for a few minutes on our new account. R2's default rule removes unfinished uploads after 7 days. The bucket stays private: no custom domain, no `r2.dev` address.
 
 ### Rotate credentials
 

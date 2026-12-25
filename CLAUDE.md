@@ -17,6 +17,7 @@ Multi-platform Nix flake configuring NixOS, nix-darwin, and WSL hosts with home-
 - `nixos-rebuild build --flake .#<host>` — build without switching (useful to verify a config change evaluates and compiles).
 - `nix build .#packages.x86_64-linux.bootstrap_local_x86_64` / `.#packages.aarch64-linux.bootstrap_remote_arm64` — build install ISOs.
 - `nix flake check` — runs the pre-commit hooks and `eval-hosts`, which evaluates every host of the current system (a host that stops evaluating fails the check). Works on Linux. From darwin, `nix build .#checks.aarch64-darwin.{eval-hosts,pre-commit-check}` covers nixbook and the hooks, and `nix build --dry-run .#checks.x86_64-linux.eval-hosts` evaluates the x86_64 hosts (worknix, nixpad, desknix, nixner, winix, the x86 ISO) and `examples/downstream`. The aarch64-linux hosts (virtnix, kubenix, the arm ISO) cannot be evaluated there, since falkenberg (`hosts/kubenix/kubernetes.nix`) needs an aarch64-linux build during evaluation.
+- `nix develop -c <command>` — provides `gcloud` (needed for `ssh brainix`) and `wrangler` (Cloudflare R2, the storage of the Nix cache).
 - Format Nix files with `alejandra` (the formatter used throughout this repo).
 
 ## Architecture
