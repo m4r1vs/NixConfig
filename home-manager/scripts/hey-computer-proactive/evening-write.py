@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 CHECKBOX_LINE_RE = re.compile(r"^([ \t]*)- \[[ xX]\]\s+")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 H2_WRAPUP_RE = re.compile(r"^## Evening Wrap-Up[ \t]*$")
-H2_ANY_RE = re.compile(r"^##\s+")
+SECTION_RE = re.compile(r"^##?\s+")
 TOP_CHECKBOX_RE = re.compile(r"^([ \t]*)- \[([ xX])\]")
 
 
@@ -52,7 +52,7 @@ def extract_rollover_tasks(journal_dir: str, target_date: str) -> list[str]:
     out = []
     skip_subtree = False
     for ln in lines[idx:]:
-        if ln.startswith("## "):
+        if ln.startswith("## ") or ln.rstrip() == "# Morning Brief":
             break
         m = TOP_CHECKBOX_RE.match(ln)
         if m:
@@ -101,7 +101,7 @@ def replace_or_append_wrapup(existing: str, block: str) -> str:
         if start is None:
             if H2_WRAPUP_RE.match(raw):
                 start = i
-        elif H2_ANY_RE.match(raw):
+        elif SECTION_RE.match(raw):
             end = i
             break
 

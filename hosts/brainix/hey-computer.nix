@@ -244,7 +244,7 @@
 
     # End-of-Day Journal & Task Wrap-Up (`evening-wrapup`)
 
-    Companion to `## Morning Brief` in `${vaultDir}/Journal/YYYY-MM-DD.md`.
+    Companion to `# Morning Brief` in `${vaultDir}/Journal/YYYY-MM-DD.md`.
 
     1. Gather server activity: `hey-computer-proactive gather-evening-wrapup --date "$(date +%Y-%m-%d)" --trigger on-demand` (never call `host_exec` on automated turns).
     2. On workdays, launch one read-only research subagent (`invoke_subagent`, `TypeName: "research"`) scoped strictly to `linear` and `gitlab` MCP tools for today's Linear and GitLab (`m4r1vs`) updates.
@@ -924,7 +924,7 @@ in {
 
         ## Obsidian daily notes, reminders & Google Tasks
 
-        - `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), `# Gedanken` (his own journal text, never write there), `# TODOs` with up to 6 sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`; only those that have TODOs, add a missing one when needed) with `- [ ]` and `\t`-indented sub-TODOs (`- [>]` = carried over to a later note, not open), then `## Day Plan`, `## Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`).
+        - `Journal/YYYY-MM-DD.md` layout: YAML frontmatter (`journal: Journal`, `journal-date: YYYY-MM-DD`), `# Gedanken` (his own journal text, never write there), `# TODOs` with up to 6 sections (`## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`; only those that have TODOs, add a missing one when needed) with `- [ ]` and `\t`-indented sub-TODOs (`- [>]` = carried over to a later note, not open), then `## Day Plan`, `# Morning Brief`, `## Evening Wrap-Up` (plain `- ` bullets only, never `- [ ]`).
         - Edit vault Markdown files directly in `${vaultDir}` (`livesync-cli` syncs automatically, within a minute).
         - Dated/timed reminders or explicit tasks → Personal Google Tasks (`marius.niveri@gmail.com`).
 

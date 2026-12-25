@@ -171,7 +171,7 @@ def parse_top_tasks(text: str) -> tuple[list[str], list[str], set[str], list[str
     in_top = True
     last_parent = None
     for ln in lines[idx:]:
-        if ln.startswith("## "):
+        if ln.startswith("## ") or ln.rstrip() == "# Morning Brief":
             in_top = False
             sections.append(ln.strip())
             continue
