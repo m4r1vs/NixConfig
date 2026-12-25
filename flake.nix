@@ -107,10 +107,10 @@
       inputs.rust-overlay.follows = "rust-overlay";
     };
     hey-computer = {
-      # Assistant harness: central server + host nodes on a warm agy agent. It
-      # builds with nixpkgs' own Rust (no rust-overlay input to follow);
-      # home-manager is only used by its checks. Its obsidian-skills input
-      # stays pinned by the flake on purpose.
+      # Assistant harness: central server + host nodes on a warm agy agent. On
+      # Linux it builds with rust-lang's toolchain from the rust-overlay it pins
+      # itself; home-manager is only used by its checks. Its obsidian-skills
+      # input stays pinned by the flake on purpose.
       url = "github:m4r1vs/hey-computer";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
@@ -138,7 +138,7 @@
       flake = false;
     };
     rust-overlay = {
-      # Shared by our Rust flake inputs, so the lock only holds one copy
+      # Shared by our Rust flake inputs, except hey-computer
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
