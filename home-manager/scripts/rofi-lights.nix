@@ -4,7 +4,12 @@
   scripts,
   helpers,
   ...
-}: {
+}: let
+  text = macOS: linux:
+    if host.isDarwin
+    then macOS
+    else linux;
+in {
   rofi-lights = helpers.mkScript {
     name = "rofi-lights";
     runtimeInputs = [
@@ -31,6 +36,54 @@
 
         ${helpers.rofiPlaceholder}
         ${helpers.rofiRows}
+        ${
+          if host.isDarwin
+          then ''
+            # header VIEW PLACEHOLDER MESSAGE STATUS [SELECTION]: one look for
+            # all menus
+            header() {
+              set_placeholder "$2"
+              set_message "$3"
+            }
+
+            # room_row ICON NAME BRIGHTNESS SCENE INFO
+            room_row() {
+              rofi_row "$1" "$2" "$3''${4:+ · $4}" info "$5"
+            }
+            lit=()
+            quiet=()
+          ''
+          else ''
+            # header VIEW PLACEHOLDER MESSAGE STATUS [SELECTION]: the view has its
+            # own placeholder, and STATUS is for the search field. SELECTION is
+            # the index of a row, or nothing to stay where it is
+            header() {
+              case "$1" in
+                rooms) ${helpers.rofiLayout "lights"} ;;
+                room) ${helpers.rofiLayout "lights-room"} ;;
+                unreachable) ${helpers.rofiLayout "lights-unreachable"} ;;
+                setup) ${helpers.rofiLayout "lights-setup"} ;;
+              esac
+              printf '\000prompt\037%s\n' "$4"
+              printf '\000markup-rows\037%s\n' "$([ "$1" = rooms ] && echo true || echo false)"
+              # rofi reads keep-selection before the next choice, but
+              # new-selection after this one
+              printf '\000keep-selection\037true\n'
+              [ -z "''${5-0}" ] || printf '\000new-selection\037%s\n' "''${5-0}"
+            }
+
+            # room_row ICON NAME BRIGHTNESS SCENE INFO [OPTION VALUE]…
+            room_row() {
+              local text
+              text=$(pango_escape "$2")
+              [ -z "$4" ] || text+="&#10;<span size='12pt' weight='normal'>$(pango_escape "$4")</span>"
+              rofi_row "$1" "$text" "$3" info "$5" "''${@:6}"
+            }
+            # Options of what is on, and of what is not a room, scene or light
+            lit=(active true)
+            quiet=(urgent true)
+          ''
+        }
         ${helpers.hueBridge {maxTime = 4;}}
         cfg_file=$(find_config)
         bridge=""
@@ -144,39 +197,37 @@
         render_setup_menu() {
           printf '\000data\037setup\n'
           printf '\000no-custom\037true\n'
-          rofi_markup
-          set_placeholder "Hue setup..."
-          set_message "Hue Bridge not configured • Press Enter to pair"
-          rofi_row settings "Pair Philips Hue Bridge" "openhue setup" info setup
+          header setup "Hue setup..." "Hue Bridge not configured • Press Enter to pair" ""
+          rofi_row settings "Pair Philips Hue Bridge" "${text "openhue setup" ""}" info setup
         }
 
         render_unreachable_menu() {
           printf '\000data\037error\n'
           printf '\000no-custom\037true\n'
-          rofi_markup
-          set_placeholder "Hue Bridge..."
-          set_message "Hue Bridge unreachable''${bridge:+ ($bridge)}"
-          rofi_row refresh "Retry connecting to Hue Bridge" "" info retry
-          rofi_row settings "Re-run openhue setup" "" info setup
+          header unreachable "Hue Bridge..." "Hue Bridge unreachable''${bridge:+ ($bridge)}" ""
+          rofi_row refresh "${text "Retry connecting to Hue Bridge" "Try again"}" "" info retry
+          rofi_row settings "${text "Re-run openhue setup" "Set up the bridge"}" "" info setup
         }
 
         render_rooms_menu() {
           printf '\000data\037rooms\n'
           printf '\000no-custom\037true\n'
-          rofi_markup
           printf '\000keep-selection\037false\n'
-          set_placeholder "Select a room..."
 
-          local total_rooms on_rooms
+          local total_rooms on_rooms message status
           total_rooms=$(jq -r '.rooms | length' "$state_file" 2>/dev/null || printf '0')
           on_rooms=$(jq -r '[.rooms[] | select(.on)] | length' "$state_file" 2>/dev/null || printf '0')
           if [ "$total_rooms" -eq 0 ]; then
-            set_message "No Hue rooms found"
+            message="No Hue rooms found"
+            status="No rooms"
           elif [ "$on_rooms" -eq 0 ]; then
-            set_message "All lights off (''${total_rooms} rooms)"
+            message="All lights off (''${total_rooms} rooms)"
+            status="All off"
           else
-            set_message "''${on_rooms} of ''${total_rooms} rooms on"
+            message="''${on_rooms} of ''${total_rooms} rooms on"
+            status="''${on_rooms} of ''${total_rooms} on"
           fi
+          header rooms "Select a room..." "$message" "$status" ${text "" ''"$(jq -r --arg id "''${1:-}" '[.rooms[].id] | index($id) // 0' "$state_file" 2>/dev/null || printf 0)"''}
 
           local any_on="false"
           local id name is_on bri active_scene
@@ -184,9 +235,9 @@
             [ -z "$id" ] && continue
             if [ "$is_on" = "true" ]; then
               any_on="true"
-              rofi_row light-on "$name" "''${bri}%''${active_scene:+ · $active_scene}" info "room:$id"
+              room_row light-on "$name" "''${bri}%" "$active_scene" "room:$id" "''${lit[@]}"
             else
-              rofi_row light-off "$name" "Off" info "room:$id"
+              room_row light-off "$name" "Off" "" "room:$id"
             fi
           done < <(jq -r '
             .rooms[]
@@ -205,7 +256,9 @@
           ' "$state_file")
 
           if [ "$any_on" = "true" ]; then
-            rofi_row light-off "All Lights Off" "" info all-off
+            ${text
+          ''rofi_row light-off "All Lights Off" "" info all-off''
+          ''room_row light-off "Every room" "All off" "" all-off meta "all lights off" "''${quiet[@]}"''}
           fi
         }
 
@@ -233,20 +286,16 @@
 
           printf '\000data\037room:%s\n' "$room_id"
           printf '\000no-custom\037false\n'
-          rofi_markup
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
-          set_placeholder "Select action or type brightness %..."
+          local placeholder="Select action or type brightness %..." selection=0
+          [ "$keep_sel" = "false" ] || selection=""
           if [ "$is_on" = "true" ]; then
-            if [ -n "$active_scene" ]; then
-              set_message "''${name} • ''${bri}% • ''${active_scene}"
-            else
-              set_message "''${name} • ''${bri}%"
-            fi
-            rofi_row light-off "Turn lights off" "" info "off:$room_id"
+            header room "$placeholder" "''${name} • ''${bri}%''${active_scene:+ • $active_scene}" "''${name} · ''${bri}%" "$selection"
+            rofi_row light-off "Turn lights off" "" info "off:$room_id" "''${quiet[@]}"
           else
-            set_message "''${name} • Off"
-            rofi_row light-on "Turn lights on" "$default_smart" info "on:$room_id"
+            header room "$placeholder" "''${name} • Off" "''${name} · Off" "$selection"
+            rofi_row light-on "Turn lights on" "$default_smart" info "on:$room_id" "''${quiet[@]}"
           fi
 
           # Brightness +/- 10% (keeps Rofi open)
@@ -272,15 +321,15 @@
             down_hint="Off → 1%"
           fi
 
-          rofi_row brighter "Brightness +10%" "$up_hint" info "bri:$room_id:+10"
-          rofi_row darker "Brightness −10%" "$down_hint" info "bri:$room_id:-10"
+          rofi_row brighter "Brightness +10%" "$up_hint" info "bri:$room_id:+10" "''${quiet[@]}"
+          rofi_row darker "Brightness −10%" "$down_hint" info "bri:$room_id:-10" "''${quiet[@]}"
 
           # All-day smart scenes
           local sid sname sactive
           while IFS=$'\t' read -r sid sname sactive; do
             [ -z "$sid" ] && continue
             if [ "$sactive" = "true" ] && [ "$is_on" = "true" ]; then
-              rofi_row all-day "$sname" "All-day · Active" info "smart:$room_id:$sid"
+              rofi_row all-day "$sname" "All-day · Active" info "smart:$room_id:$sid" "''${lit[@]}"
             else
               rofi_row all-day "$sname" "All-day" info "smart:$room_id:$sid"
             fi
@@ -290,7 +339,7 @@
           while IFS=$'\t' read -r sid sname sactive; do
             [ -z "$sid" ] && continue
             if [ "$sactive" = "true" ] && [ "$is_on" = "true" ]; then
-              rofi_row scene "$sname" "Active" info "scene:$room_id:$sid"
+              rofi_row scene "$sname" "Active" info "scene:$room_id:$sid" "''${lit[@]}"
             else
               rofi_row scene "$sname" "" info "scene:$room_id:$sid"
             fi
@@ -301,7 +350,7 @@
           while IFS=$'\t' read -r lid lname lon lbri; do
             [ -z "$lid" ] && continue
             if [ "$lon" = "true" ]; then
-              rofi_row light-on "$lname" "''${lbri:-On}" info "light:$room_id:$lid"
+              rofi_row light-on "$lname" "''${lbri:-On}" info "light:$room_id:$lid" "''${lit[@]}"
             else
               rofi_row light-off "$lname" "Off" info "light:$room_id:$lid"
             fi
@@ -309,7 +358,7 @@
             .lights[] | [.id, .name, (.on | tostring), (if .brightness then "\(.brightness)%" else "" end)] | @tsv
           ')
 
-          rofi_row back "Back" "" info back
+          rofi_row back "Back" "" info back "''${quiet[@]}"
         }
 
         turn_room_off() {
@@ -457,7 +506,7 @@
             ;;
           back)
             if [ -f "$state_file" ]; then
-              render_rooms_menu
+              render_rooms_menu "''${data#room:}"
             fi
             ;;
           room:*)

@@ -21,6 +21,11 @@
   windowsEntry = pkgs.lib.optionalString rebootWindows ''
 
     texts[windows]="reboot into Windows"'';
+
+  view =
+    if rebootWindows || exitHyprland
+    then "power-wide"
+    else "power";
 in {
   rofi-power-menu = helpers.mkScript {
     name = "rofi-power-menu";
@@ -104,7 +109,6 @@ in {
       # Only with rows: DarwinShims stays open if there is any output
       menu() {
         printf '\000no-custom\037true\n'
-        rofi_markup
         printf '\000prompt\037%s\n' "$1"
       }
 
@@ -112,9 +116,15 @@ in {
       selection="''${ROFI_INFO:-}"
       case "$selection" in
         "")
+          ${helpers.rofiLayout view}
           menu "Power menu"
           for entry in "''${show[@]}"; do
-            rofi_row "$entry" "''${texts[$entry]^}" "" info "$entry"
+            # Green is what keeps the session
+            case "$entry" in
+              suspend | hibernate | lockscreen) keeps=true ;;
+              *) keeps=false ;;
+            esac
+            rofi_row "$entry" "''${texts[$entry]^}" "" info "$entry" active "$keeps"
           done
           exit 0
           ;;
@@ -123,9 +133,10 @@ in {
         *)
           for entry in "''${confirmations[@]}"; do
             if [ "$entry" = "$selection" ]; then
+              ${helpers.rofiLayout "power-confirm"}
               menu "Are you sure"
               rofi_row "$entry" "Yes, ''${texts[$entry]}" "" info "yes:$entry"
-              rofi_row cancel "No, cancel" "" info cancel
+              rofi_row cancel "No, cancel" "" info cancel active true
               exit 0
             fi
           done

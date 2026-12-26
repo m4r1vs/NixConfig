@@ -29,7 +29,9 @@ in {
         if [[ "''${1:-}" == "dark" ]]; then
           TARGET_MODE="dark"
           printf 'dark\n' > "$HOME/.theme/mode"
-          ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/rofi/dark.rasi" "$HOME/.theme/rofi/current.rasi" || true
+          ${lib.optionalString host.isDesktop ''
+          ${pkgs.coreutils}/bin/ln -sfn dark "$HOME/.theme/rofi/m3/current" || true
+        ''}
           ${lib.optionalString hasSwaync ''
           ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/swaync/style-dark.css" "$HOME/.config/swaync/style.css" || true
         ''}
@@ -43,7 +45,9 @@ in {
         elif [[ "''${1:-}" == "light" ]]; then
           TARGET_MODE="light"
           printf 'light\n' > "$HOME/.theme/mode"
-          ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/rofi/light.rasi" "$HOME/.theme/rofi/current.rasi" || true
+          ${lib.optionalString host.isDesktop ''
+          ${pkgs.coreutils}/bin/ln -sfn light "$HOME/.theme/rofi/m3/current" || true
+        ''}
           ${lib.optionalString hasSwaync ''
           ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/swaync/style-light.css" "$HOME/.config/swaync/style.css" || true
         ''}

@@ -2,6 +2,7 @@
   pkgs,
   lib,
   helpers,
+  host,
   scripts,
   ...
 }: let
@@ -15,7 +16,6 @@ in {
       export ROFI_REMARKABLE_CTL="${scripts.remarkable-ctl}"
       export ROFI_REMARKABLE_NOTIFY="${scripts.nixos-notify}"
       export ROFI_REMARKABLE_ICONS=${lib.escapeShellArg (builtins.toJSON helpers.rofiIcons)}
-      export ROFI_REMARKABLE_HINT=${lib.escapeShellArg (helpers.rofiHintSpan "%s")}
       export ROFI_REMARKABLE_ICON_NOTEBOOK="nix-mascot-with-notebook"
       export ROFI_REMARKABLE_ICON_SENDING="nix-mascot-sending"
       export ROFI_REMARKABLE_ICON_CONFUSED="nix-mascot-confused"
@@ -25,7 +25,8 @@ in {
       export ROFI_REMARKABLE_YAZI="${pkgs.yazi}/bin/yazi"
       export ROFI_REMARKABLE_CLIPBOARD_PASTE=${lib.escapeShellArg helpers.clipboard.paste}
       export ROFI_REMARKABLE_OPEN=${lib.escapeShellArg helpers.openUrl}
-      exec ${controller} "$@"
+      ${lib.optionalString (!host.isDarwin) ''          export ROFI_REMARKABLE_VIEW_ARGS=${helpers.rofiViewArgs ["remarkable" "remarkable-library" "remarkable-format" "remarkable-folders" "remarkable-folder-new" "remarkable-url" "remarkable-url-note"]}
+        ''}exec ${controller} "$@"
     '';
   };
 }

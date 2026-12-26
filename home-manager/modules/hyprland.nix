@@ -710,7 +710,6 @@ in {
           {
             match.namespace = "rofi";
             order = 4;
-            blur = true;
           }
           {
             match.namespace = "waybar";

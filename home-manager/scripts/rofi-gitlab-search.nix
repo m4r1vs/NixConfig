@@ -21,6 +21,48 @@
   heyComputer = lib.getExe hmCfg.programs.hey-computer.package;
   patFile = hmCfg.programs.configured.mcp.gitlab.patFile;
 
+  # Two lines in two columns: number and project, title and branch
+  listRows =
+    if host.isDarwin
+    then ''
+      jq -r '
+        ${helpers.heyComputerJq}
+        ${helpers.rofiRowJq}
+        .[] | rofi_row(.label; clean(.title); .project; .project; .url)
+      ' "$MRS_JSON" 2>/dev/null || true
+    ''
+    else ''
+      if jq -e 'all(.[]; .url == "")' "$MRS_JSON" >/dev/null; then
+        ${helpers.rofiLayout "gitlab-note"}
+        if jq -e 'length > 0' "$MRS_JSON" >/dev/null; then
+          set_message "GitLab is not reachable"
+        else
+          set_message "Nothing assigned to you and no review requested"
+        fi
+        # Without a row, rofi would close
+        printf ' \000nonselectable\037true\n'
+        exit 0
+      fi
+      ${helpers.rofiLayout "gitlab"}
+      printf '\000markup-rows\037true\n'
+      jq -r '
+        ${helpers.heyComputerJq}
+        ${helpers.rofiRowJq}
+        def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+        def cut($n): if length > $n then .[:$n - 1] + "…" else . end;
+        def dim: "<span size=\"small\" weight=\"normal\" alpha=\"75%\">" + . + "</span>";
+        .[] | select(.url != "")
+            | clean(.title) as $title
+            | (clean(.project) | sub("![0-9]+$"; "")) as $project
+            | clean(.ref) as $branch
+            | ("!\(.id)\t" + ($title | esc) + "\n" + ((($project | cut(15)) + "\t${helpers.rofiIcons.branch.glyph} " + $branch) | esc | dim)
+                | gsub("\n"; "&#10;")) as $display
+            | rofi_row(.label; ($title | esc); ""; "!\(.id) \($project) \($branch)"; .url)
+              + "\u001fdisplay\u001f" + $display
+              + (if .draft then "\u001furgent\u001ftrue" elif .label == "review" then "\u001factive\u001ftrue" else "" end)
+      ' "$MRS_JSON" 2>/dev/null || true
+    '';
+
   rofiScript = helpers.mkScript {
     name = "rofi-gitlab-search";
     runtimeInputs =
@@ -38,6 +80,7 @@
         SEL_JSON="$RUNTIME_DIR/rofi_gitlab_selected.json"
 
         ${helpers.rofiRows}
+        ${lib.optionalString (!host.isDarwin) helpers.rofiPlaceholder}
 
         retv="''${ROFI_RETV:-0}"
         info="''${ROFI_INFO:-}"
@@ -86,6 +129,11 @@
                   empty
                 end
               ' <<<"$body" 2>/dev/null || true
+            ${lib.optionalString (!host.isDarwin) ''
+          else
+            # So the list can tell that from nothing to do
+            printf '{"url":""}\n'
+        ''}
             fi
           }
 
@@ -96,12 +144,7 @@
           } | jq -s 'unique_by(.url)' >"$MRS_JSON" 2>/dev/null || printf '[]\n' >"$MRS_JSON"
 
           # Print to rofi
-          rofi_markup
-          jq -r '
-            ${helpers.heyComputerJq}
-            ${helpers.rofiRowJq}
-            .[] | rofi_row(.label; clean(.title); .project; .project; .url)
-          ' "$MRS_JSON" 2>/dev/null || true
+          ${listRows}
           exit 0
         fi
 
@@ -223,13 +266,21 @@
             fi
 
             if [ -s "$SEL_JSON" ]; then
-              rofi_markup
+              ${lib.optionalString (!host.isDarwin) ''
+          ${helpers.rofiLayout (
+            if hasHeyComputer
+            then "gitlab-actions-wide"
+            else "gitlab-actions"
+          )}
+          printf '\000markup-rows\037false\n'
+          set_message "$(jq -r '"!\(.id) \(.title)"' "$SEL_JSON")"
+        ''}
               rofi_row open "Open in GitLab" "" info action:open
               rofi_row link "Copy URL" "" info action:copy-url
               rofi_row branch "Copy Branch" "" info action:copy-branch
               ${lib.optionalString hasHeyComputer ''
-          rofi_row review "Summarize & Review MR" "" info action:review
-          rofi_row diagnose "Diagnose Failed Pipeline" "" info action:diagnose-ci
+          rofi_row review "Summarize & Review MR" "" info action:review active true
+          rofi_row diagnose "Diagnose Failed Pipeline" "" info action:diagnose-ci active true
         ''}
             fi
             exit 0

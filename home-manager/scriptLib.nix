@@ -232,6 +232,11 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     distill = icon "󰧑" "brain" "primary";
     failed = icon "󰅚" "xmark" "red";
     ask = icon "󰚩" "sparkles" "primary";
+    working = icon "󰇘" "ellipsis" "secondary";
+    question = icon "󰋖" "questionmark" "primary";
+    conversation = icon "󰍡" "bubble.left.fill" "primary";
+    claude = icon "" "asterisk" "orange";
+    antigravity = icon "󱜙" "atom" "blue";
     # What can be done with an entry
     window = icon "󰕮" "macwindow" "primary";
     compose = icon "󰏫" "square.and.pencil" "primary";
@@ -243,6 +248,21 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     open = icon "󰏌" "arrow.up.forward.square" "blue";
     branch = icon "󰘬" "arrow.triangle.branch" "gray";
     diagnose = icon "󰓙" "stethoscope" "red";
+    handback = icon "󰁍" "arrow.left" "primary";
+    end = icon "󰓛" "stop.fill" "red";
+    delete = icon "󰆴" "trash.fill" "red";
+    # Its projects and schedules
+    active = icon "󰻂" "record.circle" "green";
+    planning = icon "󱎖" "circle.lefthalf.filled" "orange";
+    archived = icon "󰀼" "archivebox.fill" "gray";
+    note = icon "󰠮" "note.text" "yellow";
+    pin = icon "󰐃" "pin.fill" "orange";
+    unpin = icon "󰐄" "pin.slash.fill" "gray";
+    show = icon "󰈈" "eye.fill" "gray";
+    hide = icon "󰈉" "eye.slash.fill" "gray";
+    run = icon "󰐊" "play.fill" "green";
+    pause = icon "󰏤" "pause.fill" "orange";
+    reminder = icon "󰂚" "bell.fill" "yellow";
     # Its built-in schedules, by name
     morning-digest = icon "󰖨" "sun.max.fill" "primary";
     pre-daily = icon "󰃭" "calendar" "primary";
@@ -284,12 +304,71 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     document = icon "󰈙" "doc.text.fill" "gray";
     key = icon "󰌋" "key.fill" "graphite";
 
+    # Power mode
+    performance = icon "󰓅" "gauge.with.dots.needle.100percent" "orange";
+    balanced = icon "󰾅" "gauge.with.dots.needle.50percent" "blue";
+    power-saver = icon "󰾆" "gauge.with.dots.needle.0percent" "green";
+    very-light = icon "󰌪" "leaf.fill" "green";
+
+    # Night light
+    dusk = icon "󰖚" "sunset.fill" "orange";
+    evening = icon "󰖔" "moon.stars.fill" "indigo";
+    night = icon "󰽥" "moon.fill" "indigo";
+    candle = icon "󰈸" "flame.fill" "red";
+    dim = icon "󰃟" "circle.lefthalf.filled" "gray";
+
+    # Bluetooth
+    bluetooth = icon "󰂯" "dot.radiowaves.left.and.right" "blue";
+    connect = icon "󰂱" "link" "blue";
+    disconnect = icon "󰂲" "personalhotspot.slash" "gray";
+    trusted = icon "󰦝" "checkmark.shield.fill" "green";
+    headphones = icon "󰋋" "headphones" "blue";
+    speaker = icon "󰓃" "hifispeaker.fill" "blue";
+    keyboard = icon "󰌌" "keyboard.fill" "gray";
+    mouse = icon "󰍽" "computermouse.fill" "gray";
+    phone = icon "󰄜" "iphone" "gray";
+    laptop = icon "󰌢" "laptopcomputer" "gray";
+    gamepad = icon "󰊴" "gamecontroller.fill" "gray";
+    switch-on = icon "󰔡" "switch.2" "green";
+    switch-off = icon "󰨙" "switch.2" "gray";
+
+    # Galaxy Buds
+    noise-control = icon "󰂰" "waveform" "blue";
+    volume = icon "󰕾" "speaker.wave.2.fill" "blue";
+    equalizer = icon "󰺢" "slider.vertical.3" "blue";
+    touch = icon "󰌾" "hand.tap.fill" "gray";
+    find = icon "󰍉" "magnifyingglass" "blue";
+    battery = icon "󰁹" "battery.100percent" "green";
+    play-pause = icon "󰐎" "playpause.fill" "gray";
+    start = icon "󰐊" "play.fill" "green";
+    chosen = icon "󰄳" "checkmark.circle.fill" "green";
+    choice = icon "󰄰" "circle" "gray";
+
+    # Wi-Fi, by strength of the signal
+    wifi-0 = icon "󰤯" "wifi" "gray";
+    wifi-1 = icon "󰤟" "wifi" "gray";
+    wifi-2 = icon "󰤢" "wifi" "blue";
+    wifi-3 = icon "󰤥" "wifi" "blue";
+    wifi-4 = icon "󰤨" "wifi" "blue";
+    wifi-off = icon "󰤮" "wifi.slash" "gray";
+
+    # AirDrop
+    apple = icon "󰀵" "applelogo" "gray";
+    receive-stop = icon "󰓛" "stop.fill" "red";
+    checked = icon "󰄬" "checkmark" "green";
+    unchecked = icon "󰄱" "square" "gray";
+
     # Translate and GitLab
     translate = icon "󰗊" "translate" "primary";
     polish = icon "󰏫" "wand.and.stars" "primary";
     exit = icon "󰈆" "rectangle.portrait.and.arrow.right" "primary";
-    assigned = icon "" "arrow.triangle.pull" "orange";
-    review = icon "" "eye.fill" "purple";
+    assigned = icon "" "arrow.triangle.pull" "orange";
+    review = icon "" "eye.fill" "purple";
+
+    # An answer
+    type = icon "󰌌" "keyboard.fill" "primary";
+    continue = icon "󰁔" "arrow.right" "primary";
+    check = icon "󰄬" "checkmark" "green";
 
     refresh = icon "󰑐" "arrow.clockwise" "gray";
     settings = icon "󰒓" "gearshape.fill" "gray";
@@ -299,17 +378,15 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   /*
   Bash functions that print the rows of a menu, for rofi and for DarwinShims:
 
-  - rofi_markup, once before the rows of a script mode (with -dmenu, pass
-    -markup-rows instead)
   - rofi_row ICON TEXT [HINT [OPTION VALUE]…], where ICON is a name of
-    rofiIcons and OPTION one of rofi, such as info
+    rofiIcons and OPTION one of rofi, such as info. `active true` and
+    `urgent true` choose other colors in rofi
 
-  HINT is gray and on the right in DarwinShims. rofi has one label per row, so
-  there it follows the text. The search does not find it: a menu that takes a
-  number would else choose the row that shows this number. Add it to meta where
-  it should be found. What rofi matches, and what it returns for a
-  chosen row, is the escaped TEXT. So tell rows apart by info, or by index
-  with `-format i`, if TEXT can contain anything.
+  All of it is plain text. HINT is quiet, and on the right or below TEXT,
+  depending on the view (rofi/views.nix). The search does not find it: a menu
+  that takes a number would else choose the row that shows this number. Add it to
+  meta where it should be found. rofi returns TEXT for a chosen row, so tell rows
+  apart by info, or by index with `-format i`, if TEXT can contain anything.
   */
   rofiRows =
     # bash
@@ -337,8 +414,6 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         }
         rofi_theme_colors
 
-        rofi_markup() { :; }
-
         rofi_row() {
           local icon="''${rofi_icons[$1]}" text="$2" hint="''${3-}"
           shift "$(($# < 3 ? $# : 3))"
@@ -354,29 +429,16 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         }
       ''
       else ''
-        rofi_markup() {
-          printf '\000markup-rows\037true\n'
-        }
-
         rofi_row() {
-          local text="$2" hint="''${3-}" icon="''${rofi_icons[$1]}"
+          local icon="''${rofi_icons[$1]}" text="$2" hint="''${3-}"
           shift "$(($# < 3 ? $# : 3))"
-          # Quoted, as bash puts the match in place of a bare &
-          text="''${text//&/"&amp;"}"
-          text="''${text//</"&lt;"}"
-          printf '%s\000display\037%s   %s' "$text" "$icon" "$text"
-          if [ -n "$hint" ]; then
-            hint="''${hint//&/"&amp;"}"
-            printf ' ${rofiHintSpan "%s"}' "''${hint//</"&lt;"}"
-          fi
+          printf '%s\000glyph\037%s' "$text" "$icon"
+          [ -z "$hint" ] || printf '\037hint\037%s' "$hint"
           [ $# -eq 0 ] || printf '\037%s' "$@"
           printf '\n'
         }
       ''
     );
-
-  # How a hint looks in the rows of rofi, as Pango markup
-  rofiHintSpan = hint: ''<span weight="regular" size="small" alpha="55%%">  ${hint}</span>'';
 
   /*
   rofi_row for jq, in a script that has rofiRows as well:
@@ -399,13 +461,122 @@ Lives outside scripts/ so it isn't picked up as a script itself.
           + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
       ''
       else ''
-        def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;");
-        ($text | esc) as $text
-        | $text + "\u0000display" + $sep + $i.glyph + "   " + $text
-          + (if $hint == "" then "" else " ${lib.replaceStrings [''"'' "%%"] [''\"'' "%"] (rofiHintSpan "\\($hint | esc)")}" end)
-          + option("meta"; $meta) + option("info"; $info);
+        $text + "\u0000glyph" + $sep + $i.glyph
+          + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
+        def dots: map(select(. != null and . != "")) | join(" · ");
+        # Behind a row: "active", "urgent" or ""
+        def rofi_state($state): if $state == "" then . else . + "\u001f" + $state + "\u001ftrue" end;
       ''
     );
+
+  /*
+  For rofi script modes on Linux that take a question, next to rofiRows (views
+  with `question` and `reading` of rofi/styles.nix):
+
+  - rofi_reading CAPTION DETAIL TEXT fills the text above the rows. Short texts
+    are large, long ones end after six lines
+  - rofi_hint TEXT is the quiet line in a search field whose `second` is `message`
+  - rofi_action ICON TEXT HINT INFO [OPTION VALUE]… is a row that typing does not
+    find, so Enter always sends what was typed
+  */
+  rofiQuestion =
+    # bash
+    ''
+      pango() {
+        local text="$1"
+        text="''${text//&/"&amp;"}"
+        text="''${text//</"&lt;"}"
+        printf '%s' "''${text//$'\n'/"&#10;"}"
+      }
+
+      rofi_reading() {
+        local caption="$1" detail="$2" text="$3" font line shown="" left=6 need
+        text="''${text//$'\r'/}"
+        if [ "''${#text}" -le 14 ] && [[ "$text" != *$'\n'* ]]; then
+          font="Bold 63"
+          shown="$text"
+        elif [ "''${#text}" -le 64 ] && [[ "$text" != *$'\n'*$'\n'* ]]; then
+          font="Bold 33"
+          shown="$text"
+        else
+          font="Medium 18"
+          while IFS= read -r line; do
+            # About 58 characters fit
+            need=$(((''${#line} + 57) / 58))
+            need=$((need < 1 ? 1 : need))
+            if [ "$need" -gt "$left" ]; then
+              [ "$left" -eq 0 ] || shown+=$'\n'"''${line:0:left * 58 - 4}"
+              shown+="…"
+              break
+            fi
+            shown+=$'\n'"$line"
+            left=$((left - need))
+          done <<<"$text"
+          shown="''${shown#$'\n'}"
+        fi
+        printf "\000message\037<span font='SFProDisplay Nerd Font Medium 13.5'><b>%s</b><span alpha='75%%'>%s</span></span>&#10;<span size='4pt'> </span>&#10;<span font='SFProDisplay Nerd Font %s'>%s</span>\n" \
+          "$(pango "$caption")" "$(pango "''${detail:+ · $detail}")" "$font" "$(pango "$shown")"
+      }
+
+      rofi_hint() {
+        printf "\000message\037<span alpha='75%%'>%s</span>\n" "$(pango "$1")"
+      }
+
+      # An invisible character that nobody types is what rofi searches
+      rofi_action() {
+        local icon="$1" text="$2" hint="$3" info="$4"
+        shift 4
+        rofi_row "$icon" $'\u2063' "$hint" info "$info" display "$text" "$@"
+      }
+    '';
+
+  /*
+  For rofi script modes on Linux that need a while:
+
+  - job_start INPUT COMMAND… runs it in the background. Its files are in the
+    directory $job: `input`, and `done` once it is. After this the script shows a
+    view with `poll true`, which calls it with ROFI_RETV=28 and the ROFI_DATA
+    `waits:$job` until there is another view. This way because rofi waits for its
+    script, and meanwhile neither draws nor reacts to Esc
+  - job_window tells whether the window of the job still waits for it
+
+  The script sets job_root, a directory only for this.
+  */
+  rofiJobs =
+    # bash
+    ''
+      job_start() {
+        ${pkgs.coreutils}/bin/mkdir -p "$job_root"
+        ${pkgs.coreutils}/bin/chmod 700 "$job_root"
+        job=$(${pkgs.coreutils}/bin/mktemp -d "$job_root/job.XXXXXX")
+        printf '%s' "$1" >"$job/input"
+        shift
+        printf '%s' "$ROFI_OUTSIDE" >"$job/rofi"
+        # The one before is not waited for anymore
+        printf '%s' "$job" >"$job_root/current"
+        ("$@" || true; : >"$job/done") </dev/null >/dev/null 2>&1 &
+        printf '\000no-custom\037false\n'
+        printf '\000use-hot-keys\037true\n'
+      }
+
+      job_window() {
+        [ "$(<"$job_root/current")" = "$job" ] && kill -0 "$(<"$job/rofi")" 2>/dev/null
+      }
+
+      # The rows of a view that only shows a text. Without one, rofi would close.
+      # What is typed in the meantime stays. rofi looks at the reply before the
+      # current one for that, so a job that was started while waiting for another
+      # has to clear its text with the first poll.
+      job_waits() {
+        local keep=true
+        if [ "$ROFI_RETV" != 28 ] && [[ "''${ROFI_DATA:-}" == waits:* ]]; then
+          keep=false
+        fi
+        printf '\000data\037waits:%s\n' "$job"
+        printf '\000keep-filter\037%s\n' "$keep"
+        printf ' \000nonselectable\037true\n'
+      }
+    '';
 
   /*
   Canonical branding & UI copy for Hey Computer across NixConfig scripts and
@@ -491,6 +662,43 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         ${pkgs.coreutils}/bin/chmod 600 "$tmp"
         printf '%s\n' "$payload" >"$tmp"
         ${pkgs.coreutils}/bin/mv -f "$tmp" "$state_file"
+      }
+    ''
+    + lib.optionalString (!isDarwin) ''
+
+      # rofi_menu DATA KEEP, before the rows of a menu. KEEP is whether the row
+      # stays selected. rofi takes that from the menu before this one, so they all
+      # ask for it, and choose the first row themselves
+      rofi_menu() {
+        printf '\000data\037%s\n' "$1"
+        printf '\000no-custom\037true\n'
+        printf '\000use-hot-keys\037true\n'
+        printf '\000keep-selection\037true\n'
+        [ "$2" = true ] || printf '\000new-selection\0370\n'
+      }
+
+      # rofi_subject ICON STATE TITLE LABEL [DETAIL]: what a submenu is about, for
+      # views with `actions` of rofi/styles.nix. STATE is active, urgent or empty
+      rofi_subject() {
+        local look=""
+        case "$2" in
+          active) look="subject { background-color: @tertiary-container; } textbox { text-color: @on-tertiary-container; } textbox-subject { border-radius: 0px; background-color: transparent; background-image: @cookie9-tertiary; text-color: @on-tertiary; }" ;;
+          urgent) look="subject { background-color: @primary-container; } textbox { text-color: @on-primary-container; } textbox-subject { border-radius: 36px 36px 36px 8px; background-color: @primary; text-color: @on-primary; }" ;;
+        esac
+        printf '\000theme\037%s textbox-subject { content: "%s"; }\n' "$look" "''${rofi_icons[$1]}"
+        printf "\000message\037<span font='SFProDisplay Nerd Font Bold 21'>%s</span>&#10;<span font='SFProDisplay Nerd Font Medium 12.75'><b>%s</b><span alpha='75%%'>%s</span></span>\n" \
+          "$(pango_escape "$3")" "$(pango_escape "$4")" "$(pango_escape "''${5:+ · $5}")"
+      }
+
+      # Opens another rofi once this one is gone, as there can only be one
+      after_rofi() {
+        (
+          while kill -0 "$ROFI_OUTSIDE" 2>/dev/null; do
+            ${pkgs.coreutils}/bin/sleep 0.02
+          done
+          unset ROFI_OUTSIDE ROFI_RETV ROFI_INFO ROFI_DATA
+          exec "$@"
+        ) </dev/null >/dev/null 2>&1 &
       }
     '';
 
@@ -844,8 +1052,17 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     else {};
   lgModes = hmCfg.programs.configured.hyprland.lgUltragear.modes or {};
   lgUltragear = import ./lgUltragear.nix ({inherit lib;} // lib.optionalAttrs (lgModes != {}) {modes = lgModes;});
+
+  # Themes of the rofi views on Linux, see there
+  rofi = import ./rofi/views.nix {inherit pkgs lib;};
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
-  inherit rofiPlaceholder rofiIcons rofiHintSpan rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
+  inherit (rofi) rofiViews rofiView rofiViewArgs rofiShapes;
+  # DarwinShims has one look for all menus and would show this as a row
+  rofiLayout =
+    if isDarwin
+    then _: ""
+    else rofi.rofiLayout;
+  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq rofiQuestion rofiJobs heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

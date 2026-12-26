@@ -7,81 +7,68 @@
   rofi-powermode = helpers.mkScript {
     name = "rofi-powermode";
     text = ''
-      # Options
-      performance="󰓅 Performance"
-      auto="󰾅 Auto"
-      light="󰾆 Light"
-      very_light=" Very Light"
+      ${helpers.rofiRows}
 
-      # Get current mode
-      current_mode=$(${scripts.powermode} query || true)
+      # As `powermode` takes and as `powermode query` prints them
+      modes=(performance auto light very-light)
+      names=(performance balanced power-saver very-light)
+      labels=("Performance" "Auto" "Light" "Very Light")
 
-      # Determine which one is currently selected for Rofi
-      mode_label="Unknown"
-      case "$current_mode" in
-        performance)
-          performance="󰓅 Performance (Active)"
-          mode_label="Performance"
-          ;;
-        balanced)
-          auto="󰾅 Auto (Active)"
-          mode_label="Auto"
-          ;;
-        power-saver)
-          light="󰾆 Light (Active)"
-          mode_label="Light"
-          ;;
-        very-light)
-          very_light=" Very Light (Active)"
-          mode_label="Very Light"
-          ;;
-      esac
+      current=$(${scripts.powermode} query || true)
 
-      power_info=""
+      rows() {
+        local i
+        for i in "''${!modes[@]}"; do
+          if [ "''${names[i]}" = "$current" ]; then
+            rofi_row "''${names[i]}" "''${labels[i]}" "Active" active true
+          else
+            rofi_row "''${names[i]}" "''${labels[i]}"
+          fi
+        done
+      }
+
+      # The battery, or else the power supply, for the search field
+      status=""
+      glyph=""
       for bat in /sys/class/power_supply/BAT*; do
         if [ -r "$bat/capacity" ]; then
           cap=""
           st=""
           read -r cap <"$bat/capacity" || true
           [ -r "$bat/status" ] && { read -r st <"$bat/status" || true; }
-          if [ -n "$cap" ]; then
-            power_info="Battery ''${cap}%''${st:+ ($st)}"
+          if [[ "$cap" =~ ^[0-9]+$ ]]; then
+            status="$cap%''${st:+ · $st}"
+            levels=(󰁺 󰁻 󰁼 󰁽 󰁾 󰁿 󰂀 󰂁 󰂂 󰁹)
+            glyph="''${levels[cap < 10 ? 0 : cap >= 100 ? 9 : cap / 10 - 1]}"
+            case "$st" in
+              Charging) glyph=󰂄 ;;
+              "Not charging" | Full) glyph=󰚥 ;;
+            esac
             break
           fi
         fi
       done
-      if [ -z "$power_info" ]; then
+      if [ -z "$status" ]; then
         for ac in /sys/class/power_supply/AC* /sys/class/power_supply/ADP*; do
           if [ -r "$ac/online" ]; then
             online=""
             read -r online <"$ac/online" || true
             if [ "$online" = "1" ]; then
-              power_info="AC Power"
+              status="AC Power"
+              glyph=󰚥
               break
             fi
           fi
         done
       fi
-      mesg="Current: ''${mode_label}''${power_info:+ • $power_info}"
 
-      options="$performance\n$auto\n$light\n$very_light"
+      ${helpers.rofiView "powermode"}
+      [ -z "$glyph" ] || rofi_view+=(-theme-str "textbox-icon { content: \"$glyph\"; }")
+      chosen=$(rows | ${pkgs.rofi}/bin/rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -p "$status" || true)
 
-      chosen="$(echo -e "$options" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Power Mode" -mesg "$mesg" -theme-str "entry {placeholder:\"Select Power Profile...\";}mainbox{padding: 34% 40%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}" || true)"
-
-      case "$chosen" in
-        "$performance")
-          ${scripts.powermode} performance
-          ;;
-        "$auto")
-          ${scripts.powermode} auto
-          ;;
-        "$light")
-          ${scripts.powermode} light
-          ;;
-        "$very_light")
-          ${scripts.powermode} very-light
-          ;;
-      esac
+      if [[ "$chosen" =~ ^[0-9]+$ ]]; then
+        ${scripts.powermode} "''${modes[chosen]}"
+      fi
     '';
   };
 }

@@ -21,7 +21,7 @@
     hmCfg.programs.configured.remarkable.enable or false;
   hasBrowserIntegration =
     hmCfg.programs.configured.browser-integration.enable or false;
-  # Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
+  # On macOS. Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
   # on a single line, so two quoted strings on one line swallow everything between them.
   emojiThemeStr = lib.concatStringsSep "\n" [
     ''window { fullscreen: true; padding: 0px; orientation: vertical; children: [ dummy-top, center-row, dummy-bottom ]; }''
@@ -36,8 +36,24 @@
     ''element-icon { enabled: false; }''
     ''element-text { enabled: true; font: "Apple Color Emoji 26"; horizontal-align: 0.5; vertical-align: 0.5; padding: 0px; margin: 0px; }''
   ];
-  # rofi draws the icons of menu rows as part of the text (helpers.rofiRows)
-  rowIcons = lib.optionalString (!host.isDarwin) "element-icon{enabled:false;}icon-current-entry{enabled:false;}";
+  # On Linux, a script mode opens its own view (helpers.rofiLayout)
+  darwinTheme = theme: lib.optionalString host.isDarwin " -theme-str ${lib.escapeShellArg theme}";
+  search =
+    if host.isDarwin
+    then ''${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"''
+    else ''
+      ${helpers.rofiView "launcher"}
+      ${pkgs.rofi}/bin/rofi "''${rofi_view[@]}" -combi-modi search:${scripts.rofi-search},drun -show combi -eh 2 \
+        -combi-display-format "{text}" \
+        -drun-display-format "{name}[&#10;<span size='12pt' weight='regular' alpha='75%'>{generic}</span>]"
+    '';
+  emojiArgs =
+    if host.isDarwin
+    then "emoji_args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"}"
+    else ''
+      ${helpers.rofiView "emoji"}
+      emoji_args="''${rofi_view[*]@Q}"
+    '';
 in {
   rofi-launch = helpers.mkScript {
     name = "rofi-launch";
@@ -50,7 +66,7 @@ in {
             exec ${scripts.rofi-ssh}
             ;;
           search)
-            ${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"
+            ${search}
             ;;
           emoji)
             # Use --action print on both Darwin and Linux instead of rofimoji's
@@ -60,8 +76,9 @@ in {
             # before async Wayland pastes read it. Leaving the picked emoji on the
             # clipboard matches Darwin and rofi-cliphist (previous entry stays in
             # cliphist history).
+            ${emojiArgs}
             picked=$(${pkgs.rofimoji}/bin/rofimoji \
-              --selector-args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"} \
+              --selector-args="$emoji_args" \
               --hidden-descriptions \
               --action print \
               --prompt "" \
@@ -74,13 +91,13 @@ in {
             fi
             ;;
           calc)
-            ${pkgs.rofi}/bin/rofi -modi calculator:${scripts.rofi-calculator} -show calculator -theme-str "entry {placeholder:\"Ask a Question...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
+            ${pkgs.rofi}/bin/rofi -modi calculator:${scripts.rofi-calculator} -show calculator${darwinTheme "entry {placeholder:\"Ask a Question...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"}
             ;;
           wallpaper)
             ${scripts.rofi-wallpaper}
             ;;
           power)
-            ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu} -theme-str "entry {placeholder:\"Power Menu...\";}${rowIcons}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 44%;}"
+            ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu}${darwinTheme "entry {placeholder:\"Power Menu...\";}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 44%;}"}
             ;;
           cliphist)
             ${
@@ -90,7 +107,7 @@ in {
         }
             ;;
           lights)
-            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}${rowIcons}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"
+            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights${darwinTheme "entry {placeholder:\"Select a room...\";}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"}
             ;;
           ${lib.optionalString host.isDarwin ''
           menubar)
@@ -99,7 +116,7 @@ in {
         ''}
           ${lib.optionalString (!host.isDarwin) ''
           bluetooth)
-            ${scripts.rofi-bluetooth}
+            ${pkgs.rofi}/bin/rofi -modi bluetooth:${scripts.rofi-bluetooth} -show bluetooth
             ;;
           buds)
             ${scripts.rofi-galaxy-buds}
@@ -344,23 +361,23 @@ in {
               fi
             fi
 
-            HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"${hcCopy.askPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
+            HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask
             ;;
         ''}
           ${lib.optionalString hasHeyComputer ''
           history | tasks)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"${hcCopy.searchConversationsPlaceholder}\";}${rowIcons}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history${darwinTheme "entry {placeholder:\"${hcCopy.searchConversationsPlaceholder}\";}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"}
             ;;
         ''}
           ${lib.optionalString hasHeyComputerLinux ''
           schedules)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+p" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi schedules:${scripts.rofi-hey-computer-schedules} -show schedules -theme-str "entry {placeholder:\"${hcCopy.searchSchedulesPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+p" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi schedules:${scripts.rofi-hey-computer-schedules} -show schedules
             ;;
           projects)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+o" -kb-custom-3 "Alt+p" -kb-custom-4 "Alt+a" -kb-custom-5 "Alt+m" -modi projects:${scripts.rofi-hey-computer-projects} -show projects -theme-str "entry {placeholder:\"${hcCopy.searchProjectsPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+o" -kb-custom-3 "Alt+p" -kb-custom-4 "Alt+a" -kb-custom-5 "Alt+m" -modi projects:${scripts.rofi-hey-computer-projects} -show projects
             ;;
           coding-history | coding)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+c" -kb-custom-2 "Alt+m" -modi coding:${scripts.rofi-coding-history} -show coding -theme-str "entry {placeholder:\"${hcCopy.searchCodingPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+c" -kb-custom-2 "Alt+m" -modi coding:${scripts.rofi-coding-history} -show coding
             ;;
         ''}
           ${lib.optionalString hasHeyComputerDarwin ''
@@ -377,16 +394,16 @@ in {
             ;;
         ''}
           obsidian)
-            ${pkgs.rofi}/bin/rofi -modi obsidian:${scripts.rofi-obsidian} -show obsidian -theme-str "entry {placeholder:\"Open Obsidian Note...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
+            ${pkgs.rofi}/bin/rofi -modi obsidian:${scripts.rofi-obsidian} -show obsidian${darwinTheme "entry {placeholder:\"Open Obsidian Note...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"}
             ;;
           gitlab)
-            ${pkgs.rofi}/bin/rofi -modi gitlab:${scripts.rofi-gitlab-search} -show gitlab -theme-str "entry {placeholder:\"Search GitLab MRs...\";}${rowIcons}inputbar{padding: 0 0 0 42;}"
+            ${pkgs.rofi}/bin/rofi -modi gitlab:${scripts.rofi-gitlab-search} -show gitlab${darwinTheme "entry {placeholder:\"Search GitLab MRs...\";}inputbar{padding: 0 0 0 42;}"}
             ;;
           ocr)
             ${scripts.ocr-screenshot}
             ;;
           translate)
-            ${scripts.rofi-translate}
+            ${lib.optionalString (!host.isDarwin) "${pkgs.rofi}/bin/rofi -show translate -modi translate:"}${scripts.rofi-translate}
             ;;
           *)
             echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|pins|pinned-tabs|obsidian|gitlab|ocr|wifi|airdrop|remarkable|translate|${lib.optionalString (!host.isDarwin) "ask|"}history|tasks|schedules|projects|coding-history|coding}"

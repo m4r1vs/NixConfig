@@ -3,6 +3,7 @@
   host,
   pkgs,
   lib,
+  scripts,
   systemArgs,
   ...
 }: {
@@ -214,9 +215,6 @@
         '{primary_hex: $primary_hex, secondary_hex: $secondary_hex, primary_rgb: $primary_rgb, secondary_rgb: $secondary_rgb}' \
         > "$HOME/.theme/palette.json"
 
-      mkdir -p "$HOME/.theme/rofi"
-      echo "*{primary: rgba($PRIMARY_COLOR_RGB, 0.78);secondary: rgba($SECONDARY_COLOR_RGB, 0.78);}" > "$HOME/.theme/rofi/colors.rasi"
-
       PRIMARY_RGB_SEMICOLON="''${PRIMARY_COLOR_RGB//, /;}"
       mkdir -p "$HOME/.theme/tmux"
       {
@@ -247,6 +245,8 @@
         bash
         */
         ''
+          ${scripts.rofi-theme} || true
+
           mkdir -p "$HOME/.theme/waybar"
           echo "@define-color primary-color $PRIMARY_COLOR_HEX;@define-color secondary-color $SECONDARY_COLOR_HEX;" > "$HOME/.theme/waybar/colors.css"
           ${helpers.waybarSignal "SIGUSR2"}

@@ -22,6 +22,7 @@
       # bash
       ''
         ${helpers.rofiPlaceholder}
+        ${helpers.rofiRows}
 
         default_mac="8C:A3:EC:E5:8C:99"
         gbc="${pkgs.galaxy-buds-client}/bin/GalaxyBudsClient"
@@ -38,18 +39,17 @@
         }
 
         icon_for_action() {
-          local id="$1"
-          case "$id" in
-            *Anc*|*NoiseControl*|*Nc*) printf '󰂰' ;;
-            *Ambient*) printf '󰕾' ;;
-            *Equalizer*|*Eq*) printf '󰺢' ;;
-            *Touch*|*Lock*) printf '󰌾' ;;
-            *Conversation*|*Voice*) printf '󰍬' ;;
-            *Find*) printf '󰍉' ;;
-            *Pair*) printf '󰂯' ;;
-            *Battery*|*Popup*) printf '󰁹' ;;
-            *Play*|*Pause*|*Media*) printf '󰐎' ;;
-            *) printf '󰋋' ;;
+          case "$1" in
+            *Anc*|*NoiseControl*|*Nc*) echo noise-control ;;
+            *Ambient*) echo volume ;;
+            *Equalizer*|*Eq*) echo equalizer ;;
+            *Touch*|*Lock*) echo touch ;;
+            *Conversation*|*Voice*) echo voice ;;
+            *Find*) echo find ;;
+            *Pair*) echo bluetooth ;;
+            *Battery*|*Popup*) echo battery ;;
+            *Play*|*Pause*|*Media*) echo play-pause ;;
+            *) echo headphones ;;
           esac
         }
 
@@ -119,17 +119,16 @@
         # Check GalaxyBudsClient D-Bus IPC (fast ~2ms check before invoking .NET CLI)
         gbc_running=false
         gbc_connected=false
-        gbc_battery=""
+        gbc_battery=()
         gbc_actions=""
         if busctl --user status me.timschneeberger.GalaxyBudsClient >/dev/null 2>&1; then
           gbc_running=true
           gbc_dev_json=$(timeout 2 "$gbc" device --get-all --json 2>/dev/null || true)
           if [ -n "$gbc_dev_json" ] && printf '%s' "$gbc_dev_json" | jq -e 'type == "object"' >/dev/null 2>&1; then
             gbc_connected=true
-            gbc_battery=$(printf '%s' "$gbc_dev_json" | jq -r '
-              def fmt(k; p): if (.[k] | type) == "number" and .[k] > 0 and .[k] <= 100 then "\(p) \(.[k])%" else empty end;
-              [ fmt("BatteryLeft"; "L"), fmt("BatteryRight"; "R"), fmt("BatteryCase"; "Case") ]
-              | join(" ")
+            mapfile -t gbc_battery < <(printf '%s' "$gbc_dev_json" | jq -r '
+              def charge(k; name): if (.[k] | type) == "number" and .[k] > 0 and .[k] <= 100 then "\(.[k]) \(name)" else empty end;
+              charge("BatteryLeft"; "Left"), charge("BatteryRight"; "Right"), charge("BatteryCase"; "Case")
             ')
           fi
           if [ "$connected" = "true" ] || [ "$gbc_connected" = "true" ]; then
@@ -137,44 +136,45 @@
           fi
         fi
 
-        # Build status header for Rofi -mesg banner
-        status_parts=("$dev_name")
-        if [ "$connected" = "true" ]; then
-          if [ -n "$gbc_battery" ]; then
-            status_parts+=("$gbc_battery")
-          elif [ -n "$bt_battery" ]; then
-            status_parts+=("''${bt_battery}%")
-          fi
-          if [ -n "$cur_codec" ]; then
-            status_parts+=("$cur_codec")
-          fi
-        else
-          status_parts+=("Disconnected")
+        # The battery of the buds as big numbers above the list, or that of
+        # Bluetooth in the search field
+        status="$cur_codec"
+        battery=""
+        if [ "$connected" = "false" ]; then
+          status="Disconnected"
+        elif [ "''${#gbc_battery[@]}" -gt 0 ]; then
+          for charge in "''${gbc_battery[@]}"; do
+            battery+="''${battery:+<span size='30pt'> </span>}<span size='30pt' weight='bold'>''${charge%% *}%</span> ''${charge#* }"
+          done
+        elif [ -n "$bt_battery" ]; then
+          status="''${bt_battery}%''${cur_codec:+ · $cur_codec}"
         fi
-        status_label=$(IFS='|'; printf '%s' "''${status_parts[*]}" | sed 's/|/ • /g')
 
-        # Build menu rows: Connect/Disconnect is ALWAYS first for instant quick-connect
-        entries=()
-        declare -A action_map=()
-        opt_connect="󰂱  Connect"
-        opt_connect_switch="󰂱  Connect & Switch Audio"
-        opt_disconnect="󰂲  Disconnect"
-        opt_battery_popup="󰁹  Show Battery Popup"
-        opt_codec_menu="󰓃  Switch Audio Codec''${cur_codec:+ (''${cur_codec})}"
-        opt_open_gui="󰒓  Open GalaxyBudsClient"
-        opt_start_tray="󰐊  Start GalaxyBudsClient (Tray)"
+        # The rows, and what each does: Connect/Disconnect is ALWAYS first for
+        # instant quick-connect
+        icons=()
+        texts=()
+        hints=()
+        actions=()
+        add() {
+          icons+=("$1")
+          texts+=("$2")
+          hints+=("$3")
+          actions+=("$4")
+        }
 
         if [ "$connected" = "false" ]; then
-          entries+=("$opt_connect")
+          add connect "Connect" "" connect
         elif [ "$is_default_audio" = "false" ]; then
-          entries+=("$opt_connect_switch")
-          entries+=("$opt_disconnect")
+          add connect "Connect and switch audio" "" connect
+          add disconnect "Disconnect" "" disconnect
         else
-          entries+=("$opt_disconnect")
+          add disconnect "Disconnect" "" disconnect
         fi
 
         # Append live GalaxyBudsClient actions when running and connected
         has_battery_popup=false
+        declare -A seen=()
         if [ "$gbc_running" = "true" ] && [ -n "$gbc_actions" ]; then
           while IFS= read -r line; do
             # Trim leading/trailing whitespace
@@ -210,57 +210,72 @@
                 ;;
             esac
 
-            glyph=$(icon_for_action "$action_id")
-            label="''${glyph}  ''${action_desc}"
-            if [ -z "''${action_map[$label]+x}" ]; then
-              action_map["$label"]="$action_id"
-              entries+=("$label")
+            if [ -z "''${seen[$action_desc]+x}" ]; then
+              seen["$action_desc"]=1
+              add "$(icon_for_action "$action_id")" "$action_desc" "" "run $action_id"
             fi
           done <<< "$gbc_actions"
         fi
 
         if [ "$gbc_running" = "true" ] && [ "$gbc_connected" = "true" ] && [ "$has_battery_popup" = "false" ]; then
-          entries+=("$opt_battery_popup")
+          add battery "Show battery popup" "" battery-popup
         fi
 
         if [ "$connected" = "true" ] && [ -n "$device_id" ]; then
-          entries+=("$opt_codec_menu")
+          add speaker "Switch audio codec" "$cur_codec" codec
         fi
 
-        entries+=("$opt_open_gui")
+        add settings "Open GalaxyBudsClient" "" open
         if [ "$gbc_running" = "false" ]; then
-          entries+=("$opt_start_tray")
+          add start "Start in the tray" "GalaxyBudsClient" tray
         fi
 
-        chosen=$(printf '%s\n' "''${entries[@]}" | rofi -dmenu -i -p "Galaxy Buds" \
-          -mesg "$(pango_escape "$status_label")" \
-          -theme-str 'entry {placeholder:"Galaxy Buds...";}mainbox{padding: 32% 36%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}') || exit 0
+        rows() {
+          local i
+          for i in "''${!texts[@]}"; do
+            rofi_row "''${icons[i]}" "''${texts[i]}" "''${hints[i]}"
+          done
+        }
 
-        [ -z "$chosen" ] && exit 0
+        if [ -n "$battery" ]; then
+          ${helpers.rofiView "buds-battery"}
+          rofi_view+=(-mesg "$battery")
+        elif [ "$connected" = "true" ] || [ "$gbc_connected" = "true" ]; then
+          ${helpers.rofiView "buds"}
+        else
+          # Buttons, where the name of the app is too long
+          texts[1]="Open app"
+          hints=("" "" "")
+          if [ "''${#texts[@]}" -eq 3 ]; then
+            texts[2]="Start in tray"
+            ${helpers.rofiView "buds-off"}
+          else
+            ${helpers.rofiView "buds-off-app"}
+          fi
+        fi
+        rofi_view+=(-theme-str "entry { placeholder: \"$(rasi_escape "''${dev_name//[[:cntrl:]]/ }")…\"; }")
 
-        case "$chosen" in
-          "$opt_connect"|"$opt_connect_switch")
+        chosen=$(rows | rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -p "$status") || exit 0
+        [[ "$chosen" =~ ^[0-9]+$ ]] || exit 0
+
+        case "''${actions[chosen]}" in
+          connect)
             exec ${scripts.connect-galaxy-buds} connect
             ;;
-          "$opt_disconnect")
+          disconnect)
             exec ${scripts.connect-galaxy-buds} disconnect
             ;;
-          "$opt_battery_popup")
+          battery-popup)
             "$gbc" app --show-battery-popup >/dev/null 2>&1 || true
             ;;
-          "$opt_codec_menu")
-            declare -A profile_map=()
-            profile_entries=()
+          codec)
+            profiles=()
+            profile_names=()
             while IFS=$'\t' read -r pname pdesc; do
               [ -z "$pname" ] && continue
               [ "$pname" = "off" ] && continue
-              if [ "$pname" = "$cur_profile" ]; then
-                plabel="󰄳  ''${pdesc} (Active)"
-              else
-                plabel="󰄰  ''${pdesc}"
-              fi
-              profile_map["$plabel"]="$pname"
-              profile_entries+=("$plabel")
+              profiles+=("$pname")
+              profile_names+=("$pdesc")
             done < <(printf '%s' "$pw_json" | jq -r --argjson id "$device_id" '
               [ .[] | select(.id == $id) ][0].info.params.EnumProfile // []
               | map(select(.available != "no"))
@@ -269,23 +284,38 @@
               | "\(.name)\t\(.description)"
             ')
 
-            codec_mesg="$dev_name''${cur_codec:+ • Current: $cur_codec}"
-            picked_profile=$(printf '%s\n' "''${profile_entries[@]}" | rofi -dmenu -i -p "Audio Codec" \
-              -mesg "$(pango_escape "$codec_mesg")" \
-              -theme-str 'entry {placeholder:"Select audio profile...";}mainbox{padding: 34% 34%;}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}') || exit 0
-            [ -z "$picked_profile" ] && exit 0
-            if [ -n "''${profile_map[$picked_profile]+x}" ]; then
-              exec ${scripts.connect-galaxy-buds} profile "''${profile_map[$picked_profile]}"
-            fi
+            # What is in parentheses goes below the name: "High Fidelity
+            # Playback (A2DP Sink, codec AAC)"
+            profile_rows() {
+              local i text hint
+              for i in "''${!profiles[@]}"; do
+                text="''${profile_names[i]}"
+                hint=""
+                if [[ "$text" =~ ^(.+)\ \((.+)\)$ ]]; then
+                  text="''${BASH_REMATCH[1]}"
+                  hint="''${BASH_REMATCH[2]}"
+                fi
+                if [ "''${profiles[i]}" = "$cur_profile" ]; then
+                  rofi_row chosen "$text" "Active''${hint:+ · $hint}" meta "$hint" active true
+                else
+                  rofi_row choice "$text" "$hint" meta "$hint"
+                fi
+              done
+            }
+
+            ${helpers.rofiView "buds-profile"}
+            picked=$(profile_rows | rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -p "$dev_name") || exit 0
+            [[ "$picked" =~ ^[0-9]+$ ]] || exit 0
+            exec ${scripts.connect-galaxy-buds} profile "''${profiles[picked]}"
             ;;
-          "$opt_open_gui")
+          open)
             if [ "$gbc_running" = "true" ]; then
               "$gbc" app --activate-window >/dev/null 2>&1 || nohup "$gbc" >/dev/null 2>&1 &
             else
               nohup "$gbc" >/dev/null 2>&1 &
             fi
             ;;
-          "$opt_start_tray")
+          tray)
             if systemctl --user list-unit-files galaxy-buds-client.service 2>/dev/null | grep -q galaxy-buds-client; then
               systemctl --user start galaxy-buds-client.service
             else
@@ -293,13 +323,11 @@
             fi
             notify low 3500 "GalaxyBudsClient started" "Running minimized in the system tray"
             ;;
-          *)
-            if [ -n "''${action_map[$chosen]+x}" ]; then
-              act_id="''${action_map[$chosen]}"
-              if ! output=$("$gbc" action --execute "$act_id" 2>&1); then
-                notify normal 5000 "GalaxyBudsClient action failed" "''${output:-$act_id}" "$icon_panicked"
-                exit 1
-              fi
+          run\ *)
+            act_id="''${actions[chosen]#run }"
+            if ! output=$("$gbc" action --execute "$act_id" 2>&1); then
+              notify normal 5000 "GalaxyBudsClient action failed" "''${output:-$act_id}" "$icon_panicked"
+              exit 1
             fi
             ;;
         esac

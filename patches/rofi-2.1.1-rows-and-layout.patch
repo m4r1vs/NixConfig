@@ -1,0 +1,1042 @@
+diff --git a/include/mode-private.h b/include/mode-private.h
+index a3b001d..d63915a 100644
+--- a/include/mode-private.h
++++ b/include/mode-private.h
+@@ -163,6 +163,14 @@ typedef char *(*_mode_preprocess_input)(Mode *sw, const char *input);
+  */
+ typedef char *(*_mode_get_message)(const Mode *sw);
+ 
++/**
++ * @param sw The #Mode pointer
++ * @param selected_line The selected line
++ * @param extra What to fill in
++ */
++typedef void (*_mode_get_extra)(const Mode *sw, unsigned int selected_line,
++                                ModeRowExtra *extra);
++
+ /**
+  * Create a new instance of this mode.
+  * Free (free) result after use, after using mode_destroy.
+@@ -255,6 +263,9 @@ struct rofi_mode {
+ 
+   /** type */
+   ModeType type;
++
++  /** Get what else a row can show. Last, so the rest keeps its place. */
++  _mode_get_extra _get_extra;
+ };
+ G_END_DECLS
+ #endif // ROFI_MODE_PRIVATE_H
+diff --git a/include/mode.h b/include/mode.h
+index 7f568d8..c73c83b 100644
+--- a/include/mode.h
++++ b/include/mode.h
+@@ -253,6 +253,24 @@ char *mode_preprocess_input(Mode *mode, const char *input);
+  */
+ char *mode_get_message(const Mode *mode);
+ 
++/** What a row can show besides its text and icon. Owned by the mode. */
++typedef struct {
++  /** Text for element-hint, or NULL. */
++  const char *hint;
++  /** Text for element-glyph, or NULL. */
++  const char *glyph;
++  /** FALSE if the entry is known to have no icon. */
++  gboolean has_icon;
++} ModeRowExtra;
++
++/**
++ * @param mode The mode to query
++ * @param selected_line The entry to query
++ * @param extra Filled with what the entry has
++ */
++void mode_get_extra(const Mode *mode, unsigned int selected_line,
++                    ModeRowExtra *extra);
++
+ /**
+  * @param mode The mode to create an instance off.
+  *
+diff --git a/include/modes/dmenuscriptshared.h b/include/modes/dmenuscriptshared.h
+index 1c706ce..0a4dd1d 100644
+--- a/include/modes/dmenuscriptshared.h
++++ b/include/modes/dmenuscriptshared.h
+@@ -26,6 +26,12 @@ typedef struct {
+   /** info */
+   char *info;
+ 
++  /** Text for the element-hint widget. */
++  char *hint;
++
++  /** Text for the element-glyph widget. */
++  char *glyph;
++
+   /** non-selectable */
+   gboolean nonselectable;
+ 
+diff --git a/include/view.h b/include/view.h
+index 512186d..c7000bf 100644
+--- a/include/view.h
++++ b/include/view.h
+@@ -299,6 +299,12 @@ void rofi_view_reload(void);
+  */
+ void rofi_view_switch_mode(RofiViewState *state, Mode *mode);
+ 
++/**
++ * Create all widgets again on the next switch of the mode, or reload of the
++ * current one, because the theme has other ones now.
++ */
++void rofi_view_request_rebuild(void);
++
+ /**
+  * @param state The handle to the view
+  * @param text An UTF-8 encoded character array with the text to overlay.
+diff --git a/include/widgets/listview.h b/include/widgets/listview.h
+index 787baa5..c6446ad 100644
+--- a/include/widgets/listview.h
++++ b/include/widgets/listview.h
+@@ -28,6 +28,7 @@
+ #ifndef ROFI_LISTVIEW_H
+ #define ROFI_LISTVIEW_H
+ 
++#include "mode.h"
+ #include "widgets/textbox.h"
+ #include <pango/pango.h>
+ 
+@@ -90,6 +91,19 @@ typedef void (*listview_mouse_activated_cb)(listview *, gboolean, void *);
+  */
+ typedef void (*listview_page_changed_cb)(void);
+ 
++/**
++ * Callback for the widgets element-hint and element-glyph, and for hiding
++ * element-icon where an entry has none.
++ */
++typedef void (*listview_extra_callback)(unsigned int entry, void *udata,
++                                        ModeRowExtra *extra);
++
++/**
++ * @param lv The listview
++ * @param cb The callback, gets the user data of the update callback
++ */
++void listview_set_extra_callback(listview *lv, listview_extra_callback cb);
++
+ 
+ /**
+  * @param parent The widget's parent.
+diff --git a/include/widgets/textbox.h b/include/widgets/textbox.h
+index 574b2ad..0ec4aa4 100644
+--- a/include/widgets/textbox.h
++++ b/include/widgets/textbox.h
+@@ -84,6 +84,11 @@ typedef struct {
+   const char *password_mask_char;
+ 
+   const char *theme_name;
++
++  /** Wrap and then cut the text at this height, in pixels. 0 is off. */
++  int max_height;
++  /** Limit of the desired width, in pixels. 0 is off. */
++  int max_width;
+ } textbox;
+ 
+ /**
+diff --git a/source/mode.c b/source/mode.c
+index 64d3994..84a9ba4 100644
+--- a/source/mode.c
++++ b/source/mode.c
+@@ -215,6 +215,14 @@ char *mode_preprocess_input(Mode *mode, const char *input) {
+   }
+   return g_strdup(input);
+ }
++void mode_get_extra(const Mode *mode, unsigned int selected_line,
++                    ModeRowExtra *extra) {
++  *extra = (ModeRowExtra){.hint = NULL, .glyph = NULL, .has_icon = TRUE};
++  if (mode->_get_extra) {
++    mode->_get_extra(mode, selected_line, extra);
++  }
++}
++
+ char *mode_get_message(const Mode *mode) {
+   if (mode->_get_message) {
+     return mode->_get_message(mode);
+diff --git a/source/modes/combi.c b/source/modes/combi.c
+index 35c5177..6483457 100644
+--- a/source/modes/combi.c
++++ b/source/modes/combi.c
+@@ -285,6 +285,16 @@ static char *combi_get_completion(const Mode *sw, unsigned int index) {
+   return NULL;
+ }
+ 
++static void combi_get_extra(const Mode *sw, unsigned int index,
++                            ModeRowExtra *extra) {
++  CombiModePrivateData *pd = mode_get_private_data(sw);
++  for (unsigned i = 0; i < pd->num_switchers; i++) {
++    if (index >= pd->starts[i] && index < (pd->starts[i] + pd->lengths[i])) {
++      mode_get_extra(pd->switchers[i].mode, index - pd->starts[i], extra);
++      return;
++    }
++  }
++}
+ static cairo_surface_t *combi_get_icon(const Mode *sw, unsigned int index,
+                                        unsigned int height) {
+   CombiModePrivateData *pd = mode_get_private_data(sw);
+@@ -354,6 +364,7 @@ Mode combi_mode = {.name = "combi",
+                    ._get_completion = combi_get_completion,
+                    ._get_display_value = combi_mgrv,
+                    ._get_icon = combi_get_icon,
++                   ._get_extra = combi_get_extra,
+                    ._preprocess_input = combi_preprocess_input,
+                    .private_data = NULL,
+                    .free = NULL,
+diff --git a/source/modes/dmenu.c b/source/modes/dmenu.c
+index 9f33db7..77a1f98 100644
+--- a/source/modes/dmenu.c
++++ b/source/modes/dmenu.c
+@@ -61,6 +61,8 @@ static int dmenu_token_match(const Mode *sw, rofi_int_matcher **tokens,
+ static cairo_surface_t *
+ dmenu_get_icon(const Mode *sw, unsigned int selected_line, unsigned int height);
+ static char *dmenu_get_message(const Mode *sw);
++static void dmenu_get_extra(const Mode *sw, unsigned int selected_line,
++                            ModeRowExtra *extra);
+ 
+ static inline unsigned int bitget(uint32_t const *const array,
+                                   unsigned int index) {
+@@ -141,6 +143,8 @@ static void read_add_block(DmenuModePrivateData *pd, Block **block, char *data,
+   (*block)->values[(*block)->length].icon_name = NULL;
+   (*block)->values[(*block)->length].meta = NULL;
+   (*block)->values[(*block)->length].info = NULL;
++  (*block)->values[(*block)->length].hint = NULL;
++  (*block)->values[(*block)->length].glyph = NULL;
+   (*block)->values[(*block)->length].nonselectable = FALSE;
+   (*block)->values[(*block)->length].permanent = FALSE;
+   char *end = data;
+@@ -174,6 +178,8 @@ static void read_add(DmenuModePrivateData *pd, char *data, gsize len) {
+   pd->cmd_list[pd->cmd_list_length].display = NULL;
+   pd->cmd_list[pd->cmd_list_length].meta = NULL;
+   pd->cmd_list[pd->cmd_list_length].info = NULL;
++  pd->cmd_list[pd->cmd_list_length].hint = NULL;
++  pd->cmd_list[pd->cmd_list_length].glyph = NULL;
+   pd->cmd_list[pd->cmd_list_length].active = FALSE;
+   pd->cmd_list[pd->cmd_list_length].urgent = FALSE;
+   pd->cmd_list[pd->cmd_list_length].nonselectable = FALSE;
+@@ -495,6 +501,8 @@ static void dmenu_mode_free(Mode *sw) {
+         g_free(pd->cmd_list[i].display);
+         g_free(pd->cmd_list[i].meta);
+         g_free(pd->cmd_list[i].info);
++        g_free(pd->cmd_list[i].hint);
++        g_free(pd->cmd_list[i].glyph);
+       }
+     }
+     g_free(pd->cmd_list);
+@@ -518,6 +526,7 @@ Mode dmenu_mode = {.name = "dmenu",
+                    ._token_match = dmenu_token_match,
+                    ._get_display_value = get_display_data,
+                    ._get_icon = dmenu_get_icon,
++                   ._get_extra = dmenu_get_extra,
+                    ._get_completion = dmenu_get_completion_data,
+                    ._preprocess_input = NULL,
+                    ._get_message = dmenu_get_message,
+@@ -710,6 +719,17 @@ static int dmenu_token_match(const Mode *sw, rofi_int_matcher **tokens,
+   }
+   return FALSE;
+ }
++static void dmenu_get_extra(const Mode *sw, unsigned int selected_line,
++                            ModeRowExtra *extra) {
++  const DmenuModePrivateData *pd = mode_get_private_data(sw);
++  if (pd->cmd_list == NULL || selected_line >= pd->cmd_list_length) {
++    return;
++  }
++  const DmenuScriptEntry *entry = &(pd->cmd_list[selected_line]);
++  extra->hint = entry->hint;
++  extra->glyph = entry->glyph;
++  extra->has_icon = entry->icon_name != NULL;
++}
+ static char *dmenu_get_message(const Mode *sw) {
+   DmenuModePrivateData *pd = (DmenuModePrivateData *)mode_get_private_data(sw);
+   if (pd->message) {
+diff --git a/source/modes/script.c b/source/modes/script.c
+index 5d2964a..8eb2a66 100644
+--- a/source/modes/script.c
++++ b/source/modes/script.c
+@@ -106,6 +106,10 @@ void dmenuscript_parse_entry_extras(G_GNUC_UNUSED Mode *sw,
+       entry->meta = value;
+     } else if (strcasecmp(key, "info") == 0) {
+       entry->info = value;
++    } else if (strcasecmp(key, "hint") == 0) {
++      entry->hint = value;
++    } else if (strcasecmp(key, "glyph") == 0) {
++      entry->glyph = value;
+     } else if (strcasecmp(key, "nonselectable") == 0) {
+       entry->nonselectable = g_ascii_strcasecmp(value, "true") == 0;
+       g_free(value);
+@@ -188,6 +192,13 @@ static void parse_header_entry(Mode *sw, char *line, ssize_t length) {
+         g_warning("Failed to parse: '%s'", value);
+         rofi_clear_error_messages();
+       }
++    } else if (strcasecmp(line, "layout") == 0) {
++      // As theme, but for a theme with other widgets or sizes.
++      if (rofi_theme_parse_string((const char *)value)) {
++        g_warning("Failed to parse: '%s'", value);
++        rofi_clear_error_messages();
++      }
++      rofi_view_request_rebuild();
+     } else if (strcasecmp(line, "switch-mode") == 0) {
+       script_switch_mode(sw, value);
+     }
+@@ -282,6 +293,8 @@ static DmenuScriptEntry *execute_executor(Mode *sw, char *arg,
+             retv[(*length)].display = NULL;
+             retv[(*length)].meta = NULL;
+             retv[(*length)].info = NULL;
++            retv[(*length)].hint = NULL;
++            retv[(*length)].glyph = NULL;
+             retv[(*length)].active = FALSE;
+             retv[(*length)].urgent = FALSE;
+             retv[(*length)].icon_fetch_uid = 0;
+@@ -363,6 +376,8 @@ static void script_mode_free_entry_list(DmenuScriptEntry *list,
+     g_free(list[i].display);
+     g_free(list[i].meta);
+     g_free(list[i].info);
++    g_free(list[i].hint);
++    g_free(list[i].glyph);
+   }
+   g_free(list);
+ }
+@@ -555,6 +570,18 @@ static char *script_get_message(const Mode *sw) {
+   ScriptModePrivateData *pd = sw->private_data;
+   return g_strdup(pd->message);
+ }
++static void script_get_extra(const Mode *sw, unsigned int selected_line,
++                             ModeRowExtra *extra) {
++  ScriptModePrivateData *pd =
++      (ScriptModePrivateData *)mode_get_private_data(sw);
++  if (pd->cmd_list == NULL || selected_line >= pd->cmd_list_length) {
++    return;
++  }
++  const DmenuScriptEntry *entry = &(pd->cmd_list[selected_line]);
++  extra->hint = entry->hint;
++  extra->glyph = entry->glyph;
++  extra->has_icon = entry->icon_name != NULL;
++}
+ static cairo_surface_t *script_get_icon(const Mode *sw,
+                                         unsigned int selected_line,
+                                         unsigned int height) {
+@@ -685,6 +712,7 @@ Mode *script_mode_parse_setup(const char *str) {
+     sw->_token_match = script_token_match;
+     sw->_get_message = script_get_message;
+     sw->_get_icon = script_get_icon;
++    sw->_get_extra = script_get_extra;
+     sw->_get_completion = NULL, sw->_preprocess_input = NULL,
+     sw->_get_display_value = _get_display_value;
+     sw->type = MODE_TYPE_SWITCHER;
+@@ -709,6 +737,7 @@ Mode *script_mode_parse_setup(const char *str) {
+     sw->_token_match = script_token_match;
+     sw->_get_message = script_get_message;
+     sw->_get_icon = script_get_icon;
++    sw->_get_extra = script_get_extra;
+     sw->_get_completion = NULL, sw->_preprocess_input = NULL,
+     sw->_get_display_value = _get_display_value;
+     sw->type = MODE_TYPE_SWITCHER;
+diff --git a/source/view.c b/source/view.c
+index c162e57..cf574f4 100644
+--- a/source/view.c
++++ b/source/view.c
+@@ -62,6 +62,9 @@
+ #include "xcb-dummy.h"
+ #endif
+ 
++/** If the theme got other widgets while the view is open. */
++static gboolean rebuild_requested = FALSE;
++
+ static const view_proxy *proxy;
+ 
+ void view_init(const view_proxy *view_in) { proxy = view_in; }
+@@ -283,6 +286,11 @@ static void rofi_view_take_action(const char *name) {
+ static gboolean rofi_view_user_timeout(G_GNUC_UNUSED gpointer data) {
+   CacheState.user_timeout = 0;
+   rofi_view_take_action("timeout");
++  /** Else the action waits for the next key or redraw. */
++  RofiViewState *state = rofi_view_get_active();
++  if (state != NULL) {
++    rofi_view_maybe_update(state);
++  }
+   return G_SOURCE_REMOVE;
+ }
+ 
+@@ -738,6 +746,12 @@ static void selection_changed_callback(G_GNUC_UNUSED listview *lv,
+     }
+   }
+ }
++static void extra_callback(unsigned int index, void *udata,
++                           ModeRowExtra *extra) {
++  RofiViewState *state = (RofiViewState *)udata;
++  mode_get_extra(state->sw, state->line_map[index], extra);
++}
++
+ static void update_callback(textbox *t, icon *ico, unsigned int index,
+                             void *udata, TextBoxFontType *type, gboolean full) {
+   RofiViewState *state = (RofiViewState *)udata;
+@@ -918,6 +932,17 @@ static gboolean rofi_view_refilter_real(RofiViewState *state) {
+   }
+   TICK_N("Filter matching done");
+   listview_set_num_elements(state->list_view, state->filtered_lines);
++  // Boxes around the list that are only there with rows or a message in it.
++  if (state->list_view) {
++    gboolean filled = state->filtered_lines > 0 ||
++                      (state->mesg_box && widget_enabled(WIDGET(state->mesg_box)));
++    for (widget *around = WIDGET(state->list_view)->parent; around != NULL;
++         around = around->parent) {
++      if (rofi_theme_get_boolean(around, "hide-empty", FALSE)) {
++        widget_set_enabled(around, filled);
++      }
++    }
++  }
+ 
+   if (state->tb_filtered_rows) {
+     char *r = g_strdup_printf("%u", state->filtered_lines);
+@@ -1777,6 +1802,7 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
+     listview_set_selection_changed_callback(
+         state->list_view, selection_changed_callback, (void *)state);
+     box_add((box *)parent_widget, WIDGET(state->list_view), TRUE);
++    listview_set_extra_callback(state->list_view, extra_callback);
+     listview_set_scroll_type(state->list_view, config.scroll_method);
+     listview_set_mouse_activated_cb(
+         state->list_view, rofi_view_listview_mouse_activated_cb, state);
+@@ -1857,6 +1883,66 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
+   }
+ }
+ 
++static void rofi_view_create_widgets(RofiViewState *state) {
++  rebuild_requested = FALSE;
++  state->main_window = box_create(NULL, "window", ROFI_ORIENTATION_VERTICAL);
++  // Get children.
++  GList *list =
++      rofi_theme_get_list_strings(WIDGET(state->main_window), "children");
++  if (list == NULL) {
++    rofi_view_add_widget(state, WIDGET(state->main_window), "mainbox");
++  } else {
++    for (const GList *iter = list; iter != NULL; iter = g_list_next(iter)) {
++      rofi_view_add_widget(state, WIDGET(state->main_window),
++                           (const char *)iter->data);
++    }
++    g_list_free_full(list, g_free);
++  }
++}
++
++static void rofi_view_rebuild(RofiViewState *state) {
++  char *input = state->text ? g_strdup(state->text->text) : NULL;
++
++  widget_free(WIDGET(state->main_window));
++  state->main_window = NULL;
++  state->prompt = NULL;
++  state->text = NULL;
++  state->case_indicator = NULL;
++  state->list_view = NULL;
++  state->overlay = NULL;
++  state->mesg_box = NULL;
++  state->mesg_tb = NULL;
++  state->sidebar_bar = NULL;
++  g_free(state->modes);
++  state->modes = NULL;
++  state->num_modes = 0;
++  state->tb_total_rows = NULL;
++  state->tb_filtered_rows = NULL;
++  state->tb_current_entry = NULL;
++  state->icon_current_entry = NULL;
++  state->mouse.motion_target = NULL;
++
++  rofi_view_create_widgets(state);
++  // The new theme can bring a timer, or end one.
++  rofi_view_set_user_timeout(NULL);
++  if (state->text && input) {
++    textbox_text(state->text, input);
++    textbox_cursor_end(state->text);
++  }
++  g_free(input);
++
++  rofi_view_calculate_window_width(state);
++  // The filter sizes the window, as this is never its height.
++  state->height = -1;
++  state->reload = TRUE;
++  state->refilter = TRUE;
++  rofi_view_refilter_force(state);
++  if (state->list_view) {
++    // What the mode selected was looked up in the old rows.
++    rofi_view_set_selected_line(state, state->selected_line);
++  }
++}
++
+ RofiViewState *rofi_view_create(Mode *sw, const char *input,
+                                 MenuFlags menu_flags,
+                                 void (*finalize)(RofiViewState *)) {
+@@ -1900,19 +1986,7 @@ RofiViewState *rofi_view_create(Mode *sw, const char *input,
+   // Get active monitor size.
+   TICK_N("Get active monitor");
+ 
+-  state->main_window = box_create(NULL, "window", ROFI_ORIENTATION_VERTICAL);
+-  // Get children.
+-  GList *list =
+-      rofi_theme_get_list_strings(WIDGET(state->main_window), "children");
+-  if (list == NULL) {
+-    rofi_view_add_widget(state, WIDGET(state->main_window), "mainbox");
+-  } else {
+-    for (const GList *iter = list; iter != NULL; iter = g_list_next(iter)) {
+-      rofi_view_add_widget(state, WIDGET(state->main_window),
+-                           (const char *)iter->data);
+-    }
+-    g_list_free_full(list, g_free);
+-  }
++  rofi_view_create_widgets(state);
+ 
+   if (state->text && input) {
+     textbox_text(state->text, input);
+@@ -2145,8 +2219,15 @@ void rofi_view_ellipsize_listview(RofiViewState *state,
+   listview_set_ellipsize(state->list_view, mode);
+ }
+ 
++static void rofi_view_rebuild(RofiViewState *state);
++
++void rofi_view_request_rebuild(void) { rebuild_requested = TRUE; }
++
+ void rofi_view_switch_mode(RofiViewState *state, Mode *mode) {
+   state->sw = mode;
++  if (rebuild_requested) {
++    rofi_view_rebuild(state);
++  }
+   // Update prompt;
+   if (state->prompt) {
+     rofi_view_update_prompt(state);
+diff --git a/source/widgets/box.c b/source/widgets/box.c
+index 435ba1b..c8f8665 100644
+--- a/source/widgets/box.c
++++ b/source/widgets/box.c
+@@ -43,6 +43,8 @@ struct _box {
+   int max_size;
+   // RofiPadding between elements
+   RofiDistance spacing;
++  /** Where the children are if none of them expands, 0.0 to 1.0. */
++  double content_align;
+ 
+   GList *children;
+ };
+@@ -167,6 +169,9 @@ static void vert_calculate_size(box *b) {
+   if (active_widgets > 0) {
+     int top = widget_padding_get_top(WIDGET(b));
+     double rem = rem_height - b->max_size;
++    if (expanding_widgets == 0) {
++      top += rem * b->content_align;
++    }
+     int index = 0;
+     for (GList *iter = g_list_first(b->children); iter != NULL;
+          iter = g_list_next(iter)) {
+@@ -238,6 +243,9 @@ static void hori_calculate_size(box *b) {
+     if (rem < 0) {
+       rem = 0;
+     }
++    if (expanding_widgets == 0) {
++      left += rem * b->content_align;
++    }
+     for (GList *iter = g_list_first(b->children); iter != NULL;
+          iter = g_list_next(iter)) {
+       widget *child = (widget *)iter->data;
+@@ -361,6 +369,8 @@ box *box_create(widget *parent, const char *name, RofiOrientation type) {
+   b->type = rofi_theme_get_orientation(WIDGET(b), "orientation", b->type);
+ 
+   b->spacing = rofi_theme_get_distance(WIDGET(b), "spacing", DEFAULT_SPACING);
++  b->content_align = rofi_theme_get_double(WIDGET(b), "content-align", 0.0);
++  b->content_align = MAX(0.0, MIN(1.0, b->content_align));
+   return b;
+ }
+ 
+diff --git a/source/widgets/listview.c b/source/widgets/listview.c
+index df46f3b..fb04547 100644
+--- a/source/widgets/listview.c
++++ b/source/widgets/listview.c
+@@ -62,7 +62,11 @@ typedef struct {
+   box *box;
+   textbox *textbox;
+   textbox *index;
++  textbox *hint;
++  textbox *glyph;
+   icon *icon;
++  /** Disable the icon widget in rows without an icon. */
++  gboolean hide_empty_icon;
+ } _listview_row;
+ 
+ struct _listview {
+@@ -127,6 +131,28 @@ struct _listview {
+   char *listview_name;
+ 
+   PangoEllipsizeMode emode;
++
++  listview_extra_callback extra_callback;
++
++  /**
++   * Rows as high as their content, element_height is the minimum. The list
++   * grows up to max_height and then scrolls by pixels. One column only.
++   */
++  struct {
++    gboolean enabled;
++    int max_height;
++    /** Row to measure with. */
++    _listview_row probe;
++    /** Height per entry for a row of this width, 0 if not known yet. */
++    int *heights;
++    int width;
++    /** First visible entry, and how many of its pixels are above the list. */
++    unsigned int first;
++    int shift;
++    /** Number of rows drawn. */
++    unsigned int drawn;
++  } variable;
++
+   /** Barview */
+   struct {
+     MoveDirection direction;
+@@ -173,6 +199,8 @@ static void listview_add_widget(listview *lv, _listview_row *row, widget *wid,
+                                 const char *label) {
+   if (strcasecmp(label, "element-icon") == 0) {
+     row->icon = icon_create(WIDGET(wid), "element-icon");
++    row->hide_empty_icon =
++        rofi_theme_get_boolean(WIDGET(row->icon), "hide-empty", FALSE);
+     box_add((box *)wid, WIDGET(row->icon), FALSE);
+   } else if (strcasecmp(label, "element-text") == 0) {
+     row->textbox =
+@@ -180,6 +208,17 @@ static void listview_add_widget(listview *lv, _listview_row *row, widget *wid,
+                        TB_AUTOHEIGHT, NORMAL, "DDD", 0, 0);
+     textbox_set_ellipsize(row->textbox, lv->emode);
+     box_add((box *)wid, WIDGET(row->textbox), TRUE);
++  } else if (strcasecmp(label, "element-hint") == 0) {
++    row->hint = textbox_create(WIDGET(wid), WIDGET_TYPE_TEXTBOX_TEXT,
++                               "element-hint", TB_AUTOHEIGHT, NORMAL, "", 0, 0);
++    box_add((box *)wid, WIDGET(row->hint), FALSE);
++    widget_disable(WIDGET(row->hint));
++  } else if (strcasecmp(label, "element-glyph") == 0) {
++    row->glyph =
++        textbox_create(WIDGET(wid), WIDGET_TYPE_TEXTBOX_TEXT, "element-glyph",
++                       TB_AUTOHEIGHT, NORMAL, "", 0.5, 0.5);
++    box_add((box *)wid, WIDGET(row->glyph), FALSE);
++    widget_disable(WIDGET(row->glyph));
+   } else if (strcasecmp(label, "element-index") == 0) {
+     row->index =
+         textbox_create(WIDGET(wid), WIDGET_TYPE_TEXTBOX_TEXT, "element-index",
+@@ -238,6 +277,9 @@ static void listview_create_row(listview *lv, _listview_row *row) {
+   row->textbox = NULL;
+   row->icon = NULL;
+   row->index = NULL;
++  row->hint = NULL;
++  row->glyph = NULL;
++  row->hide_empty_icon = FALSE;
+ 
+   for (GList *iter = g_list_first(list); iter != NULL;
+        iter = g_list_next(iter)) {
+@@ -254,6 +296,10 @@ static void listview_free(widget *wid) {
+     widget_free(WIDGET(lv->boxes[i].box));
+   }
+   g_free(lv->boxes);
++  if (lv->variable.enabled) {
++    widget_free(WIDGET(lv->variable.probe.box));
++    g_free(lv->variable.heights);
++  }
+ 
+   g_free(lv->listview_name);
+   widget_free(WIDGET(lv->scrollbar));
+@@ -348,6 +394,44 @@ static unsigned int scroll_continious_rows(listview *lv) {
+   return offset;
+ }
+ 
++/** Set or hide a text that not every row has. Returns if this moves others. */
++static gboolean update_optional_text(textbox *tb, const char *text) {
++  if (tb == NULL) {
++    return FALSE;
++  }
++  gboolean show = text != NULL && *text != '\0', changed = FALSE;
++  if (show && g_strcmp0(tb->text, text) != 0) {
++    textbox_text(tb, text);
++    changed = TRUE;
++  }
++  if (show != widget_enabled(WIDGET(tb))) {
++    widget_set_enabled(WIDGET(tb), show);
++    changed = TRUE;
++  }
++  return changed;
++}
++
++/** Set the widgets of a row that can be missing, and place the others anew. */
++static void update_optional(listview *lv, _listview_row *row,
++                            unsigned int index) {
++  if (lv->extra_callback == NULL ||
++      (row->hint == NULL && row->glyph == NULL && !row->hide_empty_icon)) {
++    return;
++  }
++  ModeRowExtra extra;
++  lv->extra_callback(index, lv->udata, &extra);
++  gboolean changed = update_optional_text(row->hint, extra.hint);
++  changed = update_optional_text(row->glyph, extra.glyph) || changed;
++  if (row->hide_empty_icon &&
++      extra.has_icon != widget_enabled(WIDGET(row->icon))) {
++    widget_set_enabled(WIDGET(row->icon), extra.has_icon);
++    changed = TRUE;
++  }
++  if (changed) {
++    widget_update(WIDGET(row->box));
++  }
++}
++
+ static void update_element(listview *lv, unsigned int tb, unsigned int index,
+                            gboolean full) {
+   // Select drawing mode
+@@ -366,6 +450,138 @@ static void update_element(listview *lv, unsigned int tb, unsigned int index,
+     lv->callback(lv->boxes[tb].textbox, lv->boxes[tb].icon, index, lv->udata,
+                  &type, full);
+     listview_set_state(lv->boxes[tb], type);
++    update_optional(lv, &(lv->boxes[tb]), index);
++  }
++}
++
++/** Number of the widgets in boxes that show an entry. */
++static unsigned int visible_elements(const listview *lv) {
++  if (lv->variable.enabled) {
++    return lv->variable.drawn;
++  }
++  return MIN(lv->cur_elements, lv->req_elements - lv->last_offset);
++}
++
++/** Width of a row in a list of this width. */
++static int variable_row_width(listview *lv, int width) {
++  width -= widget_padding_get_padding_width(WIDGET(lv));
++  if (widget_enabled(WIDGET(lv->scrollbar))) {
++    width -= distance_get_pixel(lv->spacing, ROFI_ORIENTATION_HORIZONTAL);
++    width -= widget_get_width(WIDGET(lv->scrollbar));
++  }
++  return MAX(1, width);
++}
++
++/** Forget the heights, as the entries behind the indices have changed. */
++static void variable_reset(listview *lv) {
++  g_free(lv->variable.heights);
++  lv->variable.heights = NULL;
++  lv->variable.first = 0;
++  lv->variable.shift = 0;
++  lv->variable.drawn = 0;
++}
++
++static int variable_height(listview *lv, unsigned int index, int width) {
++  if (lv->variable.heights == NULL || lv->variable.width != width) {
++    g_free(lv->variable.heights);
++    lv->variable.heights = g_malloc0_n(lv->req_elements, sizeof(int));
++    lv->variable.width = width;
++  }
++  int height = lv->variable.heights[index];
++  if (height > 0) {
++    return height;
++  }
++  height = lv->element_height;
++  _listview_row *row = &(lv->variable.probe);
++  if (row->textbox && lv->callback) {
++    TextBoxFontType type = NORMAL;
++    // Without the icon, so it is not loaded for this.
++    lv->callback(row->textbox, NULL, index, lv->udata, &type, TRUE);
++    update_optional(lv, row, index);
++    widget_resize(WIDGET(row->box), width, lv->element_height);
++    int content = widget_get_desired_height(WIDGET(row->textbox),
++                                            WIDGET(row->textbox)->w);
++    for (widget *w = WIDGET(row->textbox)->parent; w != NULL && w != WIDGET(lv);
++         w = w->parent) {
++      content += widget_padding_get_padding_height(w);
++    }
++    height = MAX(height, content);
++  }
++  lv->variable.heights[index] = height;
++  return height;
++}
++
++/** Place the entry at the bottom, with as many above it as there is space. */
++static void variable_align_bottom(listview *lv, unsigned int index, int width,
++                                  int height, int spacing) {
++  int used = variable_height(lv, index, width);
++  while (used < height && index > 0) {
++    index--;
++    used += spacing + variable_height(lv, index, width);
++  }
++  lv->variable.first = index;
++  lv->variable.shift = MAX(0, used - height);
++}
++
++static void variable_draw(listview *lv, cairo_t *draw) {
++  widget *wid = WIDGET(lv);
++  int spacing = distance_get_pixel(lv->spacing, ROFI_ORIENTATION_VERTICAL);
++  int width = variable_row_width(lv, wid->w);
++  int height = wid->h - widget_padding_get_padding_height(wid);
++  lv->variable.drawn = 0;
++  if (lv->req_elements == 0 || lv->cur_elements == 0) {
++    return;
++  }
++
++  // Scroll as far as needed to show all of the selected row.
++  if (lv->selected <= lv->variable.first) {
++    lv->variable.first = lv->selected;
++    lv->variable.shift = 0;
++  } else {
++    int bottom = -lv->variable.shift;
++    for (unsigned int i = lv->variable.first;
++         i <= lv->selected && bottom - spacing <= height; i++) {
++      bottom += variable_height(lv, i, width) + spacing;
++    }
++    if (bottom - spacing > height) {
++      variable_align_bottom(lv, lv->selected, width, height, spacing);
++    }
++  }
++  // No empty space below the last row if there are rows above.
++  int bottom = -lv->variable.shift;
++  unsigned int last = lv->variable.first;
++  while (last < lv->req_elements && bottom < height) {
++    bottom += variable_height(lv, last, width) + spacing;
++    last++;
++  }
++  if (last == lv->req_elements && bottom - spacing < height &&
++      (lv->variable.first > 0 || lv->variable.shift > 0)) {
++    variable_align_bottom(lv, last - 1, width, height, spacing);
++  }
++
++  lv->last_offset = lv->variable.first;
++  int x = widget_padding_get_left(wid);
++  int top = widget_padding_get_top(wid);
++  int y = -lv->variable.shift;
++  for (unsigned int i = 0; i < lv->cur_elements && y < height &&
++                           lv->variable.first + i < lv->req_elements;
++       i++) {
++    unsigned int index = lv->variable.first + i;
++    int h = variable_height(lv, index, width);
++    update_element(lv, i, index, TRUE);
++    widget_move(WIDGET(lv->boxes[i].box), x, top + y);
++    widget_resize(WIDGET(lv->boxes[i].box), width, h);
++    widget_draw(WIDGET(lv->boxes[i].box), draw);
++    y += h + spacing;
++    lv->variable.drawn++;
++  }
++  lv->rchanged = FALSE;
++
++  if (lv->variable.drawn < lv->req_elements) {
++    scrollbar_set_max_value(lv->scrollbar, lv->req_elements);
++    scrollbar_set_handle_length(lv->scrollbar, lv->variable.drawn);
++    scrollbar_set_handle(lv->scrollbar, lv->selected);
++    widget_draw(WIDGET(lv->scrollbar), draw);
+   }
+ }
+ 
+@@ -552,7 +768,9 @@ static void listview_draw(widget *wid, cairo_t *draw) {
+       }
+     }
+   }
+-  widget_draw(WIDGET(lv->scrollbar), draw);
++  if (lv->req_elements > lv->cur_columns * lv->max_rows) {
++    widget_draw(WIDGET(lv->scrollbar), draw);
++  }
+ }
+ static WidgetTriggerActionResult
+ listview_element_trigger_action(widget *wid,
+@@ -562,7 +780,9 @@ static gboolean listview_element_motion_notify(widget *wid, gint x, gint y);
+ 
+ static void _listview_draw(widget *wid, cairo_t *draw) {
+   listview *lv = (listview *)wid;
+-  if (lv->type == LISTVIEW) {
++  if (lv->variable.enabled) {
++    variable_draw(lv, draw);
++  } else if (lv->type == LISTVIEW) {
+     listview_draw(wid, draw);
+   } else {
+     barview_draw(wid, draw);
+@@ -617,6 +837,7 @@ void listview_set_num_elements(listview *lv, unsigned int rows) {
+   }
+   TICK_N("listview_set_num_elements");
+   lv->req_elements = rows;
++  variable_reset(lv);
+   if (lv->require_input && !lv->filtered) {
+     lv->req_elements = 0;
+   }
+@@ -678,6 +899,10 @@ static void listview_resize(widget *wid, short w, short h) {
+     lv->max_rows =
+         (spacing_vert + height) / (lv->element_height + spacing_vert);
+   }
++  if (lv->variable.enabled) {
++    // The first and the last one can be visible in part.
++    lv->max_rows += 2;
++  }
+   lv->max_elements = lv->max_rows * lv->menu_columns;
+ 
+   widget_move(WIDGET(lv->scrollbar),
+@@ -708,7 +933,7 @@ static widget *listview_find_mouse_target(widget *wid, WidgetType type, gint x,
+     target = widget_find_mouse_target(WIDGET(lv->scrollbar), type, rx, ry);
+   }
+ 
+-  unsigned int max = MIN(lv->cur_elements, lv->req_elements - lv->last_offset);
++  unsigned int max = visible_elements(lv);
+   unsigned int i;
+   for (i = 0; i < max && target == NULL; i++) {
+     widget *w = WIDGET(lv->boxes[i].box);
+@@ -748,7 +973,7 @@ static WidgetTriggerActionResult listview_element_trigger_action(
+     widget *wid, MouseBindingListviewElementAction action, G_GNUC_UNUSED gint x,
+     G_GNUC_UNUSED gint y, void *user_data) {
+   listview *lv = (listview *)user_data;
+-  unsigned int max = MIN(lv->cur_elements, lv->req_elements - lv->last_offset);
++  unsigned int max = visible_elements(lv);
+   unsigned int i;
+   for (i = 0; i < max && WIDGET(lv->boxes[i].box) != wid; i++) {
+   }
+@@ -776,7 +1001,7 @@ static gboolean listview_element_motion_notify(widget *wid,
+                                                G_GNUC_UNUSED gint x,
+                                                G_GNUC_UNUSED gint y) {
+   listview *lv = (listview *)wid->parent;
+-  unsigned int max = MIN(lv->cur_elements, lv->req_elements - lv->last_offset);
++  unsigned int max = visible_elements(lv);
+   unsigned int i;
+   for (i = 0; i < max && WIDGET(lv->boxes[i].box) != wid; i++) {
+   }
+@@ -823,6 +1048,13 @@ listview *listview_create(widget *parent, const char *name,
+   // Make textbox very wide.
+   lv->element_height = widget_get_desired_height(WIDGET(row.box), 100000);
+   widget_free(WIDGET(row.box));
++  // Allow the theme to set it.
++  RofiDistance eheight =
++      rofi_theme_get_distance(WIDGET(lv), "element-height", 0);
++  int fixed_height = distance_get_pixel(eheight, ROFI_ORIENTATION_VERTICAL);
++  if (fixed_height > 0) {
++    lv->element_height = fixed_height;
++  }
+ 
+   lv->callback = cb;
+   lv->udata = udata;
+@@ -855,9 +1087,30 @@ listview *listview_create(widget *parent, const char *name,
+   } else {
+     listview_set_show_scrollbar(lv, FALSE);
+   }
++
++  if (rofi_theme_get_boolean(WIDGET(lv), "variable-height", FALSE) &&
++      lv->type == LISTVIEW && lv->menu_columns == 1 && !lv->reverse) {
++    listview_create_row(lv, &(lv->variable.probe));
++    lv->variable.enabled = TRUE;
++    int rows = lv->menu_lines *
++               (lv->element_height +
++                distance_get_pixel(lv->spacing, ROFI_ORIENTATION_VERTICAL));
++    RofiDistance max = rofi_theme_get_distance(WIDGET(lv), "max-height", 0);
++    lv->variable.max_height =
++        distance_get_pixel(max, ROFI_ORIENTATION_VERTICAL);
++    if (lv->variable.max_height <= 0) {
++      lv->variable.max_height = rows;
++    }
++  }
+   return lv;
+ }
+ 
++void listview_set_extra_callback(listview *lv, listview_extra_callback cb) {
++  if (lv) {
++    lv->extra_callback = cb;
++  }
++}
++
+ /**
+  * Navigation commands.
+  */
+@@ -1043,10 +1296,12 @@ static void listview_nav_page_prev_int(listview *lv) {
+     return;
+   }
+ 
+-  if (lv->selected < lv->max_elements) {
++  unsigned int page = lv->variable.enabled ? MAX(2, lv->variable.drawn) - 1
++                                           : lv->max_elements;
++  if (lv->selected < page) {
+     lv->selected = 0;
+   } else {
+-    lv->selected -= (lv->max_elements);
++    lv->selected -= page;
+   }
+   if (lv->sc_callback) {
+     lv->sc_callback(lv, lv->selected, lv->sc_udata);
+@@ -1071,7 +1326,8 @@ static void listview_nav_page_next_int(listview *lv) {
+     widget_queue_redraw(WIDGET(lv));
+     return;
+   }
+-  lv->selected += (lv->max_elements);
++  lv->selected += lv->variable.enabled ? MAX(2, lv->variable.drawn) - 1
++                                       : lv->max_elements;
+   if (lv->selected >= lv->req_elements) {
+     lv->selected = lv->req_elements - 1;
+   }
+@@ -1102,17 +1358,32 @@ void listview_nav_page_next(listview *lv) {
+   }
+ }
+ 
+-static int listview_get_desired_height(widget *wid,
+-                                       G_GNUC_UNUSED const int width) {
++static int listview_get_desired_height(widget *wid, const int width) {
+   listview *lv = (listview *)wid;
+   if (lv == NULL || lv->widget.enabled == FALSE) {
+     return 0;
+   }
+   int spacing = distance_get_pixel(lv->spacing, ROFI_ORIENTATION_VERTICAL);
++  if (lv->variable.enabled) {
++    int row_width = variable_row_width(lv, width), used = 0;
++    for (unsigned int i = 0;
++         i < lv->req_elements && used - spacing < lv->variable.max_height;
++         i++) {
++      used += variable_height(lv, i, row_width) + spacing;
++    }
++    return used == 0 ? 0
++                     : MIN(used - spacing, lv->variable.max_height) +
++                           widget_padding_get_padding_height(WIDGET(lv));
++  }
+   int h = lv->menu_lines;
+   if (!(lv->fixed_num_lines)) {
+     if (lv->dynamic) {
+-      h = MIN(lv->menu_lines, lv->req_elements);
++      unsigned int rows = lv->req_elements;
++      if (lv->pack_direction == ROFI_ORIENTATION_HORIZONTAL &&
++          lv->menu_columns > 1) {
++        rows = (rows + lv->menu_columns - 1) / lv->menu_columns;
++      }
++      h = MIN(lv->menu_lines, rows);
+     } else {
+       h = MIN(lv->menu_lines, lv->max_displayed_lines);
+     }
+diff --git a/source/widgets/textbox.c b/source/widgets/textbox.c
+index 7cd4619..0aed073 100644
+--- a/source/widgets/textbox.c
++++ b/source/widgets/textbox.c
+@@ -88,8 +88,11 @@ static int textbox_get_desired_height(widget *wid, const int width) {
+       tb->layout,
+       PANGO_SCALE * (width - widget_padding_get_padding_width(WIDGET(tb))));
+ 
+-  int height =
+-      textbox_get_estimated_height(tb, pango_layout_get_line_count(tb->layout));
++  // The font of the widget says little about text with other sizes in it.
++  int height = tb->max_height > 0
++                   ? textbox_get_height(tb)
++                   : textbox_get_estimated_height(
++                         tb, pango_layout_get_line_count(tb->layout));
+   pango_layout_set_width(tb->layout, old_width);
+   return height;
+ }
+@@ -230,6 +233,15 @@ textbox *textbox_create(widget *parent, WidgetType type, const char *name,
+     pango_layout_set_wrap(tb->layout, PANGO_WRAP_WORD_CHAR);
+   }
+ 
++  RofiDistance limit = rofi_theme_get_distance(WIDGET(tb), "max-width", 0);
++  tb->max_width = distance_get_pixel(limit, ROFI_ORIENTATION_HORIZONTAL);
++  limit = rofi_theme_get_distance(WIDGET(tb), "max-height", 0);
++  tb->max_height = distance_get_pixel(limit, ROFI_ORIENTATION_VERTICAL);
++  if (tb->max_height > 0) {
++    pango_layout_set_wrap(tb->layout, PANGO_WRAP_WORD_CHAR);
++    pango_layout_set_height(tb->layout, PANGO_SCALE * tb->max_height);
++  }
++
+   // Allow overriding of markup.
+   if (rofi_theme_get_boolean(WIDGET(tb), "markup",
+                              (tb->flags & TB_MARKUP) == TB_MARKUP)) {
+@@ -1144,7 +1156,8 @@ int textbox_get_desired_width(widget *wid, G_GNUC_UNUSED const int height) {
+   int width = textbox_get_font_width(tb);
+   // Restore.
+   pango_layout_set_width(tb->layout, old_width);
+-  return width + padding;
++  width += padding;
++  return tb->max_width > 0 ? MIN(tb->max_width, width) : width;
+ }
+ 
+ void textbox_set_ellipsize(textbox *tb, PangoEllipsizeMode mode) {

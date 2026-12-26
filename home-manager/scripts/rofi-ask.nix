@@ -1,7 +1,13 @@
 /*
 Typed Rofi `-modi` front end for hey-computer (`SUPER + a`, `rofi-launch ask`) on
 Linux. macOS has the app's own prompt (`helpers.heyComputerViewer --ask`).
-Matches `rofi-calculator`'s minimalist single-bar layout (no initial rows).
+Only a search field, with what the question is about below it and Computer in a
+pose that fits (views/ask.nix). The environment says more about the question:
+- `HEY_COMPUTER_REPLY_TO`, `HEY_COMPUTER_INTERRUPT=1`, `HEY_COMPUTER_PROJECT`,
+  `HEY_COMPUTER_ATTACH_FILE` and `HEY_COMPUTER_ATTACH_IMAGE`
+- `HEY_COMPUTER_PROMPT_PREFIX`: the placeholder, `HEY_COMPUTER_CONTEXT`: comes
+  first in the line below, `HEY_COMPUTER_POSE`: name of the pose
+- `HEY_COMPUTER_DEFAULT_{PROMPT,LABEL,HINT}`: a question to choose
 Supports composable prefixes in any order:
 - `! ` or `/new `     -> `ask --new` (fresh conversation)
 - `/deep ` or `/d `   -> `ask --profile deep`
@@ -38,6 +44,8 @@ in {
       # bash
       ''
         ${helpers.rofiPlaceholder}
+        ${helpers.rofiRows}
+        ${helpers.rofiQuestion}
 
         parse_attach_list() {
           local raw="$1"
@@ -71,93 +79,99 @@ in {
         fi
         attach_count=$(( ''${#attach_files[@]} + ''${#attach_images[@]} ))
 
-        # Initial invocation: emit dynamic placeholder + optional top message banner
-        # (zero rows, like calc, unless HEY_COMPUTER_DEFAULT_PROMPT provides a 1-row Enter default).
+        # Initial invocation: the search field, and one row with the default question
         if [ "$retv" -eq 0 ]; then
-          prompt_prefix="''${HEY_COMPUTER_PROMPT_PREFIX:-}"
-          default_prompt="''${HEY_COMPUTER_DEFAULT_PROMPT:-}"
-          default_label="''${HEY_COMPUTER_DEFAULT_LABEL:-Overview (press Enter)}"
-          placeholder="${hcCopy.askPlaceholder}"
-          mesg=""
-          if status_json=$(${heyComputer} status --json 2>/dev/null); then
-            if mapfile -t parsed_lines < <(jq -r \
-              --arg prompt_prefix "$prompt_prefix" \
-              --arg reply_to "$reply_to" \
-              --arg project "$project" \
-              --arg interrupt_env "$interrupt_env" \
-              --argjson attach_count "$attach_count" '
-              (((.active_threads // []) | length) + (.queued_threads // 0)) as $active_count
-              | (.needs_attention_count // 0) as $needs_att
-              | (
-                if $prompt_prefix != "" then
-                  $prompt_prefix
-                elif $reply_to != "" then
-                  if $interrupt_env == "1" then "Steer #\($reply_to)…"
-                  else "Reply to #\($reply_to)…"
-                  end
-                elif $attach_count == 1 then
-                  "${hcCopy.ask} about 1 attachment…"
-                elif $attach_count > 1 then
-                  "${hcCopy.ask} about \($attach_count) attachments…"
-                else
-                  "${hcCopy.askPlaceholder}"
-                end
-              ) as $placeholder
-              | (
-                  [
-                    (if $project != "" then "Project: \($project)" else empty end),
-                    (
-                      if .agent == "down" then "Offline"
-                      elif .agent == "locked" then "Keyring locked"
-                      elif .agent == "starting" then "Starting…"
-                      else empty
-                      end
-                    ),
-                    (if $active_count > 0 then "\($active_count) active" else empty end),
-                    (if $needs_att > 0 then "\($needs_att) ${hcCopy.needsInputBadge}" else empty end),
-                    (if (.speak // false) == true then "Spoken answers: ON" else empty end),
-                    (
-                      if .agent != "down" then
-                        if $reply_to != "" then "/steer · /deep · /fast · /carbon"
-                        else "/deep · /fast · /carbon · !new · /speak"
-                        end
-                      else empty
-                      end
-                    )
-                  ]
-                  | join(" • ")
-                ) as $mesg
-              | $placeholder, $mesg
-            ' <<<"$status_json" 2>/dev/null) && [ "''${#parsed_lines[@]}" -ge 1 ] && [ -n "''${parsed_lines[0]}" ]; then
-              placeholder="''${parsed_lines[0]}"
-              mesg="''${parsed_lines[1]:-}"
-            fi
-          else
-            if [ -n "$prompt_prefix" ]; then
-              placeholder="$prompt_prefix"
+          placeholder="''${HEY_COMPUTER_PROMPT_PREFIX:-}"
+          if [ -z "$placeholder" ]; then
+            if [ -n "$reply_to" ] && [ "$interrupt_env" = "1" ]; then
+              placeholder="Steer #''${reply_to}…"
             elif [ -n "$reply_to" ]; then
-              if [ "$interrupt_env" = "1" ]; then
-                placeholder="Steer #''${reply_to}…"
-              else
-                placeholder="Reply to #''${reply_to}…"
-              fi
+              placeholder="Reply to #''${reply_to}…"
             elif [ "$attach_count" -eq 1 ]; then
               placeholder="${hcCopy.ask} about 1 attachment…"
             elif [ "$attach_count" -gt 1 ]; then
               placeholder="${hcCopy.ask} about ''${attach_count} attachments…"
-            fi
-            if [ -n "$project" ]; then
-              mesg="Project: ''${project} • Offline"
             else
-              mesg="Offline"
+              placeholder="${hcCopy.askPlaceholder}"
             fi
+          fi
+
+          # Two lines: the state of the daemon, and what is going on
+          agent="down"
+          news=""
+          if status_json=$(${heyComputer} status --json 2>/dev/null); then
+            mapfile -t parsed_lines < <(jq -r '
+              (((.active_threads // []) | length) + (.queued_threads // 0)) as $active_count
+              | (.needs_attention_count // 0) as $needs_att
+              | (.agent // "ready"),
+                ([
+                  (if $active_count > 0 then "\($active_count) active" else empty end),
+                  (if $needs_att > 0 then "\($needs_att) ${hcCopy.needsInputBadge}" else empty end),
+                  (if (.speak // false) == true then "Spoken answers on" else empty end)
+                ] | join(" · "))
+            ' <<<"$status_json" 2>/dev/null || true)
+            agent="''${parsed_lines[0]:-ready}"
+            news="''${parsed_lines[1]:-}"
+          fi
+
+          pose="''${HEY_COMPUTER_POSE:-}"
+          if [ -z "$pose" ]; then
+            pose="default"
+            if [ -n "$project" ] || [ "$attach_count" -gt 0 ]; then
+              pose="with-notebook"
+            fi
+          fi
+          commands="/deep · /fast · /carbon · /new · /speak"
+          if [ -n "$reply_to" ]; then
+            commands="/steer · /deep · /fast · /carbon"
+            pose="with-microphone"
+            [ "$interrupt_env" != "1" ] || pose="sending"
+          fi
+          agent_label=""
+          case "$agent" in
+            down)
+              agent_label="Offline"
+              commands=""
+              pose="sleepy"
+              ;;
+            locked)
+              agent_label="Keyring locked"
+              pose="with-shield"
+              ;;
+            starting) agent_label="Starting…" ;;
+          esac
+
+          context=""
+          for part in "$agent_label" "''${HEY_COMPUTER_CONTEXT:-}" "''${project:+Project: $project}" "$news"; do
+            [ -z "$part" ] || context+="''${context:+ · }$part"
+          done
+
+          # It is one line
+          if [ $((''${#context} + ''${#commands})) -gt 78 ]; then
+            commands=""
+          fi
+          if [ "''${#context}" -gt 78 ]; then
+            context="''${context:0:77}…"
+          fi
+
+          if [ -n "''${HEY_COMPUTER_DEFAULT_PROMPT:-}" ]; then
+            ${helpers.rofiLayout "ask-offer"}
+          elif [ -n "$reply_to" ]; then
+            ${helpers.rofiLayout "ask-reply"}
+          else
+            ${helpers.rofiLayout "ask"}
           fi
           set_placeholder "$placeholder"
-          if [ -n "$mesg" ]; then
-            set_message "$mesg"
-          fi
-          if [ -n "$default_prompt" ]; then
-            printf '%s\0info\037__hc_default__\n' "$default_label"
+          printf '\000theme\037pose { background-image: @pose-%s; }\n' "$pose"
+          case "$agent" in
+            down | locked)
+              printf '\000theme\037inputbar { background-color: @surface-container-high; } picture { background-image: @cookie9-off; } entry { text-color: @on-surface-variant; placeholder-color: @on-surface-variant; } textbox { text-color: @on-surface-variant; }\n'
+              ;;
+          esac
+          printf "\000message\037<b>%s</b><span alpha='75%%'>%s</span>\n" \
+            "$(pango_escape "$context")" "$(pango_escape "''${context:+''${commands:+ · }}$commands")"
+          if [ -n "''${HEY_COMPUTER_DEFAULT_PROMPT:-}" ]; then
+            rofi_action ask "''${HEY_COMPUTER_DEFAULT_LABEL:-Overview}" "''${HEY_COMPUTER_DEFAULT_HINT:-}" __hc_default__
           fi
           exit 0
         fi

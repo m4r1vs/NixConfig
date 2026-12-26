@@ -5,7 +5,20 @@
   lib,
   host,
   ...
-}: {
+}: let
+  # Cropped to the shape of a screen. Linux shows them at 338x190, also on
+  # monitors with a scale of 2
+  thumb =
+    if host.isDarwin
+    then {
+      size = "480x270";
+      suffix = ".16x9.jpg";
+    }
+    else {
+      size = "720x405";
+      suffix = ".720x405.jpg";
+    };
+in {
   rofi-wallpaper = helpers.mkScript {
     name = "rofi-wallpaper";
     runtimeInputs = [pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.imagemagick];
@@ -24,7 +37,7 @@
         case "''${filename,,}" in
           *.jpg|*.jpeg|*.png|*.webp|*.gif|*.heic)
             display_name=$(printf '%s' "$filename" | sed -E 's/\.[^.]+$//; s/[_-]/ /g')
-            thumb="$THUMB_DIR/$filename.16x9.jpg"
+            thumb="$THUMB_DIR/$filename${thumb.suffix}"
             FILES+=("$filename")
             NAMES+=("$display_name")
             THUMBS+=("$thumb")
@@ -48,9 +61,9 @@
         printf '%s\0' "''${MISSING[@]}" | THUMB_DIR="$THUMB_DIR" xargs -0 -n 1 -P "$jobs" \
           ${pkgs.runtimeShell} -c '
             src="$1"
-            out="$THUMB_DIR/$(basename "$src").16x9.jpg"
+            out="$THUMB_DIR/$(basename "$src")${thumb.suffix}"
             tmp=$(mktemp "$THUMB_DIR/.thumb.XXXXXX") || exit 0
-            if magick -quiet -define jpeg:size=960x540 "''${src}[0]" -auto-orient -thumbnail "480x270^" -gravity center -extent 480x270 -quality 85 "jpg:$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+            if magick -quiet -define jpeg:size=1440x810 "''${src}[0]" -auto-orient -thumbnail "${thumb.size}^" -gravity center -extent ${thumb.size} -quality 85 "jpg:$tmp" 2>/dev/null && [ -s "$tmp" ]; then
               mv -f "$tmp" "$out"
             else
               rm -f "$tmp"
@@ -62,11 +75,20 @@
       for thumb in "$THUMB_DIR"/*.jpg; do
         [ -e "$thumb" ] || continue
         base=$(basename "$thumb")
-        if [ ! -f "$WALLPAPER_DIR/''${base%.16x9.jpg}" ]; then
+        if [ ! -f "$WALLPAPER_DIR/''${base%${thumb.suffix}}" ]; then
           rm -f "$thumb" || true
         fi
       done
 
+      ${lib.optionalString (!host.isDarwin) ''
+        ${helpers.rofiView "wallpaper"}
+        # Marks the current wallpaper
+        active=()
+        current=$(basename "$(readlink "$HOME/.active_wallpaper.jpg" || true)")
+        for i in "''${!FILES[@]}"; do
+          [ "''${FILES[$i]}" != "$current" ] || active=(-a "$i")
+        done
+      ''}
       CHOICE_INDEX=$(
         for i in "''${!FILES[@]}"; do
           icon="''${THUMBS[$i]}"
@@ -77,7 +99,11 @@
         done | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Wallpaper" \
           -format i \
           -show-icons \
-          -theme-str "mainbox { padding: 15% 25%; } listview { dynamic: true; columns: 3; lines: 4; spacing: 20px; layout: vertical; flow: horizontal; } element { orientation: vertical; padding: 10px; } element-icon { size: 200px; } element-text { enabled: true; horizontal-align: 0.5; } icon-current-entry { enabled: false; } inputbar { padding: 0 0 20px 0; }" || true
+          ${
+        if host.isDarwin
+        then ''-theme-str "mainbox { padding: 15% 25%; } listview { dynamic: true; columns: 3; lines: 4; spacing: 20px; layout: vertical; flow: horizontal; } element { orientation: vertical; padding: 10px; } element-icon { size: 200px; } element-text { enabled: true; horizontal-align: 0.5; } icon-current-entry { enabled: false; } inputbar { padding: 0 0 20px 0; }"''
+        else ''"''${rofi_view[@]}" "''${active[@]}"''
+      } || true
       )
 
       if [[ -z "$CHOICE_INDEX" || ! "$CHOICE_INDEX" =~ ^[0-9]+$ || "$CHOICE_INDEX" -ge "''${#FILES[@]}" ]]; then

@@ -57,6 +57,7 @@ def get_bins() -> Dict[str, str]:
         "browser_ctl": _env_bin("REMARKABLE_BROWSER_CTL", "nixos-browser-ctl"),
         "clipboard_paste": os.environ.get("REMARKABLE_CLIPBOARD_PASTE", ""),
         "rofi": os.environ.get("REMARKABLE_ROFI", ""),
+        "rofi_view_args": os.environ.get("REMARKABLE_ROFI_VIEW_ARGS", ""),
         "notify": os.environ.get("REMARKABLE_NOTIFY", ""),
         "icon_notebook": os.environ.get("REMARKABLE_ICON_NOTEBOOK", ""),
         "icon_panicked": os.environ.get("REMARKABLE_ICON_PANICKED", ""),
@@ -487,6 +488,17 @@ def prompt_url_rofi(suggested_url: Optional[str] = None) -> Optional[str]:
     if suggested_url:
         options.append(suggested_url)
         mesg = "Press Enter to send clipboard URL, or type/paste another URL"
+    if bins["rofi_view_args"]:
+        # The same views as in rofi-remarkable
+        view, mesg, rows = "remarkable-url-note", "No page is open in the browser • The article becomes a PDF", ""
+        if suggested_url:
+            view, mesg = "remarkable-url", "No page is open in the browser • From the clipboard, or type another one"
+            rows = f"{suggested_url}\0glyph\x1f󰌷"
+        try:
+            look = subprocess.run([bins["rofi_view_args"], view], capture_output=True, text=True, check=False)
+        except OSError:
+            return None
+        return _ask_rofi([rofi, "-dmenu", "-i", *look.stdout.splitlines(), "-mesg", mesg], rows)
     theme_parts = [
         'entry { placeholder: "https://..."; }',
         "window { width: 38em; }",
@@ -506,10 +518,14 @@ def prompt_url_rofi(suggested_url: Optional[str] = None) -> Optional[str]:
         "-theme-str",
         "\n".join(theme_parts),
     ]
+    return _ask_rofi(cmd, "\n".join(options))
+
+
+def _ask_rofi(cmd: List[str], rows: str) -> Optional[str]:
     try:
         res = subprocess.run(
             cmd,
-            input="\n".join(options),
+            input=rows,
             capture_output=True,
             text=True,
             check=False,
