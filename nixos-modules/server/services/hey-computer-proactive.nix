@@ -691,6 +691,7 @@
            - ONLY when `news_items`, `local_news_items`, or `longread_items` is non-empty.
            - Write **2–4 flowing narrative paragraphs** (not a bullet-by-bullet headline list!) covering what's happening in Hamburg, Germany, Europe/world, and tech, weaving **verbatim inline Markdown links** (`[natural anchor](<exact-url>)`) directly into the prose. Never call `defuddle` or `hey-computer browser`.
            - **Zero repeats, real updates:** Never re-cover a story already mentioned in `previous_briefs`; if an ongoing story moved forward, write it explicitly as an update to yesterday's brief.
+           - **Personal relevance (subtle):** Give light priority to stories touching regions, places, or topics Marius has personal ties to (from your memory — e.g. family roots, hometowns, or ongoing interests), adding a brief natural connection only when it genuinely fits.
            - **Always recommend 1–3 standout longer reads** from `longread_items` woven into the prose (1–2 on workdays; on days off expand the news & reading section slightly in scope and feature 2–3 great longer reads, leaning toward *The New York Times* alongside standout tech/culture essays).
          - **Radio (NO `## Radio Today` section — strictly optional inline seasoning):**
            - NEVER create a `## Radio Today` heading or schedule list.
@@ -1394,6 +1395,7 @@
               fi
               ensure_newsboat_urls
               NEWSBOAT_CTL_BIN="$NEWSBOAT_CTL_BIN" NEWS_SEEN_FILE="$NEWS_SEEN" \
+                NEWS_PRIORITY_MEMORY_FILES="$HEY_COMPUTER_STATE_DIR/memory.md" \
                 timeout 12s ${pkgs.python3}/bin/python3 ${localNewsScript} \
                   --mode "$mode" --date "$target_date" 2>/dev/null \
                 || printf 'news_mode: %s\nnews_status: unavailable\n' "$mode"
@@ -2058,6 +2060,7 @@
               shift
               ensure_newsboat_urls
               NEWSBOAT_CTL_BIN="$NEWSBOAT_CTL_BIN" NEWS_SEEN_FILE="$NEWS_SEEN" \
+                NEWS_PRIORITY_MEMORY_FILES="$HEY_COMPUTER_STATE_DIR/memory.md" \
                 exec ${pkgs.python3}/bin/python3 ${localNewsScript} "$@"
               ;;
             radio-schedule)

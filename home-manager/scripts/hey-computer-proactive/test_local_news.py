@@ -65,6 +65,7 @@ class TestLocalNewsMultiSource(unittest.TestCase):
         as_json: bool = True,
         extra_seen: dict[str, str] | None = None,
         target_date: str | None = None,
+        priority_memory_text: str | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], Path]:
         tmpdir = Path(tempfile.mkdtemp(prefix="test-local-news-"))
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(tmpdir)], check=False))
@@ -77,6 +78,11 @@ class TestLocalNewsMultiSource(unittest.TestCase):
         seen_file = tmpdir / "news-seen.json"
         if extra_seen is not None:
             seen_file.write_text(json.dumps({"version": 1, "urls": extra_seen}), encoding="utf-8")
+        mem_paths = ""
+        if priority_memory_text is not None:
+            mem_file = tmpdir / "memory.md"
+            mem_file.write_text(priority_memory_text, encoding="utf-8")
+            mem_paths = str(mem_file)
 
         env = os.environ.copy()
         env.update(
@@ -86,6 +92,8 @@ class TestLocalNewsMultiSource(unittest.TestCase):
                 "NEWS_SEEN_FILE": str(seen_file),
                 "NEWSBOAT_CTL_BIN": "",
                 "NEWSBOAT_TZ": "Europe/Berlin",
+                "NEWS_PRIORITY_KEYWORDS": "",
+                "NEWS_PRIORITY_MEMORY_FILES": mem_paths,
             }
         )
         cmd = [
@@ -399,6 +407,56 @@ class TestLocalNewsMultiSource(unittest.TestCase):
         self.assertIn("local_news_items:\n- [NDR Hamburg |", out)
         self.assertIn("news_items:\n- [", out)
         self.assertIn("longread_items:\n- [", out)
+
+    def test_priority_memory_boosts_personal_region_gently(self) -> None:
+        dlf = "https://www.deutschlandfunk.de/nachrichten-100.rss"
+        gdn = "https://www.theguardian.com/international/rss"
+        nyt = "https://rss.nytimes.com/services/xml/rss/nyt/Europe.xml"
+        urls_text = "\n".join(
+            [
+                f'{dlf} "~Deutschlandfunk" news',
+                f'{gdn} "~The Guardian" news',
+                f'{nyt} "~NYT: Europe" nyt news europe',
+            ]
+        )
+        feeds = [
+            (dlf, "Deutschlandfunk"),
+            (gdn, "The Guardian"),
+            (nyt, "NYT: Europe"),
+        ]
+        t = self.now_ts
+        items = [
+            # Newer generic stories that would normally crowd out older items in DLF/Guardian/NYT
+            ("Bundestag berät über Haushalt", "https://www.deutschlandfunk.de/haushalt-1.html", dlf, t - 100, "Debatte in Berlin."),
+            ("Bahn kündigt Fahrplanänderung an", "https://www.deutschlandfunk.de/bahn-2.html", dlf, t - 200, "Neue Verbindungen."),
+            ("UK inflation slows modestly", "https://www.theguardian.com/uk-inflation-1", gdn, t - 150, "Latest economic data."),
+            ("Global shipping lanes adjust", "https://www.theguardian.com/shipping-2", gdn, t - 250, "Trade update."),
+            ("Paris transit union schedules talks", "https://www.nytimes.com/2026/12/26/world/europe/paris-1.html", nyt, t - 120, "Negotiations set."),
+            ("Spain energy grid hits milestone", "https://www.nytimes.com/2026/12/26/world/europe/spain-2.html", nyt, t - 220, "Solar output rises."),
+            # Older personally relevant stories across 3 outlets (should boost max 2, 1 per outlet)
+            ("Reaktionen auf neue Nordbahn-Strecke im Norden", "https://www.deutschlandfunk.de/nordbahn-1.html", dlf, t - 6000, "Verkehrsprojekt startet."),
+            ("Nordic ferry route adds electric vessels", "https://www.theguardian.com/nordic-ferry", gdn, t - 6200, "Baltic crossing update."),
+            ("Lisbon coastal tram line restores historic route", "https://www.nytimes.com/2026/12/26/world/europe/lisbon-tram.html", nyt, t - 6500, "City transit revival."),
+        ]
+        memory_text = "- News interests: Nordbahn, Nordic, Lisbon\n"
+
+        proc, _ = self._run_cli(
+            urls_text,
+            feeds,
+            items,
+            mode="workday",
+            as_json=True,
+            priority_memory_text=memory_text,
+        )
+        payload = json.loads(proc.stdout)
+        news_urls = [it["url"] for it in payload["news_items"]]
+
+        # Top 2 boosted items (DLF Nordbahn + Guardian Nordic) promoted to front; 3rd capped gently
+        self.assertEqual(news_urls[0], "https://www.deutschlandfunk.de/nordbahn-1.html")
+        self.assertEqual(news_urls[1], "https://www.theguardian.com/nordic-ferry")
+        # Each boosted outlet stays capped at max_per_outlet=2 (so DLF has 1 boosted + 1 regular, not 3)
+        dlf_count = sum(1 for it in payload["news_items"] if it["feed_url"] == dlf)
+        self.assertEqual(dlf_count, 2)
 
 
 if __name__ == "__main__":

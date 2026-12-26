@@ -1328,7 +1328,9 @@ in {
                   if [ "$workday_status" = "day_off" ]; then
                     mode="day_off"
                   fi
+                  local mem_file="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/memory.md"
                   NEWSBOAT_CTL_BIN="$NEWSBOAT_CTL_BIN" NEWS_SEEN_FILE="$NEWS_SEEN" \
+                    NEWS_PRIORITY_MEMORY_FILES="$mem_file" \
                     timeout 12s ${pkgs.python3}/bin/python3 ${localNewsScript} \
                       --mode "$mode" --date "$target_date" 2>/dev/null \
                     || printf 'news_mode: %s\nnews_status: unavailable\n' "$mode"
@@ -1386,7 +1388,9 @@ in {
                 }
 
                 cmd_local_news() {
+                  local mem_file="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/memory.md"
                   NEWSBOAT_CTL_BIN="$NEWSBOAT_CTL_BIN" NEWS_SEEN_FILE="$NEWS_SEEN" \
+                    NEWS_PRIORITY_MEMORY_FILES="$mem_file" \
                     exec ${pkgs.python3}/bin/python3 ${localNewsScript} "$@"
                 }
 

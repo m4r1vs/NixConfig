@@ -59,6 +59,10 @@ PAYWALL_DOMAINS = (
 )
 WEEKEND_TAGS = {"weekend", "longread", "music-reads"}
 SECOND_LEVEL_TLDS = {"co", "com", "org", "net", "gov", "ac"}
+NEWS_INTERESTS_LINE_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:\*\*)?news\s+(?:interests|topics|boost)(?:\*\*)?\s*:\s*(.+)$",
+    re.IGNORECASE,
+)
 TRACKING_QS = {
     "utm_source",
     "utm_medium",
@@ -370,6 +374,54 @@ def fetch_rss_fallback(feeds):
     return collected
 
 
+def load_priority_patterns():
+    """Load optional personal region/topic boost terms from env and memory files."""
+    terms = []
+    seen = set()
+
+    def add_raw(raw):
+        for part in re.split(r"[,;/|]+", raw or ""):
+            cleaned = re.sub(r"[*_`\"']", "", part).strip()
+            low = cleaned.lower()
+            if len(low) >= 3 and low not in seen:
+                seen.add(low)
+                terms.append(cleaned)
+
+    add_raw(os.environ.get("NEWS_PRIORITY_KEYWORDS", ""))
+
+    mem_env = os.environ.get("NEWS_PRIORITY_MEMORY_FILES")
+    if mem_env is None:
+        state_root = os.environ.get("HEY_COMPUTER_STATE_DIR") or os.path.join(XDG_STATE_HOME, "hey-computer")
+        mem_paths = [os.path.join(state_root, "memory.md")]
+    else:
+        mem_paths = [p.strip() for p in mem_env.split(":") if p.strip()]
+
+    for path in mem_paths:
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    m = NEWS_INTERESTS_LINE_RE.match(line.strip())
+                    if m:
+                        add_raw(m.group(1))
+        except OSError:
+            continue
+
+    patterns = []
+    for term in terms:
+        # Prefix-tolerant word start so e.g. "Finnisch" also matches "finnische"
+        patterns.append(re.compile(r"(?<!\w)" + re.escape(term), re.IGNORECASE))
+    return patterns
+
+
+def matches_priority(entry, priority_patterns):
+    if not priority_patterns:
+        return False
+    haystack = f"{entry.get('title') or ''} {entry.get('snippet') or ''}"
+    return any(pat.search(haystack) for pat in priority_patterns)
+
+
 def select_items(
     raw_items,
     feed_map,
@@ -387,6 +439,8 @@ def select_items(
     max_per_outlet=99,
     exclude_items=None,
     now_ts=None,
+    priority_patterns=None,
+    max_boosted=0,
 ):
     now_ts = int(dt.datetime.now(TZ).timestamp()) if now_ts is None else int(now_ts)
     seen_urls = set()
@@ -450,17 +504,45 @@ def select_items(
             candidates_fallback.append(entry)
 
     pool = candidates_primary if len(candidates_primary) >= 3 or not candidates_fallback else (candidates_primary + candidates_fallback)
+
+    boosted_picks = []
+    boosted_urls = set()
+    boosted_feed_counts = {}
+    boosted_outlet_counts = {}
+    if priority_patterns and max_boosted > 0:
+        cap = min(max_boosted, max_items)
+        for entry in pool:
+            if len(boosted_picks) >= cap:
+                break
+            if not matches_priority(entry, priority_patterns):
+                continue
+            fu = entry["feed_url"]
+            tags = feed_map.get(fu, {}).get("tags", set())
+            okey = feed_outlet_key(fu, tags)
+            # At most one boosted pick per outlet so one source never crowds the brief
+            if boosted_outlet_counts.get(okey, 0) >= 1:
+                continue
+            boosted_picks.append(entry)
+            boosted_urls.add(entry["url"])
+            boosted_feed_counts[fu] = boosted_feed_counts.get(fu, 0) + 1
+            boosted_outlet_counts[okey] = boosted_outlet_counts.get(okey, 0) + 1
+
+    remaining_pool = [e for e in pool if e["url"] not in boosted_urls]
+    remaining_limit = max(0, max_items - len(boosted_picks))
+    if remaining_limit == 0:
+        return boosted_picks[:max_items]
     if not round_robin:
-        return pool[:max_items]
+        return boosted_picks + remaining_pool[:remaining_limit]
 
     by_feed = {}
     feed_order = []
-    for entry in pool:
+    for entry in remaining_pool:
         fu = entry["feed_url"]
         if fu not in by_feed:
             by_feed[fu] = []
             feed_order.append(fu)
-        if len(by_feed[fu]) < max_per_feed:
+        feed_cap = max(0, max_per_feed - boosted_feed_counts.get(fu, 0))
+        if len(by_feed[fu]) < feed_cap:
             by_feed[fu].append(entry)
 
     if ordered_feed_urls:
@@ -494,21 +576,24 @@ def select_items(
             outlet_feeds[okey].append(fu)
 
         by_outlet = {
-            okey: take_rr(outlet_feeds[okey], max_per_outlet)
+            okey: take_rr(
+                outlet_feeds[okey],
+                max(0, max_per_outlet - boosted_outlet_counts.get(okey, 0)),
+            )
             for okey in outlet_order
         }
         out = []
-        while len(out) < max_items:
+        while len(out) < remaining_limit:
             progressed = False
             for okey in outlet_order:
                 if by_outlet.get(okey):
                     out.append(by_outlet[okey].pop(0))
                     progressed = True
-                    if len(out) >= max_items:
+                    if len(out) >= remaining_limit:
                         break
             if not progressed:
                 break
-        return out
+        return boosted_picks + out
 
     if prefer_nyt:
         nyt_feeds = [fu for fu in feed_order if "nyt" in feed_map.get(fu, {}).get("tags", set())]
@@ -524,16 +609,16 @@ def select_items(
                 if fu not in nyt_feeds and fu not in music_feeds
             ]
             selected = (
-                take_rr(nyt_feeds, min(5, max_items))
-                + take_rr(other_feeds, min(1, max(0, max_items - 5)))
-                + take_rr(music_feeds, min(1, max(0, max_items - 6)))
+                take_rr(nyt_feeds, min(5, remaining_limit))
+                + take_rr(other_feeds, min(1, max(0, remaining_limit - 5)))
+                + take_rr(music_feeds, min(1, max(0, remaining_limit - 6)))
             )
-            if len(selected) < max_items:
+            if len(selected) < remaining_limit:
                 selected.extend(
-                    take_rr(nyt_feeds + other_feeds + music_feeds, max_items - len(selected))
+                    take_rr(nyt_feeds + other_feeds + music_feeds, remaining_limit - len(selected))
                 )
-            return selected
-    return take_rr(feed_order, max_items)
+            return boosted_picks + selected
+    return boosted_picks + take_rr(feed_order, remaining_limit)
 
 
 def format_line(item):
@@ -584,6 +669,7 @@ def main():
         raw_items = fetch_rss_fallback(target_feeds)
 
     seen = load_seen(target_date)
+    priority_patterns = load_priority_patterns()
     local_urls = {f["url"] for f in local_feeds}
     news_urls = {f["url"] for f in news_feeds}
     longread_urls = {f["url"] for f in longread_feeds}
@@ -624,6 +710,8 @@ def main():
             balance_by_outlet=True,
             max_per_outlet=2,
             exclude_items=local_selected,
+            priority_patterns=priority_patterns,
+            max_boosted=2,
         )
 
     if news_urls and not news_selected and local_raw:
@@ -663,6 +751,8 @@ def main():
             ordered_feed_urls=[f["url"] for f in longread_feeds],
             prefer_nyt=True,
             exclude_items=local_emitted + news_emitted,
+            priority_patterns=priority_patterns,
+            max_boosted=1,
         )
 
     longread_lines = bound_lines(longread_selected, 2800 if args.mode == "day_off" else 1600)
