@@ -96,6 +96,7 @@ def _normalize_issue(raw: dict) -> dict | None:
     return {
         "id": ident,
         "title": title,
+        "url": str(raw.get("url") or "").strip(),
         "state": state_str,
         "priority": prio_str,
         "project": project_str,
@@ -215,6 +216,7 @@ def compute_diff(today_issues: list[dict], baseline: dict | None, baseline_date:
                 closed_or_removed.append({
                     "id": ident,
                     "title": cur["title"],
+                    "url": cur["url"],
                     "reason": f"completed ({cur['state']})",
                     "note": cur["note"],
                 })
@@ -222,6 +224,7 @@ def compute_diff(today_issues: list[dict], baseline: dict | None, baseline_date:
                 newly_assigned.append({
                     "id": ident,
                     "title": cur["title"],
+                    "url": cur["url"],
                     "state": cur["state"],
                     "priority": cur["priority"],
                     "due": cur["due"],
@@ -230,11 +233,13 @@ def compute_diff(today_issues: list[dict], baseline: dict | None, baseline_date:
             continue
 
         prev_done = _is_done_state(prev["state"])
+        issue_url = cur["url"] or prev["url"]
         if cur["state"] != prev["state"]:
             if cur_done and not prev_done:
                 closed_or_removed.append({
                     "id": ident,
                     "title": cur["title"],
+                    "url": issue_url,
                     "reason": f"{prev['state']} -> {cur['state']}",
                     "note": cur["note"],
                 })
@@ -242,6 +247,7 @@ def compute_diff(today_issues: list[dict], baseline: dict | None, baseline_date:
                 state_changed.append({
                     "id": ident,
                     "title": cur["title"],
+                    "url": issue_url,
                     "from": prev["state"],
                     "to": cur["state"],
                     "actor": cur["last_actor"],
@@ -274,6 +280,7 @@ def compute_diff(today_issues: list[dict], baseline: dict | None, baseline_date:
             updated_since_last.append({
                 "id": ident,
                 "title": cur["title"],
+                "url": issue_url,
                 "state": cur["state"],
                 "detail": "; ".join(changes),
                 "actor": cur["last_actor"],
@@ -301,6 +308,7 @@ def compute_diff(today_issues: list[dict], baseline: dict | None, baseline_date:
             quiet_blockers.append({
                 "id": ident,
                 "title": cur["title"],
+                "url": issue_url,
                 "state": cur["state"],
                 "reason": quiet_reason,
             })
@@ -314,6 +322,7 @@ def compute_diff(today_issues: list[dict], baseline: dict | None, baseline_date:
         closed_or_removed.append({
             "id": ident,
             "title": prev["title"],
+            "url": prev["url"],
             "reason": "no longer in assigned open list (closed or reassigned)",
             "note": "",
         })
@@ -342,30 +351,34 @@ def format_kv(diff: dict) -> str:
     if diff["status"] != "ok":
         return "\n".join(lines)
 
+    def _fmt_id(it: dict) -> str:
+        url = (it.get("url") or "").strip()
+        return f"[{it['id']}]({url})" if url else it["id"]
+
     lines.append("linear_changes:")
     any_change = False
     for it in diff["newly_assigned"]:
         any_change = True
         due = f", due {it['due']}" if it["due"] else ""
         note = f" — {it['note']}" if it["note"] else ""
-        lines.append(f"- [new] {it['title']} ({it['id']}, {it['state']}{due}){note}")
+        lines.append(f"- [new] {it['title']} ({_fmt_id(it)}, {it['state']}{due}){note}")
     for it in diff["state_changed"]:
         any_change = True
         who = f" by {it['actor']}" if it["actor"] else ""
         note = f" — {it['note']}" if it["note"] else ""
-        lines.append(f"- [moved] {it['title']} ({it['id']}): {it['from']} -> {it['to']}{who}{note}")
+        lines.append(f"- [moved] {it['title']} ({_fmt_id(it)}): {it['from']} -> {it['to']}{who}{note}")
     for it in diff["updated_since_last"]:
         any_change = True
         who = f" by {it['actor']}" if it["actor"] else ""
         note = f" — {it['note']}" if it["note"] else ""
-        lines.append(f"- [updated] {it['title']} ({it['id']}, {it['state']}): {it['detail']}{who}{note}")
+        lines.append(f"- [updated] {it['title']} ({_fmt_id(it)}, {it['state']}): {it['detail']}{who}{note}")
     for it in diff["closed_or_removed"]:
         any_change = True
         note = f" — {it['note']}" if it["note"] else ""
-        lines.append(f"- [closed/removed] {it['title']} ({it['id']}): {it['reason']}{note}")
+        lines.append(f"- [closed/removed] {it['title']} ({_fmt_id(it)}): {it['reason']}{note}")
     for it in diff["quiet_blockers"]:
         any_change = True
-        lines.append(f"- [quiet_blocker] {it['title']} ({it['id']}, {it['state']}): {it['reason']}")
+        lines.append(f"- [quiet_blocker] {it['title']} ({_fmt_id(it)}, {it['state']}): {it['reason']}")
     if not any_change:
         lines.append("- none (no movement since last workday brief)")
     return "\n".join(lines)

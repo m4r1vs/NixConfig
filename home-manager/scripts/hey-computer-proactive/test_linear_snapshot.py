@@ -69,7 +69,7 @@ class TestLinearSnapshot(unittest.TestCase):
             {"id": "DEV-12", "title": "Self-edited ticket", "state": "In Progress", "priority": "Medium", "updated_at": "2026-12-17T17:00:00Z", "last_actor_is_self": True},
             {"id": "DEV-13", "title": "Quiet urgent blocker", "state": "In Progress", "priority": "Urgent", "updated_at": "2026-12-08T09:00:00Z"},
             {"id": "DEV-15", "title": "Unchanged backlog item", "state": "Backlog", "priority": "Low", "updated_at": "2026-12-16T09:00:00Z"},
-            {"id": "DEV-16", "title": "Fresh assigned task", "state": "Todo", "priority": "High", "due": "2026-12-19"},
+            {"id": "DEV-16", "title": "Fresh assigned task", "url": "https://linear.app/example/issue/DEV-16", "state": "Todo", "priority": "High", "due": "2026-12-19"},
         ]
         norm_today = [self.mod._normalize_issue(x) for x in today]
         diff = self.mod.compute_diff(norm_today, baseline, "2026-12-17", "2026-12-18")
@@ -86,7 +86,7 @@ class TestLinearSnapshot(unittest.TestCase):
 
         kv = self.mod.format_kv(diff)
         self.assertIn("linear_diff_since: 2026-12-17", kv)
-        self.assertIn("- [new] Fresh assigned task (DEV-16", kv)
+        self.assertIn("- [new] Fresh assigned task ([DEV-16](https://linear.app/example/issue/DEV-16)", kv)
         self.assertIn("- [moved] API review (DEV-11): In Review -> In Progress by Kai", kv)
         self.assertIn("- [quiet_blocker] Quiet urgent blocker (DEV-13", kv)
 
