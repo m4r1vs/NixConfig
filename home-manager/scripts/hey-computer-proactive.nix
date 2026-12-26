@@ -1917,12 +1917,12 @@ in {
                   ;;
                 previous-briefs)
                   shift
-                  local db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
+                  db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
                   exec ${pkgs.python3}/bin/python3 ${previousBriefsScript} --db "$db_path" "$@"
                   ;;
                 diff-linear-snapshot)
                   shift
-                  local db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
+                  db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
                   exec ${pkgs.python3}/bin/python3 ${linearSnapshotScript} diff --state-dir "$STATE_DIR" --history-db "$db_path" "$@"
                   ;;
                 collect-tornqvist-monthly)
