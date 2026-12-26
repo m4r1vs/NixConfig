@@ -11,7 +11,7 @@ import tempfile
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 
 DEFAULT_READING_DIR = "/Reading"
@@ -407,6 +407,39 @@ def pick_files_with_yazi(start_dir: Optional[Path] = None) -> List[Path]:
         chooser_path.unlink(missing_ok=True)
 
 
+class Row(NamedTuple):
+    """A row of a menu. `icon` is a name of `rofiIcons` in scriptLib.nix."""
+
+    icon: str
+    text: str
+    hint: str = ""
+
+    def line(self) -> str:
+        """The same as `rofi_row` prints there, for rofi or for DarwinShims."""
+        icon = json.loads(os.environ.get("ROFI_REMARKABLE_ICONS") or "{}").get(self.icon) or {}
+        text, hint = (" ".join(part.split()) for part in (self.text, self.hint))
+        if sys.platform == "darwin":
+            options = {"icon": icon.get("symbol"), "color": icon.get("color"), "hint": hint}
+        else:
+            text, hint = (part.replace("&", "&amp;").replace("<", "&lt;") for part in (text, hint))
+            label = f"{icon.get('glyph', '')}   {text}"
+            if hint:
+                label += " " + os.environ.get("ROFI_REMARKABLE_HINT", "%s") % hint
+            options = {"display": label}
+        return text + "\0" + "\x1f".join(f"{key}\x1f{value}" for key, value in options.items() if value)
+
+
+MARKUP_ROWS = [] if sys.platform == "darwin" else ["-markup-rows"]
+
+
+def run_menu(rows: Sequence[Row], prompt: str, **kwargs: Any) -> Optional[int]:
+    """The index of the chosen row, whose text can contain anything."""
+    args = [*MARKUP_ROWS, "-format", "i"]
+    chosen = run_rofi([row.line() for row in rows], prompt, extra_args=args, **kwargs)
+    index = int(chosen) if chosen and chosen.isdecimal() else -1
+    return index if 0 <= index < len(rows) else None
+
+
 def run_rofi(
     options: List[str],
     prompt: str,
@@ -415,6 +448,7 @@ def run_rofi(
     placeholder: str = "Select an action...",
     width: str = "38em",
     allow_empty_list: bool = False,
+    extra_args: Sequence[str] = (),
 ) -> Optional[str]:
     bins = get_bins()
     lines = max(1, min(len(options), 12))
@@ -434,6 +468,7 @@ def run_rofi(
         prompt,
         "-theme-str",
         "\n".join(theme_parts),
+        *extra_args,
     ]
     if mesg:
         cmd.extend(["-mesg", mesg])
@@ -665,26 +700,22 @@ def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Option
                 dirs.append(p)
                 seen.add(p)
 
-    options: List[str] = []
-    label_map: Dict[str, str] = {}
-    for d in dirs:
-        suffix = " (default)" if d == default_dir else ""
-        lbl = f"󰉋  {d}{suffix}"
-        options.append(lbl)
-        label_map[lbl] = d
+    rows = [Row("folder", d, "Default" if d == default_dir else "") for d in dirs]
+    rows.append(Row("folder-new", "New / Custom Folder..."))
 
-    custom_lbl = "󰝰  New / Custom Folder..."
-    options.append(custom_lbl)
-
+    # Not by index: a folder can be typed as well
+    lines = [row.line() for row in rows]
     chosen = run_rofi(
-        options,
+        lines,
         "Destination Folder",
         mesg="Choose target folder on reMarkable Cloud",
         placeholder="Select folder...",
+        extra_args=MARKUP_ROWS,
     )
     if not chosen:
         return None
-    if chosen == custom_lbl:
+    texts = [line.split("\0")[0] for line in lines]
+    if chosen == texts[-1]:
         entered = run_rofi(
             [],
             "Remote Folder Path",
@@ -694,7 +725,7 @@ def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Option
             allow_empty_list=True,
         )
         return entered.strip() if entered else None
-    return label_map.get(chosen, chosen)
+    return dirs[texts.index(chosen)] if chosen in texts else chosen
 
 
 def cmd_send_files(cfg: RemarkableUIConfig) -> int:
@@ -806,49 +837,41 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
         return 0
 
     docs.sort(key=lambda e: str(e.get("modified_client") or ""), reverse=True)
-    options: List[str] = []
-    entry_map: Dict[str, Dict[str, Any]] = {}
+    rows = [Row("refresh", "Refresh Document List")]
     for doc in docs:
         star = "★ " if doc.get("starred") else ""
-        path = str(doc.get("path") or doc.get("name") or "")
-        lbl = f"󰈙  {star}{path}"
-        options.append(lbl)
-        entry_map[lbl] = doc
+        rows.append(Row("document", star + str(doc.get("path") or doc.get("name") or "")))
 
-    refresh_lbl = "󰑐  Refresh Document List"
-    options.insert(0, refresh_lbl)
-
-    chosen = run_rofi(
-        options,
+    chosen = run_menu(
+        rows,
         "reMarkable Library",
         mesg=f"{len(docs)} documents • Select one to download to {cfg.download_dir_display}",
         placeholder="Search reMarkable documents...",
         width="44em",
     )
-    if not chosen:
+    if chosen is None:
         return 0
-    if chosen == refresh_lbl:
+    if chosen == 0:
         if fetch_cloud_entries(force_refresh=True) is not None:
             return cmd_browse(cfg)
         return 1
 
-    doc = entry_map.get(chosen)
-    if not doc:
-        return 0
+    doc = docs[chosen - 1]
     remote_path = str(doc.get("path") or "")
 
-    mode_ann = "󰏪  Download PDF with Annotations (geta)"
-    mode_raw = "󰇚  Download Raw Document (.rmdoc)"
-    mode = run_rofi(
-        [mode_ann, mode_raw],
+    mode = run_menu(
+        [
+            Row("annotated", "Download PDF with Annotations"),
+            Row("document", "Download Raw Document", ".rmdoc"),
+        ],
         "Download Format",
         mesg=remote_path,
         placeholder="Choose format...",
         width="34em",
     )
-    if not mode:
+    if mode is None:
         return 0
-    with_annotations = mode == mode_ann
+    with_annotations = mode == 0
 
     notify(
         "Pulling from reMarkable",
@@ -974,19 +997,14 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
     browser_tab = get_live_browser_tab()
     clip_url = read_clipboard_url()
 
-    options: List[str] = []
-    actions: Dict[str, str] = {}
+    actions: List[Tuple[str, Row]] = []
 
     if stream_state:
-        t_lbl = _stream_transport_label(stream_state)
-        stream_stop_lbl = f"󰍺  Stop Screen Share ({t_lbl})"
-        options.append(stream_stop_lbl)
-        actions[stream_stop_lbl] = "stream_stop"
+        stop = Row("screen-share-stop", "Stop Screen Share", _stream_transport_label(stream_state))
+        actions.append(("stream_stop", stop))
 
     if not paired:
-        auth_top_lbl = "󰌋  Authenticate reMarkable Cloud (Pair Device)"
-        options.append(auth_top_lbl)
-        actions[auth_top_lbl] = "auth"
+        actions.append(("auth", Row("key", "Authenticate reMarkable Cloud", "Pair Device")))
 
     if browser_tab:
         title = str(browser_tab.get("title") or "").strip()
@@ -995,47 +1013,24 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
         label_body = title if title else domain
         if len(label_body) > 40:
             label_body = label_body[:37].rstrip() + "..."
-        tab_lbl = f"󰖟  Send {browser_name} Tab: {label_body}"
-        options.append(tab_lbl)
-        actions[tab_lbl] = "send_browser"
+        actions.append(("send_browser", Row("web", f"Send {browser_name} Tab: {label_body}")))
     else:
-        tab_lbl = "󰖟  Send Active Browser Tab / URL as PDF..."
-        options.append(tab_lbl)
-        actions[tab_lbl] = "send_browser"
+        actions.append(("send_browser", Row("web", "Send Active Browser Tab / URL as PDF...")))
 
     if clip_url:
         short_clip = clip_url if len(clip_url) <= 42 else clip_url[:39] + "..."
-        url_lbl = f"󰌷  Send URL (clipboard: {short_clip})"
+        actions.append(("send_url", Row("link", "Send URL", f"Clipboard: {short_clip}")))
     else:
-        url_lbl = "󰌷  Send URL (paste/type) as PDF..."
-    options.append(url_lbl)
-    actions[url_lbl] = "send_url"
+        actions.append(("send_url", Row("link", "Send URL as PDF...", "Paste or type")))
 
-    file_lbl = "󰕒  Send Local File (PDF / EPUB / Markdown via Yazi)"
-    options.append(file_lbl)
-    actions[file_lbl] = "send_files"
-
-    browse_lbl = "󰇚  Browse / Pull from reMarkable"
-    options.append(browse_lbl)
-    actions[browse_lbl] = "browse"
-
+    actions.append(("send_files", Row("upload", "Send Local File", "PDF, EPUB or Markdown via Yazi")))
+    actions.append(("browse", Row("download", "Browse / Pull from reMarkable")))
     if not stream_state:
-        stream_start_lbl = "󰍹  Share Screen"
-        options.append(stream_start_lbl)
-        actions[stream_start_lbl] = "stream_start"
-
-    open_dl_lbl = f"󰉋  Open Downloads Folder ({cfg.download_dir_display})"
-    options.append(open_dl_lbl)
-    actions[open_dl_lbl] = "open_downloads"
-
-    refresh_lbl = "󰑐  Refresh Cloud Cache"
-    options.append(refresh_lbl)
-    actions[refresh_lbl] = "refresh"
-
+        actions.append(("stream_start", Row("screen-share", "Share Screen")))
+    actions.append(("open_downloads", Row("folder", "Open Downloads Folder", cfg.download_dir_display)))
+    actions.append(("refresh", Row("refresh", "Refresh Cloud Cache")))
     if paired:
-        auth_lbl = "󰌋  Re-pair / Authenticate reMarkable Cloud"
-        options.append(auth_lbl)
-        actions[auth_lbl] = "auth"
+        actions.append(("auth", Row("key", "Re-pair / Authenticate reMarkable Cloud")))
 
     status_parts = [f"Cloud: {'Paired' if paired else 'Not paired'}"]
     if stream_state:
@@ -1051,17 +1046,17 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
         status_parts.append("Select Authenticate to pair")
     status_mesg = " • ".join(status_parts)
 
-    chosen = run_rofi(
-        options,
+    chosen = run_menu(
+        [row for _, row in actions],
         "reMarkable",
         mesg=status_mesg,
         placeholder="reMarkable actions...",
         width="42em",
     )
-    if not chosen:
+    if chosen is None:
         return 0
 
-    action = actions.get(chosen)
+    action = actions[chosen][0]
     if action == "stream_start":
         return cmd_stream_start()
     if action == "stream_stop":

@@ -24,7 +24,7 @@
 
   rofiFlags =
     if host.isDarwin
-    then ''-dmenu -i -format i -markup-rows -show-icons -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"''
+    then ''-dmenu -i -format i -show-icons -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"''
     else ''-dmenu -i -format i -markup-rows -show-icons -matching fuzzy -sort -sorting-method fzf-v2 -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"'';
 
   # On Linux, Rofi 2.x supports `\0display\x1f`, letting us:
@@ -32,15 +32,13 @@
   # 2. Prefix the displayed URL with U+2060 (Word Joiner, non-whitespace) so `fzf-v2` gives tab-name
   #    word starts `bonusBoundaryWhite` (10) while URL matches get `bonusBoundary` (8) / `Delimiter` (9),
   #    ensuring tab-name matches strictly outrank URL matches regardless of URL length.
-  # On macOS, DarwinShims strips markup internally and does not implement the `display` row option.
+  # DarwinShims shows the URL as a hint on the right instead.
   jqRowExpr =
     if host.isDarwin
     then ''
-      | (
-          ($name | esc)
-          + (if $url_short != "" then " <span weight=\u0027regular\u0027 size=\u0027small\u0027 alpha=\u002755%\u0027> " + ($url_short | esc) + "</span>" else "" end)
-        ) as $row
-      | $row + "\u0000icon\u001f" + $icon + (if $url_clean != $url_short then "\u001fmeta\u001f" + $url_clean else "" end)
+      | $name + "\u0000icon\u001f" + $icon + "\u001fcolor\u001f" + (if $icon_path != "" then "white" else "blue" end)
+        + (if $url_short != "" then "\u001fhint\u001f" + $url_short else "" end)
+        + (if $url_clean != "" then "\u001fmeta\u001f" + $url_clean else "" end)
     ''
     else ''
       | (

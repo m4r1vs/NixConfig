@@ -15,8 +15,8 @@
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
   placeholder =
     if hasHeyComputer
-    then "󰗊 Translate or rewrite text…"
-    else "󰗊 Translate text…";
+    then "Translate or rewrite text…"
+    else "Translate text…";
   mesg =
     if hasHeyComputer
     then "lang: • lang!: (${hcCopy.ai}) • polish: • slack: • formal: • casual: • short: • bullets:"
@@ -35,9 +35,9 @@ in {
     text =
       # bash
       ''
-        CLIP_LABEL="󰆏 Translate Clipboard: "
+        CLIP_LABEL="Translate Clipboard: "
         ${lib.optionalString hasHeyComputer ''
-          POLISH_CLIP_LABEL="󰏫 Polish Clipboard: "
+          POLISH_CLIP_LABEL="Polish Clipboard: "
         ''}
 
         notify_result() {
@@ -95,19 +95,22 @@ in {
         clipboard_raw=$(${helpers.clipboard.paste} 2>/dev/null || true)
         clipboard_preview=$(printf '%s' "$clipboard_raw" | tr '\r\n\t' '   ' | sed 's/[[:space:]]\{2,\}/ /g; s/^ //; s/ $//' | cut -c 1-50)
 
-        options=()
-        if [ -n "$clipboard_preview" ]; then
-          options+=("''${CLIP_LABEL}''${clipboard_preview}")
-          ${lib.optionalString hasHeyComputer ''
-          options+=("''${POLISH_CLIP_LABEL}''${clipboard_preview}")
-        ''}
-        fi
-        options+=("󰈆 Exit")
+        ${helpers.rofiRows}
 
         # Using -p "Translate" and allowing custom typing
-        chosen=$(printf '%s\n' "''${options[@]}" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "Translate" -mesg ${lib.escapeShellArg mesg} -theme-str 'entry {placeholder:"${placeholder}";} window {width: 600px;}' || true)
+        chosen=$(
+          {
+            if [ -n "$clipboard_preview" ]; then
+              rofi_row translate "''${CLIP_LABEL}''${clipboard_preview}"
+              ${lib.optionalString hasHeyComputer ''
+          rofi_row polish "''${POLISH_CLIP_LABEL}''${clipboard_preview}"
+        ''}
+            fi
+            rofi_row exit "Exit"
+          } | ${pkgs.rofi}/bin/rofi -dmenu -i ${lib.optionalString (!host.isDarwin) "-markup-rows "}-p "Translate" -mesg ${lib.escapeShellArg mesg} -theme-str 'entry {placeholder:"${placeholder}";} window {width: 600px;}' || true
+        )
 
-        if [ -z "$chosen" ] || [ "$chosen" = "󰈆 Exit" ]; then
+        if [ -z "$chosen" ] || [ "$chosen" = "Exit" ]; then
           exit 0
         fi
 

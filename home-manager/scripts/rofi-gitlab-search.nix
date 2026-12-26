@@ -37,6 +37,8 @@
         MRS_JSON="$RUNTIME_DIR/rofi_gitlab_mrs.json"
         SEL_JSON="$RUNTIME_DIR/rofi_gitlab_selected.json"
 
+        ${helpers.rofiRows}
+
         retv="''${ROFI_RETV:-0}"
         info="''${ROFI_INFO:-}"
         selection="''${1:-}"
@@ -88,13 +90,18 @@
           }
 
           {
-            fetch_mrs "assignee_username" "  " &
-            fetch_mrs "reviewer_username" "  " &
+            fetch_mrs "assignee_username" "assigned" &
+            fetch_mrs "reviewer_username" "review" &
             wait || true
           } | jq -s 'unique_by(.url)' >"$MRS_JSON" 2>/dev/null || printf '[]\n' >"$MRS_JSON"
 
           # Print to rofi
-          jq -r '.[] | "\(.label)\(.project): \(.title)\u0000info\u001f\(.url)"' "$MRS_JSON" 2>/dev/null || true
+          rofi_markup
+          jq -r '
+            ${helpers.heyComputerJq}
+            ${helpers.rofiRowJq}
+            .[] | rofi_row(.label; clean(.title); .project; .project; .url)
+          ' "$MRS_JSON" 2>/dev/null || true
           exit 0
         fi
 
@@ -212,16 +219,17 @@
               url=$(printf '%s' "$info" | tr -d '\n\r')
               jq -c --arg url "$url" 'first(.[] | select(.url == $url)) // empty' "$MRS_JSON" >"$SEL_JSON" 2>/dev/null || : >"$SEL_JSON"
             else
-              jq -c --arg txt "$selection" 'first(.[] | select($txt | contains("\(.project): \(.title)"))) // empty' "$MRS_JSON" >"$SEL_JSON" 2>/dev/null || : >"$SEL_JSON"
+              jq -c --arg txt "$selection" 'first(.[] | select(.title == $txt)) // empty' "$MRS_JSON" >"$SEL_JSON" 2>/dev/null || : >"$SEL_JSON"
             fi
 
             if [ -s "$SEL_JSON" ]; then
-              printf 'Open in GitLab\000info\037action:open\n'
-              printf 'Copy URL\000info\037action:copy-url\n'
-              printf 'Copy Branch\000info\037action:copy-branch\n'
+              rofi_markup
+              rofi_row open "Open in GitLab" "" info action:open
+              rofi_row link "Copy URL" "" info action:copy-url
+              rofi_row branch "Copy Branch" "" info action:copy-branch
               ${lib.optionalString hasHeyComputer ''
-          printf 'Summarize & Review MR\000info\037action:review\n'
-          printf 'Diagnose Failed Pipeline\000info\037action:diagnose-ci\n'
+          rofi_row review "Summarize & Review MR" "" info action:review
+          rofi_row diagnose "Diagnose Failed Pipeline" "" info action:diagnose-ci
         ''}
             fi
             exit 0

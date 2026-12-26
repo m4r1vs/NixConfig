@@ -30,6 +30,7 @@
         }
 
         ${helpers.rofiPlaceholder}
+        ${helpers.rofiRows}
         ${helpers.hueBridge {maxTime = 4;}}
         cfg_file=$(find_config)
         bridge=""
@@ -40,42 +41,49 @@
         fi
 
         fetch_state() {
-          local tmp_dir rooms_out smart_out pid_rooms pid_smart rc_rooms
+          local tmp_dir rooms_out smart_out lights_out pid_rooms pid_smart pid_lights rc_rooms
           tmp_dir=$(mktemp -d)
           rooms_out="$tmp_dir/rooms.json"
           smart_out="$tmp_dir/smart.json"
+          lights_out="$tmp_dir/lights.json"
 
           timeout 5 openhue get rooms --json >"$rooms_out" 2>/dev/null &
           pid_rooms=$!
 
           pid_smart=""
+          pid_lights=""
           if [ -n "$bridge" ] && [ -n "$api_key" ]; then
             bridge_get "smart_scene" >"$smart_out" &
             pid_smart=$!
-          else
-            printf '{"data":[]}\n' >"$smart_out"
+            bridge_get "light" >"$lights_out" &
+            pid_lights=$!
           fi
 
           rc_rooms=0
           wait "$pid_rooms" || rc_rooms=$?
-          if [ -n "$pid_smart" ]; then
-            wait "$pid_smart" || printf '{"data":[]}\n' >"$smart_out"
-          fi
+          [ -z "$pid_smart" ] || wait "$pid_smart" || true
+          [ -z "$pid_lights" ] || wait "$pid_lights" || true
 
           if [ "$rc_rooms" -ne 0 ] || [ ! -s "$rooms_out" ] || ! jq -e 'type == "array" or type == "object"' "$rooms_out" >/dev/null 2>&1; then
             rm -rf "$tmp_dir"
             return 1
           fi
 
-          if ! jq -e 'type == "object" and (.data | type == "array")' "$smart_out" >/dev/null 2>&1; then
-            printf '{"data":[]}\n' >"$smart_out"
-          fi
+          # Neither is essential
+          local out
+          for out in "$smart_out" "$lights_out"; do
+            if ! jq -e 'type == "object" and (.data | type == "array")' "$out" >/dev/null 2>&1; then
+              printf '{"data":[]}\n' >"$out"
+            fi
+          done
 
           jq -n \
             --slurpfile rooms_raw "$rooms_out" \
-            --slurpfile smart_raw "$smart_out" '
+            --slurpfile smart_raw "$smart_out" \
+            --slurpfile lights_raw "$lights_out" '
             ($rooms_raw[0] | if type == "array" then . elif type == "object" then [.] else [] end) as $rooms |
             ($smart_raw[0].data // []) as $smart |
+            ($lights_raw[0].data // []) as $lights |
             {
               rooms: (
                 $rooms
@@ -87,6 +95,19 @@
                       grouped_light_id: (.GroupedLight.Id // ""),
                       on: ((.GroupedLight.HueData.on.on // false) == true),
                       brightness: ((.GroupedLight.HueData.dimming.brightness // 0) | round),
+                      # A room contains devices, and a device has lights
+                      lights: (
+                        [$r.HueData.children[]?.rid, $r.Devices[]?.Id] as $devices
+                        | $lights
+                        | map(select(.owner.rid as $owner | $devices | index([$owner])))
+                        | map({
+                            id: .id,
+                            name: (.metadata.name // "Light"),
+                            on: (.on.on == true),
+                            brightness: (.dimming.brightness | if . == null then null else round end)
+                          })
+                        | sort_by(.name | ascii_downcase)
+                      ),
                       smart_scenes: (
                         $smart
                         | map(select((.group.rid // "") == ($r.Id // "")))
@@ -123,23 +144,26 @@
         render_setup_menu() {
           printf '\000data\037setup\n'
           printf '\000no-custom\037true\n'
+          rofi_markup
           set_placeholder "Hue setup..."
           set_message "Hue Bridge not configured • Press Enter to pair"
-          printf '󰒓  Pair Philips Hue Bridge (openhue setup)\000info\037setup\n'
+          rofi_row settings "Pair Philips Hue Bridge" "openhue setup" info setup
         }
 
         render_unreachable_menu() {
           printf '\000data\037error\n'
           printf '\000no-custom\037true\n'
+          rofi_markup
           set_placeholder "Hue Bridge..."
           set_message "Hue Bridge unreachable''${bridge:+ ($bridge)}"
-          printf '󰑐  Retry connecting to Hue Bridge\000info\037retry\n'
-          printf '󰒓  Re-run openhue setup\000info\037setup\n'
+          rofi_row refresh "Retry connecting to Hue Bridge" "" info retry
+          rofi_row settings "Re-run openhue setup" "" info setup
         }
 
         render_rooms_menu() {
           printf '\000data\037rooms\n'
           printf '\000no-custom\037true\n'
+          rofi_markup
           printf '\000keep-selection\037false\n'
           set_placeholder "Select a room..."
 
@@ -160,13 +184,9 @@
             [ -z "$id" ] && continue
             if [ "$is_on" = "true" ]; then
               any_on="true"
-              if [ -n "$active_scene" ]; then
-                printf '󰌵  %s · %s%% · %s\000info\037room:%s\n' "$name" "$bri" "$active_scene" "$id"
-              else
-                printf '󰌵  %s · %s%%\000info\037room:%s\n' "$name" "$bri" "$id"
-              fi
+              rofi_row light-on "$name" "''${bri}%''${active_scene:+ · $active_scene}" info "room:$id"
             else
-              printf '󰌶  %s · Off\000info\037room:%s\n' "$name" "$id"
+              rofi_row light-off "$name" "Off" info "room:$id"
             fi
           done < <(jq -r '
             .rooms[]
@@ -185,7 +205,7 @@
           ' "$state_file")
 
           if [ "$any_on" = "true" ]; then
-            printf '󰌶  All Lights Off\000info\037all-off\n'
+            rofi_row light-off "All Lights Off" "" info all-off
           fi
         }
 
@@ -213,6 +233,7 @@
 
           printf '\000data\037room:%s\n' "$room_id"
           printf '\000no-custom\037false\n'
+          rofi_markup
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
           set_placeholder "Select action or type brightness %..."
@@ -222,14 +243,10 @@
             else
               set_message "''${name} • ''${bri}%"
             fi
-            printf '󰌶  Turn lights off\000info\037off:%s\n' "$room_id"
+            rofi_row light-off "Turn lights off" "" info "off:$room_id"
           else
             set_message "''${name} • Off"
-            if [ -n "$default_smart" ]; then
-              printf '󰌵  Turn lights on  (%s)\000info\037on:%s\n' "$default_smart" "$room_id"
-            else
-              printf '󰌵  Turn lights on\000info\037on:%s\n' "$room_id"
-            fi
+            rofi_row light-on "Turn lights on" "$default_smart" info "on:$room_id"
           fi
 
           # Brightness +/- 10% (keeps Rofi open)
@@ -255,17 +272,17 @@
             down_hint="Off → 1%"
           fi
 
-          printf '󰃠  Brightness +10%%  (%s)\000info\037bri:%s:+10\n' "$up_hint" "$room_id"
-          printf '󰃞  Brightness −10%%  (%s)\000info\037bri:%s:-10\n' "$down_hint" "$room_id"
+          rofi_row brighter "Brightness +10%" "$up_hint" info "bri:$room_id:+10"
+          rofi_row darker "Brightness −10%" "$down_hint" info "bri:$room_id:-10"
 
           # All-day smart scenes
           local sid sname sactive
           while IFS=$'\t' read -r sid sname sactive; do
             [ -z "$sid" ] && continue
             if [ "$sactive" = "true" ] && [ "$is_on" = "true" ]; then
-              printf '󰖨  %s  (All-day · Active)\000info\037smart:%s:%s\n' "$sname" "$room_id" "$sid"
+              rofi_row all-day "$sname" "All-day · Active" info "smart:$room_id:$sid"
             else
-              printf '󰖨  %s  (All-day)\000info\037smart:%s:%s\n' "$sname" "$room_id" "$sid"
+              rofi_row all-day "$sname" "All-day" info "smart:$room_id:$sid"
             fi
           done < <(printf '%s' "$room_json" | jq -r '.smart_scenes[] | [.id, .name, (.active | tostring)] | @tsv')
 
@@ -273,13 +290,26 @@
           while IFS=$'\t' read -r sid sname sactive; do
             [ -z "$sid" ] && continue
             if [ "$sactive" = "true" ] && [ "$is_on" = "true" ]; then
-              printf '󰏘  %s  (Active)\000info\037scene:%s:%s\n' "$sname" "$room_id" "$sid"
+              rofi_row scene "$sname" "Active" info "scene:$room_id:$sid"
             else
-              printf '󰏘  %s\000info\037scene:%s:%s\n' "$sname" "$room_id" "$sid"
+              rofi_row scene "$sname" "" info "scene:$room_id:$sid"
             fi
           done < <(printf '%s' "$room_json" | jq -r '.scenes[] | [.id, .name, (.active | tostring)] | @tsv')
 
-          printf '󰌍  Back\000info\037back\n'
+          # Every light by itself. Choosing one switches it and keeps the menu open
+          local lid lname lon lbri
+          while IFS=$'\t' read -r lid lname lon lbri; do
+            [ -z "$lid" ] && continue
+            if [ "$lon" = "true" ]; then
+              rofi_row light-on "$lname" "''${lbri:-On}" info "light:$room_id:$lid"
+            else
+              rofi_row light-off "$lname" "Off" info "light:$room_id:$lid"
+            fi
+          done < <(printf '%s' "$room_json" | jq -r '
+            .lights[] | [.id, .name, (.on | tostring), (if .brightness then "\(.brightness)%" else "" end)] | @tsv
+          ')
+
+          rofi_row back "Back" "" info back
         }
 
         turn_room_off() {
@@ -321,11 +351,34 @@
 
           if [ "$ok" = "true" ]; then
             jq --arg id "$room_id" --argjson bri "$target_bri" '
-              .rooms |= map(if .id == $id then .on = true | .brightness = $bri else . end)
+              .rooms |= map(
+                if .id == $id then
+                  .on = true
+                  | .brightness = $bri
+                  | .lights |= map(.on = true | if .brightness then .brightness = $bri else . end)
+                else . end
+              )
             ' "$state_file" >"''${state_file}.tmp" && mv "''${state_file}.tmp" "$state_file"
             return 0
           fi
           return 1
+        }
+
+        # Switches a light, and the state file with it. The room is on while one of
+        # its lights is
+        toggle_light() {
+          local room_id="$1" light_id="$2" on
+          on=$(jq -r --arg id "$light_id" 'first(.rooms[].lights[] | select(.id == $id) | .on | not)' "$state_file")
+          [ -n "$on" ] || return 1
+          bridge_put "light/''${light_id}" "{\"on\":{\"on\":''${on}}}" || return 1
+          jq --arg room "$room_id" --arg id "$light_id" --argjson on "$on" '
+            .rooms |= map(
+              if .id == $room then
+                (.lights |= map(if .id == $id then .on = $on else . end))
+                | .on = any(.lights[]; .on)
+              else . end
+            )
+          ' "$state_file" >"''${state_file}.tmp" && mv "''${state_file}.tmp" "$state_file"
         }
 
         activate_smart_scene() {
@@ -453,6 +506,12 @@
               fi
               render_room_menu "$room_id" "true"
             fi
+            ;;
+          light:*)
+            rest="''${info#light:}"
+            room_id="''${rest%%:*}"
+            toggle_light "$room_id" "''${rest#*:}" || notify normal "Manage Lights" "Failed to switch the light"
+            render_room_menu "$room_id" "true"
             ;;
           smart:*)
             rest="''${info#smart:}"

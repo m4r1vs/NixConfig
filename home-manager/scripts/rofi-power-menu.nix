@@ -14,15 +14,13 @@
   # Appended to existing lines, so the script is unchanged without the entry
   exitEntry = pkgs.lib.optionalString exitHyprland ''
 
-    texts[hyprland]="restart hyprland"
-    icons[hyprland]="\Uf0343"'';
+    texts[hyprland]="restart hyprland"'';
 
   windowsRebootHelper = pkgs.lib.attrByPath ["configured" "limine" "windowsRebootHelper"] null config;
   rebootWindows = !host.isDarwin && windowsRebootHelper != null;
   windowsEntry = pkgs.lib.optionalString rebootWindows ''
 
-    texts[windows]="reboot into Windows"
-    icons[windows]="\Uf05b3"'';
+    texts[windows]="reboot into Windows"'';
 in {
   rofi-power-menu = helpers.mkScript {
     name = "rofi-power-menu";
@@ -52,21 +50,6 @@ in {
       }
       texts[reboot]="reboot"
       texts[shutdown]="shut down"
-
-      declare -A icons
-      icons[lockscreen]="\Uf033e"
-      icons[suspend]="\Uf04b2"
-      ${
-        if host.isDarwin
-        then ''icons[screensaver]="\Uf0379"''
-        else ''
-          icons[hibernate]="\Uf02ca"
-          icons[bios]="\Uf035b"
-        ''
-      }
-      icons[reboot]="\Uf0709"
-      icons[shutdown]="\Uf0425"
-      icons[cancel]="\Uf0156"
 
       # By default, ask for confirmation for actions that are irreversible
       confirmations=(reboot shutdown${pkgs.lib.optionalString (!host.isDarwin) " bios"}${pkgs.lib.optionalString rebootWindows " windows"}${pkgs.lib.optionalString exitHyprland " hyprland"})${windowsEntry}${exitEntry}
@@ -116,84 +99,39 @@ in {
           esac
       }
 
-      function write_message {
-          icon="<span font_size=\"medium\">$1</span>"
-          text="<span font_size=\"medium\">$2</span>"
-          echo -n "\u200e$icon \u2068$text\u2069"
+      ${helpers.rofiRows}
+
+      # Only with rows: DarwinShims stays open if there is any output
+      menu() {
+        printf '\000no-custom\037true\n'
+        rofi_markup
+        printf '\000prompt\037%s\n' "$1"
       }
 
-      function print_selection {
-          printf '%b\n' "$1"
-      }
-
-      declare -A messages
-      declare -A confirmationMessages
-      for entry in "''${all[@]}"
-      do
-          messages[$entry]=$(write_message "''${icons[$entry]}" "''${texts[$entry]^}")
-      done
-      for entry in "''${all[@]}"
-      do
-          # Add zero-width space character (\u200b) to icon to ensure confirmation-
-          # and regular messages never collide.
-          confirmationMessages[$entry]=$(write_message "''${icons[$entry]}\u200b" "Yes, ''${texts[$entry]}")
-      done
-      confirmationMessages[cancel]=$(write_message "''${icons[cancel]}" "No, cancel")
-
-      # Rofi calls the script again with the chosen entry as the argument
-      if [ $# -gt 0 ]
-      then
-          selection="$*"
-      fi
-
-      # Don't allow custom entries
-      echo -e "\0no-custom\x1ftrue"
-      # Use markup
-      echo -e "\0markup-rows\x1ftrue"
-
-      if [ -z "''${selection+x}" ]
-      then
-          echo -e "\0prompt\x1fPower menu"
-          for entry in "''${show[@]}"
-          do
-              echo -e "''${messages[$entry]}\0icon\x1f''${icons[$entry]}"
+      # The chosen entry, or nothing at first
+      selection="''${ROFI_INFO:-}"
+      case "$selection" in
+        "")
+          menu "Power menu"
+          for entry in "''${show[@]}"; do
+            rofi_row "$entry" "''${texts[$entry]^}" "" info "$entry"
           done
-      else
-          for entry in "''${show[@]}"
-          do
-              if [ "$selection" = "$(print_selection "''${messages[$entry]}")" ]
-              then
-                  # Check if the selected entry is listed in confirmation requirements
-                  for confirmation in "''${confirmations[@]}"
-                  do
-                      if [ "$entry" = "$confirmation" ]
-                      then
-                          # Ask for confirmation
-                          echo -e "\0prompt\x1fAre you sure"
-                          echo -e "''${confirmationMessages[$entry]}\0icon\x1f''${icons[$entry]}"
-                          echo -e "''${confirmationMessages[cancel]}\0icon\x1f''${icons[cancel]}"
-                          exit 0
-                      fi
-                  done
-                  # If not, then no confirmation is required, so mark confirmed
-                  selection=$(print_selection "''${confirmationMessages[$entry]}")
-              fi
-              if [ "$selection" = "$(print_selection "''${confirmationMessages[$entry]}")" ]
-              then
-                  # Perform the action
-                  run_action "$entry"
-                  exit 0
-              fi
-              if [ "$selection" = "$(print_selection "''${confirmationMessages[cancel]}")" ]
-              then
-                  # Do nothing
-                  exit 0
-              fi
+          exit 0
+          ;;
+        cancel) exit 0 ;;
+        yes:*) run_action "''${selection#yes:}" ;;
+        *)
+          for entry in "''${confirmations[@]}"; do
+            if [ "$entry" = "$selection" ]; then
+              menu "Are you sure"
+              rofi_row "$entry" "Yes, ''${texts[$entry]}" "" info "yes:$entry"
+              rofi_row cancel "No, cancel" "" info cancel
+              exit 0
+            fi
           done
-          # The selection didn't match anything, so raise an error
-          echo "Invalid selection: $selection" >&2
-          exit 1
-      fi
+          run_action "$selection"
+          ;;
+      esac
     '';
   };
 }
