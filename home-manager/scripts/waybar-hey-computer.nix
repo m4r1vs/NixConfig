@@ -4,10 +4,12 @@ hey-computer enabled, and backs the custom/hey-computer menu bar item of DarwinS
 
 Strictly display + hover-tooltip only (`watch` for Waybar, `once` / default for
 DarwinShims):
-- Needs attention: shows `󵀀` (with active count when > 1) and lists pending questions in tooltip
-- Speaking: shows `󰕾` (with active count when > 0)
-- Active/queued threads: the glasses look around, with active count and per-thread tooltip
-- Otherwise (idle / locked / starting / down): shows the glasses `󵀀`
+- Needs attention: shows `󵀀` and lists pending questions in tooltip
+- Speaking: shows `󰕾`
+- Active/queued threads: the glasses look around, with per-thread tooltip
+- Otherwise (idle / locked / starting / down): no icon, only the shape that the
+  style of the bar puts behind it
+`once` always has the glasses, and adds the number of threads.
 
 The glasses are U+F5000..U+F5003 of the font "Hey Computer Icons" (`pkgs.hey-computer-icons`).
 The menu bar item on macOS shows an image instead, see modules/waybar/default.nix.
@@ -106,6 +108,9 @@ in {
                   "#\($cid) [\($meta)] \($title)\(if ($st | length) > 0 then " — \($st)" else "" end)"
                 end;
 
+            def shown($icon; $count):
+              if $one_shot != "1" then $icon elif $count > 0 then " \($icon) \($count) " else " \($icon) " end;
+
             (.agent // "down") as $agent
             | (.active_threads // []) as $threads
             | (.queued_threads // 0) as $queued
@@ -128,7 +133,7 @@ in {
             | if $needs_att > 0 then
                 "needs_attention",
                 ({
-                  text: (if $active_count > 1 then " 󵀀 \($active_count) " else " 󵀀 " end),
+                  text: shown("󵀀"; if $active_count > 1 then $active_count else 0 end),
                   class: "needs-attention",
                   alt: "needs-attention",
                   tooltip: (
@@ -142,7 +147,7 @@ in {
               elif $speaking then
                 "speaking",
                 ({
-                  text: (if $active_count > 0 then " 󰕾 \($active_count) " else " 󰕾 " end),
+                  text: shown("󰕾"; $active_count),
                   class: "speaking",
                   alt: "speaking",
                   tooltip: (
@@ -156,7 +161,7 @@ in {
               elif $active_count > 0 then
                 "active",
                 ({
-                  text: (if ($threads | length) > 0 then " \($frame) \($active_count) " else " 󵀀 \($active_count) " end),
+                  text: shown(if ($threads | length) > 0 then $frame else "󵀀" end; $active_count),
                   class: "thinking",
                   alt: "thinking",
                   tooltip: (
@@ -169,7 +174,8 @@ in {
               else
                 "idle",
                 ({
-                  text: " 󵀀 ",
+                  # Waybar hides the module if it is empty
+                  text: (if $one_shot == "1" then " 󵀀 " else " " end),
                   class: "idle",
                   alt: (
                     if $agent == "locked" then "locked"
@@ -187,15 +193,13 @@ in {
                       "${hcCopy.app}: offline"
                     elif ($footer | length) > 0 then
                       "${hcCopy.app}: \($footer)"
-                    elif $one_shot == "1" then
-                      "<b>${hcCopy.app}</b>\nReady"
                     else
-                      ""
+                      "<b>${hcCopy.app}</b>\nReady"
                     end
                   )
                 } | tojson)
               end
-          ' <<<"$status_json" 2>/dev/null || printf 'idle\n{"text":" 󵀀 ","class":"idle","alt":"idle","tooltip":""}\n'
+          ' <<<"$status_json" 2>/dev/null || printf 'idle\n{"text":"%s","class":"idle","alt":"idle","tooltip":"${hcCopy.app}"}\n' "$([ "$one_shot" = 1 ] && printf ' 󵀀 ' || printf ' ')"
         }
 
         case "''${1-}" in
