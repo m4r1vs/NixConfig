@@ -123,11 +123,19 @@ picker that closes first, and always notifies.
   };
 
   linux = let
-    # The view shows the prefixes for hosts with Computer
+    # The views are for hosts with Computer, which have a row more
+    columns = {
+      translate-clipboard = 1;
+      translate = 2;
+    };
     view = name: ''
       ${helpers.rofiLayout name}
       ${lib.optionalString (!hasHeyComputer) ''
         printf "\000theme\037textbox-hint { content: \"<span alpha='75%%'>${hint}</span>\"; }\n"
+        printf '\000theme\037entry { placeholder: "Translate text…"; }\n'
+        ${lib.optionalString (columns ? ${name}) ''
+          printf '\000theme\037listview { columns: ${toString columns.${name}}; }\n'
+        ''}
       ''}
     '';
     hint =
@@ -149,7 +157,7 @@ picker that closes first, and always notifies.
 
       # Sets mode, target_lang and body from what was typed
       parse() {
-        local typed="$1" prefix rest
+        local typed="$1" rest
         mode="translate"
         target_lang=""
         body="$typed"
@@ -163,7 +171,7 @@ picker that closes first, and always notifies.
         case "''${typed%%:*}" in
           *[!a-zA-Z]*) ;;
           *)
-            prefix="''${typed%%:*}"
+            local prefix="''${typed%%:*}"
             case "''${prefix,,}" in
               ${lib.concatStringsSep " | " (lib.attrNames rewrites)})
                 if [[ "$typed" == *:* ]]; then

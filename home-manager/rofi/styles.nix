@@ -161,7 +161,7 @@ rec {
   };
 
   /*
-  A text to read above the list, from the script's `message` (helpers.rofiText).
+  A text to read above the list, from the script's `message` (helpers.rofiQuestion).
   It has to be the first child of the panel.
   */
   reading = {role ? "primary"}: ''

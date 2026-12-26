@@ -371,9 +371,9 @@ and opens ChatGPT instead of asking Computer.
         exit 0
       elif [ -z "$RESPONSE" ] || [[ "$RESPONSE" == *"Wolfram|Alpha did not understand your input"* ]]; then
         ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 2000 -- "Asking OpenAI..." "$input" || true
-          (${helpers.openUrl} "https://chatgpt.com/?q=$QUERY") </dev/null >/dev/null 2>&1 &
-          /usr/bin/killall rofi 2>/dev/null || true
-          exit 0
+        (${helpers.openUrl} "https://chatgpt.com/?q=$QUERY") </dev/null >/dev/null 2>&1 &
+        /usr/bin/killall rofi 2>/dev/null || true
+        exit 0
       else
         render_answer "$RESPONSE"
       fi
