@@ -27,7 +27,7 @@ in {
     home-manager.users.${systemArgs.username}.launchd.agents.caffeinate = {
       enable = true;
       config = {
-        ProgramArguments = ["/usr/bin/caffeinate" "-d" "-i" "-s"];
+        ProgramArguments = ["/usr/bin/caffeinate" "-d" "-i"];
         RunAtLoad = false;
         KeepAlive = false;
         # By default launchd waits 10 s before it starts a job again
