@@ -30,6 +30,7 @@ hmApps: [
   "/Applications/Gemini.app"
   "/Applications/Utilities/Adobe Creative Cloud/ACC/Creative Cloud.app"
   "/Applications/Slack.app"
+  "${hmApps}/Hey Computer.app"
   "/Applications/Gallery.app"
   "/System/Applications/Utilities/Activity Monitor.app"
   "/Applications/Spotify.app"
