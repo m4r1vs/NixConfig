@@ -470,7 +470,7 @@ in {
         lcmd - n : rofi-launch pins
         lcmd + shift - x : open-linear-ticket
         ${optionalString hasHeyComputer ''
-          lcmd - a : rofi-launch ask
+          lcmd - a : hey-computer-viewer --ask
           lcmd + shift - a : rofi-launch history
           lcmd + ctrl - a : @toggle_scratchpad("hey_computer", "hey-computer-viewer --resume")
         ''}
