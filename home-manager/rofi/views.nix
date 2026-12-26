@@ -308,7 +308,7 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
       }
       ${
         if v.hintBelow
-        then "lines { orientation: vertical; spacing: 1px; content-align: 0.5; children: [ element-text, element-hint ]; } element-text { expand: false; }"
+        then "lines { text-color: inherit; orientation: vertical; spacing: 1px; content-align: 0.5; children: [ element-text, element-hint ]; } element-text { expand: false; }"
         else "element-hint { max-width: ${toString (v.width / v.columns / 2)}px; }"
       }
 
@@ -413,6 +413,24 @@ in rec {
     ${fit name}
     rofi_view=(-theme ${rofiViews.${name}} -theme-str "$rofi_fit")
   '';
+
+  /*
+  A script that prints the arguments that open the view named by its argument, a
+  line for each. For a program that is not bash
+  */
+  rofiViewArgs = names:
+    pkgs.writeShellScript "rofi-view-args" ''
+      case "$1" in
+      ${lib.concatMapStrings (name: ''
+          ${name})
+            ${rofiView name}
+            ;;
+        '')
+        names}
+        *) exit 1 ;;
+      esac
+      printf '%s\n' "''${rofi_view[@]}"
+    '';
 
   /*
   Bash for a script mode that is already open, before its rows: changes to

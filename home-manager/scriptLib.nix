@@ -288,8 +288,8 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     translate = icon "󰗊" "translate" "primary";
     polish = icon "󰏫" "wand.and.stars" "primary";
     exit = icon "󰈆" "rectangle.portrait.and.arrow.right" "primary";
-    assigned = icon "" "arrow.triangle.pull" "orange";
-    review = icon "" "eye.fill" "purple";
+    assigned = icon "" "arrow.triangle.pull" "orange";
+    review = icon "" "eye.fill" "purple";
 
     refresh = icon "󰑐" "arrow.clockwise" "gray";
     settings = icon "󰒓" "gearshape.fill" "gray";
@@ -830,7 +830,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
-  inherit (rofi) rofiViews rofiView rofiShapes;
+  inherit (rofi) rofiViews rofiView rofiViewArgs rofiShapes;
   # DarwinShims has one look for all menus and would show this as a row
   rofiLayout =
     if isDarwin
