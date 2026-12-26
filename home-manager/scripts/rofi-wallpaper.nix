@@ -24,7 +24,7 @@
         case "''${filename,,}" in
           *.jpg|*.jpeg|*.png|*.webp|*.gif|*.heic)
             display_name=$(printf '%s' "$filename" | sed -E 's/\.[^.]+$//; s/[_-]/ /g')
-            thumb="$THUMB_DIR/$filename.jpg"
+            thumb="$THUMB_DIR/$filename.16x9.jpg"
             FILES+=("$filename")
             NAMES+=("$display_name")
             THUMBS+=("$thumb")
@@ -39,7 +39,7 @@
         exit 0
       fi
 
-      # Generate missing or outdated ~200p thumbnails in parallel
+      # Generate missing or outdated thumbnails in parallel, cropped to the shape of a screen
       if [ "''${#MISSING[@]}" -gt 0 ]; then
         jobs=$(nproc 2>/dev/null || echo 4)
         if [ "$jobs" -gt 8 ]; then
@@ -48,9 +48,9 @@
         printf '%s\0' "''${MISSING[@]}" | THUMB_DIR="$THUMB_DIR" xargs -0 -n 1 -P "$jobs" \
           ${pkgs.runtimeShell} -c '
             src="$1"
-            out="$THUMB_DIR/$(basename "$src").jpg"
+            out="$THUMB_DIR/$(basename "$src").16x9.jpg"
             tmp=$(mktemp "$THUMB_DIR/.thumb.XXXXXX") || exit 0
-            if magick -quiet -define jpeg:size=720x400 "''${src}[0]" -auto-orient -thumbnail "360x200>" -quality 85 "jpg:$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+            if magick -quiet -define jpeg:size=960x540 "''${src}[0]" -auto-orient -thumbnail "480x270^" -gravity center -extent 480x270 -quality 85 "jpg:$tmp" 2>/dev/null && [ -s "$tmp" ]; then
               mv -f "$tmp" "$out"
             else
               rm -f "$tmp"
@@ -62,7 +62,7 @@
       for thumb in "$THUMB_DIR"/*.jpg; do
         [ -e "$thumb" ] || continue
         base=$(basename "$thumb")
-        if [ ! -f "$WALLPAPER_DIR/''${base%.jpg}" ]; then
+        if [ ! -f "$WALLPAPER_DIR/''${base%.16x9.jpg}" ]; then
           rm -f "$thumb" || true
         fi
       done

@@ -8,24 +8,6 @@
     name = "rofi-cliphist";
     runtimeInputs = with pkgs; [cliphist coreutils gawk rofi wl-clipboard wl-copy-files];
     text = ''
-      pastebin_process() {
-        local output=""
-        local lines=()
-        local total_lines i line decoded_line
-        mapfile -t lines
-        total_lines=''${#lines[@]}
-        for ((i = 0; i < total_lines; i++)); do
-          line="''${lines[$i]}"
-          decoded_line="$(printf '%s\t' "$line" | cliphist decode)"
-          if [ "$i" -lt $((total_lines - 1)) ]; then
-            printf -v output '%s%s\n' "$output" "$decoded_line"
-          else
-            printf -v output '%s%s' "$output" "$decoded_line"
-          fi
-        done
-        printf '%s' "$output"
-      }
-
       urldecode() {
         local s="''${1//\\/\\\\}"
         s="''${s//%/\\x}"
@@ -87,7 +69,7 @@
       selected_item=$(
         cliphist list \
           | gawk -v tmp_dir="$tmp_dir" "$prog" \
-          | rofi -dmenu -show-icons -multi-select -i -display-columns 2 -theme-str 'entry{placeholder:"Search your Clipboard...";}element{children:[element-text,element-icon];}inputbar{padding: 0 0 0 0;}' -ballot-selected-str " " -ballot-unselected-str " " \
+          | rofi -dmenu -show-icons -i -display-columns 2 -theme-str 'entry{placeholder:"Search your Clipboard...";}element{children:[element-text,element-icon];}inputbar{padding: 0 0 0 0;}' \
           || true
       )
       [ -n "$selected_item" ] || exit 0
@@ -99,7 +81,7 @@
         exit 0
       fi
 
-      decoded_content="$(pastebin_process <<<"$selected_item")"
+      decoded_content="$(printf '%s\t' "$selected_item" | cliphist decode)"
       if ! try_copy_file_uri_list "$decoded_content"; then
         printf '%s' "$decoded_content" | wl-copy
       fi
