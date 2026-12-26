@@ -2,7 +2,7 @@
 
 rofi only draws rounded rectangles. Any other shape is an image of a fixed
 size; a mask over a photo is an image with a hole. The @role@ placeholders are
-replaced by `scripts.rofi-theme` with the colors of the wallpaper.
+replaced by `scripts.material-theme` with the colors of the wallpaper.
 
 Shadows are images as well. They have no placeholders and are used as they are.
 

@@ -13,6 +13,11 @@ with lib; let
   inherit (config.programs.configured.hyprland) maxVolume;
   boost = maxVolume > 100;
   inherit (systemArgs) theme;
+  style = mode:
+    import ./style.nix {
+      inherit lib mode;
+      dir = "${config.home.homeDirectory}/.theme/waybar/${mode}";
+    };
   hasNetbird = osConfig.services.netbird.enable or false;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
   hasDarwinCaffeinate = osConfig.services.configured.caffeinate.enable or false;
@@ -206,30 +211,11 @@ in {
       );
     })
     (mkIf host.isDesktop {
-      home.file.".config/waybar/style-light.css".text =
-        /*
-        css
-        */
-        ''
-          @define-color module-background ${theme.backgroundColorLight};
-          @define-color main-foreground #000000;
-          @define-color ws-active-foreground #000000;
-
-          @import url("${config.home.homeDirectory}/.theme/waybar/colors.css");
-          @import url("${builtins.path {path = ./base.css;}}");
-        '';
-      home.file.".config/waybar/style-dark.css".text =
-        /*
-        css
-        */
-        ''
-          @define-color module-background ${theme.backgroundColor};
-          @define-color main-foreground rgba(214,214,214,1);
-          @define-color ws-active-foreground #000000;
-
-          @import url("${config.home.homeDirectory}/.theme/waybar/colors.css");
-          @import url("${builtins.path {path = ./base.css;}}");
-        '';
+      # Waybar picks the one for the mode of the system
+      home.file = {
+        ".config/waybar/style-dark.css".text = (style "dark").css;
+        ".config/waybar/style-light.css".text = (style "light").css;
+      };
 
       programs.waybar = {
         package = pkgs.waybar;
@@ -242,15 +228,15 @@ in {
           mainBar = {
             layer = "top";
             position = "bottom";
-            height = 28;
+            inherit (style "dark") height margin-top;
             exclusive = true;
             passthrough = false;
             gtk-layer-shell = true;
             reload_style_on_change = true;
 
-            modules-left = ["group/os-logo" "group/media-and-volume"];
+            modules-left = ["group/os-logo" "group/media-and-volume" "hyprland/window"];
             modules-center = ["group/workspaces-and-privacy"];
-            modules-right = ["group/misc" "group/tray-and-battery"];
+            modules-right = ["group/misc" "group/agenda" "group/tray-and-battery"];
 
             "group/os-logo" = {
               orientation = "horizontal";
@@ -260,7 +246,6 @@ in {
                   then "custom/hey-computer"
                   else "custom/os-logo"
                 )
-                "hyprland/window"
               ];
             };
 
@@ -294,15 +279,16 @@ in {
                 ];
             };
 
+            "group/agenda" = {
+              orientation = "horizontal";
+              modules = ["custom/weather" "custom/gcal"];
+            };
+
             "group/tray-and-battery" = {
               orientation = "horizontal";
               modules =
                 optional hasNetbird "custom/netbird"
-                ++ [
-                  "custom/weather"
-                  "custom/gcal"
-                  "tray"
-                ]
+                ++ ["tray"]
                 ++ optional host.hasPowerProfiles "custom/powermode"
                 ++ [
                   "battery"
@@ -312,7 +298,7 @@ in {
             };
 
             clock = {
-              format = "{:%b %d %H:%M}";
+              format = "<span weight='medium'>{:%b %d</span>  <b>%H:%M</b>}";
               interval = 60;
               rotate = 0;
               tooltip-format = "<span>{calendar}</span>";
@@ -376,7 +362,7 @@ in {
               on-click = "${pkgs.waybar-mpris}/bin/waybar-mpris --send toggle";
               on-click-right = "${pkgs.waybar-mpris}/bin/waybar-mpris --send player-next";
               on-click-middle = "${pkgs.waybar-mpris}/bin/waybar-mpris --send player-prev";
-              max-length = 52;
+              max-length = 44;
               escape = true;
               tooltip = true;
             };
@@ -385,13 +371,13 @@ in {
               tooltip = false;
               format = "{icon}";
               format-icons = {
-                notification = "<span foreground='${theme.primaryColor.hex}'><sup></sup></span>";
+                notification = "󱅫";
                 none = "";
-                dnd-notification = "<span foreground='${theme.primaryColor.hex}'><sup></sup></span>";
+                dnd-notification = "";
                 dnd-none = "";
-                inhibited-notification = "<span foreground='${theme.primaryColor.hex}'><sup></sup></span>";
+                inhibited-notification = "󰮯";
                 inhibited-none = "󰮯";
-                dnd-inhibited-notification = "<span foreground='${theme.primaryColor.hex}'><sup></sup></span>";
+                dnd-inhibited-notification = "󱝁";
                 dnd-inhibited-none = "󱝁";
               };
               return-type = "json";
@@ -442,7 +428,7 @@ in {
               interval = 60;
               signal = 9;
               exec-on-event = false;
-              max-length = 72;
+              max-length = 46;
               format = "{}";
               rotate = 0;
               tooltip = true;
@@ -512,6 +498,8 @@ in {
             "hyprland/window" = {
               rotate = 0;
               format = "{title}";
+              # Only for windows without a title, style.nix hides it if there are none
+              fallback = "Untitled";
               rewrite =
                 {
                   "^$" = "";
@@ -531,10 +519,9 @@ in {
                   "Bluetooth Devices" = "󰂯 Bluetooth Manager";
                   "(.*) - Obsidian (.*)" = "󰂺 $1";
                   "WhatsApp Electron :: (.*)" = " $1";
-                  "^.+$" = "󰁕 $0 ";
                 }
                 // browserTitles;
-              max-length = 54;
+              max-length = 44;
               separate-outputs = true;
               icon = false;
             };

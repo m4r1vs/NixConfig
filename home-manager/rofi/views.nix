@@ -13,7 +13,7 @@ and a script mode opens or changes to one, in place, with this before its rows:
 
   ${helpers.rofiLayout "power-confirm"}
 
-Colors and shapes come from ~/.theme/rofi/m3/current, which `scripts.rofi-theme`
+Colors and shapes come from ~/.theme/rofi/m3/current, which `scripts.material-theme`
 writes for each wallpaper: every role of Material as `@primary-container`, and
 every image as `@<name>`. The images are ./shapes/*.svg and those that shapes.py
 draws; `@role@` in them is replaced by the color. All sizes are logical pixels.

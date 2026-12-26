@@ -337,10 +337,10 @@ in {
     }))
     (mkIf host.isDesktop {
       home = {
-        # Colors and shapes of the views in rofi/views.nix. On every activation, as
-        # an update can bring new ones; custom-wallpaper-theme writes them otherwise
-        activation.rofiTheme = lib.hm.dag.entryAfter ["writeBoundary" "initTheme"] ''
-          run ${scripts.rofi-theme} || true
+        # Colors and shapes of the rofi views and the bar. On every activation, as an
+        # update can bring new ones; custom-wallpaper-theme writes them otherwise
+        activation.materialTheme = lib.hm.dag.entryBetween ["reloadSystemd"] ["writeBoundary" "initTheme"] ''
+          run ${scripts.material-theme} || true
         '';
       };
       xdg.desktopEntries = {

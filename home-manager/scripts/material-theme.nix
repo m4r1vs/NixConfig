@@ -50,16 +50,17 @@
     });
 in {
   /*
-  Writes the Material 3 colors and shapes of the rofi views (rofi/views.nix)
-  for dark and light mode to ~/.theme/rofi/m3, from the two colors of the
-  wallpaper in ~/.theme/palette.json and the background of our theme. `current`
-  links to the active mode.
+  Writes the Material 3 colors and shapes for dark and light mode, from the two
+  colors of the wallpaper in ~/.theme/palette.json and the background of our
+  theme: those of the rofi views (rofi/views.nix) to ~/.theme/rofi/m3, where
+  `current` links to the active mode, and those of the bar
+  (modules/waybar/style.nix) to ~/.theme/waybar.
   */
-  rofi-theme = helpers.mkScript {
-    name = "rofi-theme";
+  material-theme = helpers.mkScript {
+    name = "material-theme";
     runtimeInputs = with pkgs; [coreutils gnused jq matugen];
     text = ''
-      theme_dir="$HOME/.theme/rofi/m3"
+      theme_dir="$HOME/.theme"
 
       seed() {
         jq -er --arg key "$1" '.[$key] | select(test("^#[0-9a-fA-F]{6}$"))' "$HOME/.theme/palette.json"
@@ -96,33 +97,40 @@ in {
         palette[$mode $role]=$color
       done < <(printf '%s\n${neutrals}' "$colors")
 
-      for mode in dark light; do
-        mkdir -p "$theme_dir/$mode"
-        new=$(mktemp -d "$theme_dir/.$mode.XXXXXX")
-        fill=()
-        {
-          printf '* {\n'
-          for key in "''${!palette[@]}"; do
-            [ "''${key% *}" = "$mode" ] || continue
-            printf '  %s: %s;\n' "''${key#* }" "''${palette[$key]}"
-            fill+=(-e "s/@''${key#* }@/''${palette[$key]}/g")
-          done
-          for shape in ${helpers.rofiShapes}/*.svg; do
-            name=$(basename "$shape" .svg)
-            printf '  %s: url("%s", both);\n' "$name" "$theme_dir/$mode/$name.svg"
-          done
-          printf '}\n'
-        } >"$new/colors.rasi"
-        for shape in ${helpers.rofiShapes}/*.svg; do
+      # write_theme DIRECTORY SHAPES FILE: moves FILE, with the colors from stdin,
+      # and the shapes in the colors of $mode to DIRECTORY
+      write_theme() {
+        local new shape
+        mkdir -p "$1"
+        new=$(mktemp -d "$1/.new.XXXXXX")
+        cat >"$new/$3"
+        for shape in "$2"/*.svg; do
           sed "''${fill[@]}" "$shape" >"$new/$(basename "$shape")"
         done
-        mv -f "$new"/* "$theme_dir/$mode/"
+        mv -f "$new"/* "$1/"
         rmdir "$new"
+      }
+
+      for mode in dark light; do
+        fill=() rasi="" css=""
+        for key in "''${!palette[@]}"; do
+          [ "''${key% *}" = "$mode" ] || continue
+          role=''${key#* } color=''${palette[$key]}
+          fill+=(-e "s/@$role@/$color/g")
+          rasi+="  $role: $color;"$'\n'
+          css+="@define-color $role $color;"$'\n'
+        done
+        for shape in ${helpers.rofiShapes}/*.svg; do
+          name=$(basename "$shape" .svg)
+          rasi+="  $name: url(\"$theme_dir/rofi/m3/$mode/$name.svg\", both);"$'\n'
+        done
+        printf '* {\n%s}\n' "$rasi" | write_theme "$theme_dir/rofi/m3/$mode" ${helpers.rofiShapes} colors.rasi
+        printf '%s' "$css" | write_theme "$theme_dir/waybar/$mode" ${helpers.waybarShapes} colors.css
       done
 
       mode=$(cat "$HOME/.theme/mode" 2>/dev/null || true)
       [ "$mode" = light ] || mode=dark
-      ln -sfn "$mode" "$theme_dir/current"
+      ln -sfn "$mode" "$theme_dir/rofi/m3/current"
     '';
   };
 }

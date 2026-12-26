@@ -1053,11 +1053,16 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   lgModes = hmCfg.programs.configured.hyprland.lgUltragear.modes or {};
   lgUltragear = import ./lgUltragear.nix ({inherit lib;} // lib.optionalAttrs (lgModes != {}) {modes = lgModes;});
 
+  # Images of the bar, see modules/waybar/style.nix
+  waybarShapes = pkgs.runCommand "waybar-shapes" {} ''
+    ${pkgs.writers.writePython3 "waybar-shapes.py" {} (builtins.readFile ./modules/waybar/shapes.py)} "$out"
+  '';
   # Themes of the rofi views on Linux, see there
   rofi = import ./rofi/views.nix {inherit pkgs lib;};
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
+  inherit waybarShapes;
   inherit (rofi) rofiViews rofiView rofiViewArgs rofiShapes;
   # DarwinShims has one look for all menus and would show this as a row
   rofiLayout =
