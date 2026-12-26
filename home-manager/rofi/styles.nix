@@ -41,13 +41,14 @@
   /*
   Square buttons for a few actions: a big glyph, the text below it, and a hint
   below that. The selected one becomes `shape`, an image and the same with
-  -active, or a pill.
+  -active, or a pill. `rest` is the role of the others.
   */
   tile = {
     glyphSize ? 48,
     textSize ? 15,
     radius ? 32,
     shape ? null,
+    rest ? "primary-container",
     # Where the content is, 0 is at the top
     align ? "0.5",
   }: let
@@ -55,6 +56,10 @@
       if shape == null
       then "border-radius: 100px;"
       else ''border-radius: 0px; background-color: transparent; background-image: @${shape}${suffix};'';
+    onRest =
+      if builtins.substring 0 7 rest == "surface"
+      then "on-surface"
+      else "on-${rest}";
   in ''
     element {
       orientation: vertical;
@@ -65,8 +70,8 @@
       children: [ element-glyph, element-text, element-hint ];
     }
     element normal.normal, element alternate.normal {
-      background-color: @primary-container;
-      text-color: @on-primary-container;
+      background-color: @${rest};
+      text-color: @${onRest};
     }
     element selected.normal, element selected.urgent {
       ${selected ""}

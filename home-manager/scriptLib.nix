@@ -284,6 +284,60 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     document = icon "󰈙" "doc.text.fill" "gray";
     key = icon "󰌋" "key.fill" "graphite";
 
+    # Power mode
+    performance = icon "󰓅" "gauge.with.dots.needle.100percent" "orange";
+    balanced = icon "󰾅" "gauge.with.dots.needle.50percent" "blue";
+    power-saver = icon "󰾆" "gauge.with.dots.needle.0percent" "green";
+    very-light = icon "󰌪" "leaf.fill" "green";
+
+    # Night light
+    dusk = icon "󰖚" "sunset.fill" "orange";
+    evening = icon "󰖔" "moon.stars.fill" "indigo";
+    night = icon "󰽥" "moon.fill" "indigo";
+    candle = icon "󰈸" "flame.fill" "red";
+    dim = icon "󰃟" "circle.lefthalf.filled" "gray";
+
+    # Bluetooth
+    bluetooth = icon "󰂯" "dot.radiowaves.left.and.right" "blue";
+    connect = icon "󰂱" "link" "blue";
+    disconnect = icon "󰂲" "personalhotspot.slash" "gray";
+    trusted = icon "󰦝" "checkmark.shield.fill" "green";
+    headphones = icon "󰋋" "headphones" "blue";
+    speaker = icon "󰓃" "hifispeaker.fill" "blue";
+    keyboard = icon "󰌌" "keyboard.fill" "gray";
+    mouse = icon "󰍽" "computermouse.fill" "gray";
+    phone = icon "󰄜" "iphone" "gray";
+    laptop = icon "󰌢" "laptopcomputer" "gray";
+    gamepad = icon "󰊴" "gamecontroller.fill" "gray";
+    switch-on = icon "󰔡" "switch.2" "green";
+    switch-off = icon "󰨙" "switch.2" "gray";
+
+    # Galaxy Buds
+    noise-control = icon "󰂰" "waveform" "blue";
+    volume = icon "󰕾" "speaker.wave.2.fill" "blue";
+    equalizer = icon "󰺢" "slider.vertical.3" "blue";
+    touch = icon "󰌾" "hand.tap.fill" "gray";
+    find = icon "󰍉" "magnifyingglass" "blue";
+    battery = icon "󰁹" "battery.100percent" "green";
+    play-pause = icon "󰐎" "playpause.fill" "gray";
+    start = icon "󰐊" "play.fill" "green";
+    chosen = icon "󰄳" "checkmark.circle.fill" "green";
+    choice = icon "󰄰" "circle" "gray";
+
+    # Wi-Fi, by strength of the signal
+    wifi-0 = icon "󰤯" "wifi" "gray";
+    wifi-1 = icon "󰤟" "wifi" "gray";
+    wifi-2 = icon "󰤢" "wifi" "blue";
+    wifi-3 = icon "󰤥" "wifi" "blue";
+    wifi-4 = icon "󰤨" "wifi" "blue";
+    wifi-off = icon "󰤮" "wifi.slash" "gray";
+
+    # AirDrop
+    apple = icon "󰀵" "applelogo" "gray";
+    receive-stop = icon "󰓛" "stop.fill" "red";
+    checked = icon "󰄬" "checkmark" "green";
+    unchecked = icon "󰄱" "square" "gray";
+
     # Translate and GitLab
     translate = icon "󰗊" "translate" "primary";
     polish = icon "󰏫" "wand.and.stars" "primary";

@@ -100,7 +100,8 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
     # Of both surfaces. searchMargin makes the search field narrower
     width = 760;
     searchMargin = 0;
-    # Role of the search field: <role>-container with <role> for its icon
+    # Role of the search field: <role>-container with <role> for its icon. "off"
+    # is gray, for what is turned off or not there
     role = "primary";
     glyph = "󰍉";
     placeholder = "Search…";
@@ -133,7 +134,22 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
     rasi = "";
   };
 
-  view = name: v:
+  view = name: v: let
+    bar =
+      if v.role == "off"
+      then {
+        surface = "surface-container-highest";
+        text = "on-surface";
+        icon = "outline";
+        onIcon = "surface";
+      }
+      else {
+        surface = "${v.role}-container";
+        text = "on-${v.role}-container";
+        icon = v.role;
+        onIcon = "on-${v.role}";
+      };
+  in
     pkgs.writeText "rofi-${name}.rasi" ''
       @import "~/.theme/rofi/m3/current/colors.rasi"
 
@@ -195,7 +211,7 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
         padding: 12px 36px 12px 12px;
         spacing: 20px;
         border-radius: 44px;
-        background-color: @${v.role}-container;
+        background-color: @${bar.surface};
         children: [ textbox-icon, entry${lib.optionalString v.status ", prompt"}${lib.optionalString v.count ", num-filtered-rows"} ];
       }
 
@@ -204,8 +220,8 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
         width: 64px;
         padding: 14px 0px;
         border-radius: 32px;
-        background-color: @${v.role};
-        text-color: @on-${v.role};
+        background-color: @${bar.icon};
+        text-color: @${bar.onIcon};
         horizontal-align: 0.5;
         vertical-align: 0.5;
         font: "SFProDisplay Nerd Font 21";
@@ -215,8 +231,8 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
       entry {
         vertical-align: 0.5;
         cursor-width: 0px;
-        text-color: @on-${v.role}-container;
-        placeholder-color: @on-${v.role}-container;
+        text-color: @${bar.text};
+        placeholder-color: @${bar.text};
         font: "SFProDisplay Nerd Font Semi-Bold 21";
         password-mask: "•";
         placeholder: "${v.placeholder}";
@@ -225,7 +241,8 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
       num-filtered-rows, prompt {
         expand: false;
         vertical-align: 0.5;
-        text-color: @on-${v.role}-container;
+        max-width: ${toString (v.width / 2)}px;
+        text-color: @${bar.text};
         font: "SFProDisplay Nerd Font Medium 13.5";
       }
 
