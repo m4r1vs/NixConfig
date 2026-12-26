@@ -4,9 +4,10 @@
 }:
 /*
 What the views in home-manager/rofi need and rofi lacks. All of it is off
-unless a theme or script asks for it, apart from two fixes: a list with several
-columns and `flow: horizontal` is as high as its rows (not as its entries), and
-the scrollbar is hidden when there is nothing to scroll.
+unless a theme or script asks for it, apart from fixes: a timeout acts at once
+and not at the next key, a list with several columns and `flow: horizontal` is as
+high as its rows (not as its entries), and the scrollbar is hidden when there is
+nothing to scroll.
 
 Themes:
 - listview `element-height`: height of the rows, instead of that of their font
@@ -23,6 +24,8 @@ Scripts, and rows of -dmenu:
   glyph follows the colors of the selection
 - `\0layout\x1f<theme>` is `theme` for one with other widgets or sizes. It
   replaces the view in place, so no key gets lost between two menus
+  It also starts its `configuration { timeout {…} }`, or ends it with
+  `delay: 0`: a script can start slow work and ask with it for the result
 
 Applied unconditionally (targeting 2.1.1), so that an update of rofi shows if it
 no longer fits.

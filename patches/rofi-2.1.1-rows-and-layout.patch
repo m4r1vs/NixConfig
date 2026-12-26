@@ -335,7 +335,7 @@ index 5d2964a..8eb2a66 100644
      sw->_get_display_value = _get_display_value;
      sw->type = MODE_TYPE_SWITCHER;
 diff --git a/source/view.c b/source/view.c
-index c162e57..44bb99c 100644
+index c162e57..738401b 100644
 --- a/source/view.c
 +++ b/source/view.c
 @@ -62,6 +62,9 @@
@@ -348,7 +348,19 @@ index c162e57..44bb99c 100644
  static const view_proxy *proxy;
  
  void view_init(const view_proxy *view_in) { proxy = view_in; }
-@@ -738,6 +741,12 @@ static void selection_changed_callback(G_GNUC_UNUSED listview *lv,
+@@ -283,6 +286,11 @@ static void rofi_view_take_action(const char *name) {
+ static gboolean rofi_view_user_timeout(G_GNUC_UNUSED gpointer data) {
+   CacheState.user_timeout = 0;
+   rofi_view_take_action("timeout");
++  /** Else the action waits for the next key or redraw. */
++  RofiViewState *state = rofi_view_get_active();
++  if (state != NULL) {
++    rofi_view_maybe_update(state);
++  }
+   return G_SOURCE_REMOVE;
+ }
+ 
+@@ -738,6 +746,12 @@ static void selection_changed_callback(G_GNUC_UNUSED listview *lv,
      }
    }
  }
@@ -361,7 +373,7 @@ index c162e57..44bb99c 100644
  static void update_callback(textbox *t, icon *ico, unsigned int index,
                              void *udata, TextBoxFontType *type, gboolean full) {
    RofiViewState *state = (RofiViewState *)udata;
-@@ -1777,6 +1786,7 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
+@@ -1777,6 +1791,7 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
      listview_set_selection_changed_callback(
          state->list_view, selection_changed_callback, (void *)state);
      box_add((box *)parent_widget, WIDGET(state->list_view), TRUE);
@@ -369,7 +381,7 @@ index c162e57..44bb99c 100644
      listview_set_scroll_type(state->list_view, config.scroll_method);
      listview_set_mouse_activated_cb(
          state->list_view, rofi_view_listview_mouse_activated_cb, state);
-@@ -1857,6 +1867,65 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
+@@ -1857,6 +1872,67 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
    }
  }
  
@@ -415,6 +427,8 @@ index c162e57..44bb99c 100644
 +  state->mouse.motion_target = NULL;
 +
 +  rofi_view_create_widgets(state);
++  // The new theme can bring a timer, or end one.
++  rofi_view_set_user_timeout(NULL);
 +  if (state->text && input) {
 +    textbox_text(state->text, input);
 +    textbox_cursor_end(state->text);
@@ -435,7 +449,7 @@ index c162e57..44bb99c 100644
  RofiViewState *rofi_view_create(Mode *sw, const char *input,
                                  MenuFlags menu_flags,
                                  void (*finalize)(RofiViewState *)) {
-@@ -1900,19 +1969,7 @@ RofiViewState *rofi_view_create(Mode *sw, const char *input,
+@@ -1900,19 +1976,7 @@ RofiViewState *rofi_view_create(Mode *sw, const char *input,
    // Get active monitor size.
    TICK_N("Get active monitor");
  
@@ -456,7 +470,7 @@ index c162e57..44bb99c 100644
  
    if (state->text && input) {
      textbox_text(state->text, input);
-@@ -2145,8 +2202,15 @@ void rofi_view_ellipsize_listview(RofiViewState *state,
+@@ -2145,8 +2209,15 @@ void rofi_view_ellipsize_listview(RofiViewState *state,
    listview_set_ellipsize(state->list_view, mode);
  }
  
