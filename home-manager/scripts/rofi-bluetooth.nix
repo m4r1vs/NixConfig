@@ -1,300 +1,272 @@
 {
   pkgs,
-  lib,
+  scripts,
+  helpers,
   ...
 }: {
-  rofi-bluetooth = pkgs.writeShellScript "rofi-bluetooth" ''
-    export PATH=${lib.makeBinPath (with pkgs; [bluez util-linux procps coreutils gnugrep gnused])}:$PATH
+  # A script mode, so the menu stays open while its switches are used. rofi waits
+  # for the script: what waits for a device runs on its own and closes the menu
+  rofi-bluetooth = helpers.mkScript {
+    name = "rofi-bluetooth";
+    runtimeInputs = with pkgs; [bluez coreutils gnugrep gnused procps util-linux];
+    text =
+      # bash
+      ''
+        ${helpers.rofiPlaceholder}
+        ${helpers.rofiRows}
 
-    pango_escape() {
-        printf '%s' "$1" | tr '\r\n' '  ' | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
-    }
+        # It waits forever if bluetoothd does not run, and rofi with it
+        bt() {
+          timeout 2 bluetoothctl "$@" 2>/dev/null || true
+        }
 
-    divider=""
-    goback="󰌍 Back"
+        # is FLAG TEXT, with the output of show or info
+        is() {
+          grep -q "^[[:space:]]*$1: yes" <<<"$2"
+        }
 
-    # Checks if bluetooth controller is powered on
-    power_on() {
-        if bluetoothctl show | grep -q "Powered: yes"; then
-            return 0
-        else
-            return 1
-        fi
-    }
+        # menu PROMPT [SELECTION]: the index of a row, or nothing to stay
+        # where it is
+        menu() {
+          printf '\000prompt\037%s\n' "$1"
+          printf '\000no-custom\037true\n'
+          # rofi reads this one before the next choice, and new-selection after
+          # this one
+          printf '\000keep-selection\037true\n'
+          [ -z "''${2-}" ] || printf '\000new-selection\037%s\n' "$2"
+        }
 
-    # Toggles power state
-    toggle_power() {
-        if power_on; then
-            bluetoothctl power off
-            show_menu
-        else
-            if rfkill list bluetooth | grep -q 'blocked: yes'; then
-                rfkill unblock bluetooth && sleep 3
-            fi
-            bluetoothctl power on
-            show_menu
-        fi
-    }
+        # switch FLAG INFO TEXT_OF_SHOW [NAME]: a row for a flag of the controller
+        switch() {
+          if is "$1" "$3"; then
+            rofi_row switch-on "''${4-$1}" "On" info "$2" active true
+          else
+            rofi_row switch-off "''${4-$1}" "Off" info "$2"
+          fi
+        }
 
-    # Checks if controller is scanning for new devices
-    scan_on() {
-        if bluetoothctl show | grep -q "Discovering: yes"; then
-            echo "󰄳 Scan"
-            return 0
-        else
-            echo "󰄰 Scan"
-            return 1
-        fi
-    }
+        # The next ones take the output of info
+        device_icon() {
+          case "$(sed -n 's/^[[:space:]]*Icon: //p' <<<"$1")" in
+            audio-headset | audio-headphones) echo headphones ;;
+            audio-*) echo speaker ;;
+            input-keyboard) echo keyboard ;;
+            input-mouse | input-tablet) echo mouse ;;
+            input-gaming) echo gamepad ;;
+            phone) echo phone ;;
+            computer) echo laptop ;;
+            *) echo bluetooth ;;
+          esac
+        }
 
-    # Toggles scanning state
-    toggle_scan() {
-        if scan_on; then
-            pkill -f "bluetoothctl scan on"
-            bluetoothctl scan off
-            show_menu
-        else
-            bluetoothctl scan on &
-            echo "Scanning..."
-            sleep 5
-            show_menu
-        fi
-    }
+        device_battery() {
+          sed -nE 's/.*Battery Percentage:.*\(([0-9]+)\).*/\1%/p' <<<"$1"
+        }
 
-    # Checks if controller is able to pair to devices
-    pairable_on() {
-        if bluetoothctl show | grep -q "Pairable: yes"; then
-            echo "󰄳 Pairable"
-            return 0
-        else
-            echo "󰄰 Pairable"
-            return 1
-        fi
-    }
+        # A device can send any name
+        device_name() {
+          sed -n 's/^[[:space:]]*Alias: //p' <<<"$1" | tr -d '\000-\037\177'
+        }
 
-    # Toggles pairable state
-    toggle_pairable() {
-        if pairable_on; then
-            bluetoothctl pairable off
-            show_menu
-        else
-            bluetoothctl pairable on
-            show_menu
-        fi
-    }
+        # [MAC]: the device to select, or stay
+        main_menu() {
+          local controller selected="''${1-}"
+          controller=$(bt show)
+          if ! is Powered "$controller"; then
+            ${helpers.rofiLayout "bluetooth-off"}
+            menu "" 0
+            rofi_row bluetooth "Turn on" "" info power-on
+            return
+          fi
 
-    # Checks if controller is discoverable by other devices
-    discoverable_on() {
-        if bluetoothctl show | grep -q "Discoverable: yes"; then
-            echo "󰄳 Discoverable"
-            return 0
-        else
-            echo "󰄰 Discoverable"
-            return 1
-        fi
-    }
-
-    # Toggles discoverable state
-    toggle_discoverable() {
-        if discoverable_on; then
-            bluetoothctl discoverable off
-            show_menu
-        else
-            bluetoothctl discoverable on
-            show_menu
-        fi
-    }
-
-    # Checks if a device is connected
-    device_connected() {
-        device_info=$(bluetoothctl info "$1")
-        if echo "$device_info" | grep -q "Connected: yes"; then
-            return 0
-        else
-            return 1
-        fi
-    }
-
-    # Toggles device connection
-    toggle_connection() {
-        if device_connected "$1"; then
-            bluetoothctl disconnect "$1"
-        else
-            bluetoothctl connect "$1"
-        fi
-    }
-
-    # Checks if a device is paired
-    device_paired() {
-        device_info=$(bluetoothctl info "$1")
-        if echo "$device_info" | grep -q "Paired: yes"; then
-            echo "󰄳 Paired"
-            return 0
-        else
-            echo "󰄰 Paired"
-            return 1
-        fi
-    }
-
-    # Toggles device paired state
-    toggle_paired() {
-        if device_paired "$1"; then
-            bluetoothctl remove "$1"
-            device_menu "$device"
-        else
-            bluetoothctl pair "$1"
-            device_menu "$device"
-        fi
-    }
-
-    # Checks if a device is trusted
-    device_trusted() {
-        device_info=$(bluetoothctl info "$1")
-        if echo "$device_info" | grep -q "Trusted: yes"; then
-            echo "󰄳 Trusted"
-            return 0
-        else
-            echo "󰄰 Trusted"
-            return 1
-        fi
-    }
-
-    # Toggles device connection
-    toggle_trust() {
-        if device_trusted "$1"; then
-            bluetoothctl untrust "$1"
-            device_menu "$device"
-        else
-            bluetoothctl trust "$1"
-            device_menu "$device"
-        fi
-    }
-
-    # A submenu for a specific device that allows connecting, pairing, and trusting
-    device_menu() {
-        device=$1
-
-        # Get device name and mac address
-        device_name=$(echo "$device" | cut -d ' ' -f 3-)
-        mac=$(echo "$device" | cut -d ' ' -f 2)
-
-        # Build options and status banner
-        device_info=$(bluetoothctl info "$mac")
-        if echo "$device_info" | grep -q "Connected: yes"; then
-            connected="󰄳 Connected"
-            conn_status="Connected"
-        else
-            connected="󰄰 Connected"
-            conn_status="Disconnected"
-        fi
-        bat_pct=$(echo "$device_info" | sed -nE 's/.*Battery Percentage:.*\(([0-9]+)\).*/\1/p' | head -n 1)
-        device_mesg="$device_name • $conn_status''${bat_pct:+ • ''${bat_pct}%} • $mac"
-        paired=$(device_paired "$mac")
-        trusted=$(device_trusted "$mac")
-        options=$(printf '%s\n' "$connected" "$paired" "$trusted" "$goback" "󰈆 Exit")
-
-        # Open rofi menu, read chosen option
-        chosen="$(printf '%s\n' "$options" | $rofi_command -dmenu -i -mesg "$(pango_escape "$device_mesg")" -theme-str "entry{placeholder:\"󰂯 Device actions...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}mainbox{padding: 40% 38%;}")"
-        # Match chosen option to command
-        case "$chosen" in
-            "" | "$divider")
-                echo "No option chosen."
-                ;;
-            "$connected")
-                toggle_connection "$mac"
-                ;;
-            "$paired")
-                toggle_paired "$mac"
-                ;;
-            "$trusted")
-                toggle_trust "$mac"
-                ;;
-            "$goback")
-                show_menu
-                ;;
-        esac
-    }
-
-    # Opens a rofi menu with current bluetooth status and options to connect
-    show_menu() {
-        # Get menu options
-        if power_on; then
-            power="󰄳 Power"
-
-            # Human-readable names of devices, one per line
-            # If scan is off, will only list paired devices
-            devices=$(bluetoothctl devices | grep Device | cut -d ' ' -f 3-)
-
-            # Get controller flags
-            scan=$(scan_on)
-            pairable=$(pairable_on)
-            discoverable=$(discoverable_on)
-
-            # Options passed to rofi
-            if [ -n "$devices" ]; then
-                options=$(printf '%s\n' "$devices" "$power" "$scan" "$pairable" "$discoverable" "󰈆 Exit")
+          # Connected ones first, then paired ones, then what a scan has found
+          local connected paired line mac name
+          local -a macs=() known=() new=()
+          local -A names=()
+          connected=$(bt devices Connected)
+          paired=$(bt devices Paired)
+          while read -r line; do
+            [[ "$line" =~ ^Device\ ([0-9A-Fa-f:]{17})\ ?(.*)$ ]] || continue
+            mac="''${BASH_REMATCH[1]}"
+            name=$(tr -d '\000-\037\177' <<<"''${BASH_REMATCH[2]}")
+            names[$mac]="''${name:-$mac}"
+            if [[ "$connected" == *"$mac"* ]]; then
+              macs+=("$mac")
+            elif [[ "$paired" == *"$mac"* ]]; then
+              known+=("$mac")
             else
-                options=$(printf '%s\n' "$power" "$scan" "$pairable" "$discoverable" "󰈆 Exit")
+              new+=("$mac")
             fi
+          done < <(bt devices)
 
-            connected_devs=$(bluetoothctl devices Connected 2>/dev/null | cut -d ' ' -f 3-)
-            connected_count=$(printf '%s\n' "$connected_devs" | grep -c . || true)
-            if [ "$connected_count" -eq 1 ]; then
-                menu_mesg="Bluetooth: On • Connected: $(printf '%s\n' "$connected_devs" | head -n 1)"
-            elif [ "$connected_count" -gt 1 ]; then
-                menu_mesg="Bluetooth: On • $connected_count connected"
+          local count="''${#macs[@]}"
+          macs+=("''${known[@]}")
+
+          # All at once, as each takes a moment
+          local -A pipes=()
+          local fd info battery
+          for mac in "''${macs[@]}"; do
+            exec {fd}< <(bt info "$mac")
+            pipes[$mac]=$fd
+          done
+
+          local scanning=false index=0 i
+          if is Discovering "$controller"; then scanning=true; fi
+          for i in "''${!macs[@]}"; do
+            if [ "''${macs[i]}" = "$selected" ]; then
+              index=$i
+              [ "$scanning" = false ] || index=$((i + 1))
+            fi
+          done
+
+          [ "$selected" != stay ] || index=""
+          ${helpers.rofiLayout "bluetooth"}
+          [ "$count" -gt 0 ] || count=None
+          menu "$count connected" "$index"
+
+          # At the top, where it stays selected however many are found
+          [ "$scanning" = false ] || rofi_row refresh "Show new devices" "Scanning…" info refresh urgent true
+
+          for mac in "''${macs[@]}"; do
+            fd="''${pipes[$mac]}"
+            info=$(cat <&"$fd")
+            exec {fd}<&-
+            if [[ "$connected" == *"$mac"* ]]; then
+              battery=$(device_battery "$info")
+              rofi_row "$(device_icon "$info")" "''${names[$mac]}" "Connected''${battery:+ · $battery}" info "device:$mac" active true
             else
-                menu_mesg="Bluetooth: On • No devices connected"
+              rofi_row "$(device_icon "$info")" "''${names[$mac]}" "Paired" info "device:$mac"
             fi
-            if bluetoothctl show | grep -q "Discovering: yes"; then
-                menu_mesg="$menu_mesg • Scanning"
-            fi
-        else
-            power="󰄰 Power"
-            options=$(printf '%s\n' "$power" "󰈆 Exit")
-            menu_mesg="Bluetooth: Off"
-        fi
+          done
+          for mac in "''${new[@]}"; do
+            rofi_row bluetooth "''${names[$mac]}" "New" info "device:$mac"
+          done
 
-        # Open rofi menu, read chosen option
-        chosen="$(printf '%s\n' "$options" | $rofi_command -dmenu -i -mesg "$(pango_escape "$menu_mesg")" -theme-str "entry{placeholder:\"󰂯 Select Device or Action...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 22;}mainbox{padding: 36% 38%;}")"
-        # Match chosen option to command
-        case "$chosen" in
-            "" | "$divider")
-                echo "No option chosen."
-                ;;
-            "$power")
-                toggle_power
-                ;;
-            "$scan")
-                toggle_scan
-                ;;
-            "$discoverable")
-                toggle_discoverable
-                ;;
-            "$pairable")
-                toggle_pairable
-                ;;
-            *)
-                device=""
-                while IFS= read -r line; do
-                    case "$line" in
-                        "Device "*)
-                            if [ "''${line#Device * }" = "$chosen" ]; then
-                                device="$line"
-                                break
-                            fi
-                            ;;
-                    esac
-                done < <(bluetoothctl devices)
-                # Open a submenu if a device is selected
-                if [[ -n "$device" ]]; then device_menu "$device"; fi
-                ;;
+          switch Powered power-off "$controller" Power
+          switch Discovering scan "$controller" Scan
+          switch Pairable pairable "$controller"
+          switch Discoverable discoverable "$controller"
+        }
+
+        # MAC [SELECTION]: connect, pair and trust a device
+        device_menu() {
+          local mac="$1" info name icon battery row text
+          info=$(bt info "$mac")
+          name=$(device_name "$info")
+          icon=$(device_icon "$info")
+          battery=$(device_battery "$info")
+
+          ${helpers.rofiLayout "bluetooth-device"}
+          set_placeholder "''${name:-$mac}"
+          printf '\000theme\037textbox-icon { content: "%s"; }\n' "''${rofi_icons[$icon]}"
+          menu "''${battery:+$battery · }$mac" "''${2-}"
+
+          for row in "connect Connected" "link Paired" "trusted Trusted"; do
+            read -r icon text <<<"$row"
+            if is "$text" "$info"; then
+              rofi_row "$icon" "$text" "On" info "$text:$mac" active true
+            else
+              rofi_row "$icon" "$text" "Off" info "$text:$mac"
+            fi
+          done
+          rofi_row back "Back" "" info "back:$mac" urgent true
+        }
+
+        # in_background COMMAND MAC: for as long as the device takes
+        in_background() {
+          local name verb="$1"
+          case "$1" in
+            connect) verb="connect to" ;;
+            pair) verb="pair with" ;;
+          esac
+          name=$(device_name "$(bt info "$2")")
+          (
+            if ! bluetoothctl "$1" "$2"; then
+              ${scripts.nixos-notify} -e -u normal -n nix-mascot-panicked -t 4000 -h string:synchronous:rofi-bluetooth "Bluetooth" "Could not $verb ''${name:-$2}" || true
+            fi
+          ) </dev/null >/dev/null 2>&1 &
+        }
+
+        # The controller needs a moment after it was blocked
+        power_on() {
+          local end=$((SECONDS + 3))
+          if rfkill list bluetooth | grep 'blocked: yes' >/dev/null; then
+            rfkill unblock bluetooth || true
+          fi
+          while [ "$SECONDS" -lt "$end" ]; do
+            if [ -n "$(bt show)" ]; then
+              bt power on >/dev/null
+              if is Powered "$(bt show)"; then return; fi
+            fi
+            sleep 0.2
+          done
+        }
+
+        # Runs until it is switched off
+        scan_on() {
+          local _
+          bluetoothctl scan on </dev/null >/dev/null 2>&1 &
+          for _ in {1..10}; do
+            if is Discovering "$(bt show)"; then return; fi
+            sleep 0.2
+          done
+        }
+
+        action="''${ROFI_INFO:-}"
+        mac="''${action#*:}"
+        case "$action" in
+          power-on)
+            power_on
+            main_menu
+            ;;
+          power-off)
+            bt power off >/dev/null
+            main_menu
+            ;;
+          scan)
+            if is Discovering "$(bt show)"; then
+              pkill -f "bluetoothctl scan on" || true
+              bt scan off >/dev/null
+            else
+              scan_on
+            fi
+            main_menu
+            ;;
+          pairable | discoverable)
+            if is "''${action^}" "$(bt show)"; then
+              bt "$action" off >/dev/null
+            else
+              bt "$action" on >/dev/null
+            fi
+            main_menu stay
+            ;;
+          device:*) device_menu "$mac" 0 ;;
+          back:*) main_menu "$mac" ;;
+          Connected:*)
+            if is Connected "$(bt info "$mac")"; then
+              in_background disconnect "$mac"
+            else
+              in_background connect "$mac"
+            fi
+            ;;
+          Paired:*)
+            if is Paired "$(bt info "$mac")"; then
+              bt remove "$mac" >/dev/null
+              main_menu
+            else
+              in_background pair "$mac"
+            fi
+            ;;
+          Trusted:*)
+            if is Trusted "$(bt info "$mac")"; then
+              bt untrust "$mac" >/dev/null
+            else
+              bt trust "$mac" >/dev/null
+            fi
+            device_menu "$mac"
+            ;;
+          *) main_menu ;;
         esac
-    }
-
-    # Rofi command to pipe into, can add any options here
-    rofi_command="${pkgs.rofi}/bin/rofi"
-
-    show_menu
-  '';
+      '';
+  };
 }

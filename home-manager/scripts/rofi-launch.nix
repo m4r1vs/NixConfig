@@ -109,7 +109,7 @@ in {
         }
             ;;
           lights)
-            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights${darwinTheme "entry {placeholder:\"Select a room...\";}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"}
+            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights${lib.optionalString (!host.isDarwin) " -scroll-method 1"}${darwinTheme "entry {placeholder:\"Select a room...\";}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"}
             ;;
           ${lib.optionalString host.isDarwin ''
           menubar)
@@ -118,7 +118,7 @@ in {
         ''}
           ${lib.optionalString (!host.isDarwin) ''
           bluetooth)
-            ${scripts.rofi-bluetooth}
+            ${pkgs.rofi}/bin/rofi -modi bluetooth:${scripts.rofi-bluetooth} -show bluetooth -scroll-method 1
             ;;
           buds)
             ${scripts.rofi-galaxy-buds}
