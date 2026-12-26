@@ -26,13 +26,13 @@
           lib.optionalString (!host.isDarwin) ''
             | {
                          ${helpers.rofiLayout "obsidian"}
-                         # The folder is in its own column, and an empty one keeps it
+                         # The folder is the hint, most notes have none
                          gawk '{
                            name = $0
                            sub(/^.*\//, "", name)
                            folder = substr($0, 1, length($0) - length(name) - 1)
                            gsub("/", " / ", folder)
-                           printf "%s\0glyph\x1f%s\x1fmeta\x1f%s\x1finfo\x1f%s\n", name, folder == "" ? " " : folder, $0, $0
+                           printf "%s\0meta\x1f%s\x1finfo\x1f%s%s\n", name, $0, $0, folder == "" ? "" : "\x1fhint\x1f" folder
                          }'
                        }''
         } || true
