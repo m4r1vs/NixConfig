@@ -232,6 +232,8 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     distill = icon "󰧑" "brain" "primary";
     failed = icon "󰅚" "xmark" "red";
     ask = icon "󰚩" "sparkles" "primary";
+    working = icon "󰇘" "ellipsis" "secondary";
+    question = icon "󰋖" "questionmark" "primary";
     # What can be done with an entry
     window = icon "󰕮" "macwindow" "primary";
     compose = icon "󰏫" "square.and.pencil" "primary";
@@ -345,6 +347,11 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     assigned = icon "" "arrow.triangle.pull" "orange";
     review = icon "" "eye.fill" "purple";
 
+    # An answer
+    type = icon "󰌌" "keyboard.fill" "primary";
+    continue = icon "󰁔" "arrow.right" "primary";
+    check = icon "󰄬" "checkmark" "green";
+
     refresh = icon "󰑐" "arrow.clockwise" "gray";
     settings = icon "󰒓" "gearshape.fill" "gray";
     back = icon "󰌍" "chevron.backward" "gray";
@@ -440,6 +447,115 @@ Lives outside scripts/ so it isn't picked up as a script itself.
           + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
       ''
     );
+
+  /*
+  For rofi script modes on Linux that take a question, next to rofiRows (views
+  with `question` and `reading` of rofi/styles.nix):
+
+  - rofi_reading CAPTION DETAIL TEXT fills the text above the rows. Short texts
+    are large, long ones end after six lines
+  - rofi_hint TEXT is the quiet line in a search field whose `second` is `message`
+  - rofi_action ICON TEXT HINT INFO [OPTION VALUE]… is a row that typing does not
+    find, so Enter always sends what was typed
+  */
+  rofiQuestion =
+    # bash
+    ''
+      pango() {
+        local text="$1"
+        text="''${text//&/"&amp;"}"
+        text="''${text//</"&lt;"}"
+        printf '%s' "''${text//$'\n'/"&#10;"}"
+      }
+
+      rofi_reading() {
+        local caption="$1" detail="$2" text="$3" font line shown="" left=6 need
+        text="''${text//$'\r'/}"
+        if [ "''${#text}" -le 14 ] && [[ "$text" != *$'\n'* ]]; then
+          font="Bold 63"
+          shown="$text"
+        elif [ "''${#text}" -le 64 ] && [[ "$text" != *$'\n'*$'\n'* ]]; then
+          font="Bold 33"
+          shown="$text"
+        else
+          font="Medium 18"
+          while IFS= read -r line; do
+            # About 58 characters fit
+            need=$(((''${#line} + 57) / 58))
+            need=$((need < 1 ? 1 : need))
+            if [ "$need" -gt "$left" ]; then
+              [ "$left" -eq 0 ] || shown+=$'\n'"''${line:0:left * 58 - 4}"
+              shown+="…"
+              break
+            fi
+            shown+=$'\n'"$line"
+            left=$((left - need))
+          done <<<"$text"
+          shown="''${shown#$'\n'}"
+        fi
+        printf "\000message\037<span font='SFProDisplay Nerd Font Medium 13.5'><b>%s</b><span alpha='75%%'>%s</span></span>&#10;<span size='4pt'> </span>&#10;<span font='SFProDisplay Nerd Font %s'>%s</span>\n" \
+          "$(pango "$caption")" "$(pango "''${detail:+ · $detail}")" "$font" "$(pango "$shown")"
+      }
+
+      rofi_hint() {
+        printf "\000message\037<span alpha='75%%'>%s</span>\n" "$(pango "$1")"
+      }
+
+      # An invisible character that nobody types is what rofi searches
+      rofi_action() {
+        local icon="$1" text="$2" hint="$3" info="$4"
+        shift 4
+        rofi_row "$icon" $'\u2063' "$hint" info "$info" display "$text" "$@"
+      }
+    '';
+
+  /*
+  For rofi script modes on Linux that need a while:
+
+  - job_start INPUT COMMAND… runs it in the background. Its files are in the
+    directory $job: `input`, and `done` once it is. After this the script shows a
+    view with `poll true`, which calls it with ROFI_RETV=28 and the ROFI_DATA
+    `waits:$job` until there is another view. This way because rofi waits for its
+    script, and meanwhile neither draws nor reacts to Esc
+  - job_window tells whether the window of the job still waits for it
+
+  The script sets job_root, a directory only for this.
+  */
+  rofiJobs =
+    # bash
+    ''
+      job_start() {
+        ${pkgs.coreutils}/bin/mkdir -p "$job_root"
+        ${pkgs.coreutils}/bin/chmod 700 "$job_root"
+        job=$(${pkgs.coreutils}/bin/mktemp -d "$job_root/job.XXXXXX")
+        printf '%s' "$1" >"$job/input"
+        shift
+        printf '%s' "$ROFI_OUTSIDE" >"$job/rofi"
+        # The one before is not waited for anymore
+        printf '%s' "$job" >"$job_root/current"
+        ("$@" || true; : >"$job/done") </dev/null >/dev/null 2>&1 &
+        printf '\000no-custom\037false\n'
+        printf '\000use-hot-keys\037true\n'
+      }
+
+      job_window() {
+        [ "$(<"$job_root/current")" = "$job" ] && kill -0 "$(<"$job/rofi")" 2>/dev/null
+      }
+
+      # The rows of a view that only shows a text. Without one, rofi would close.
+      # What is typed in the meantime stays. rofi looks at the reply before the
+      # current one for that, so a job that was started while waiting for another
+      # has to clear its text with the first poll.
+      job_waits() {
+        local keep=true
+        if [ "$ROFI_RETV" != 28 ] && [[ "''${ROFI_DATA:-}" == waits:* ]]; then
+          keep=false
+        fi
+        printf '\000data\037waits:%s\n' "$job"
+        printf '\000keep-filter\037%s\n' "$keep"
+        printf ' \000nonselectable\037true\n'
+      }
+    '';
 
   /*
   Canonical branding & UI copy for Hey Computer across NixConfig scripts and
@@ -890,5 +1006,5 @@ in {
     if isDarwin
     then _: ""
     else rofi.rofiLayout;
-  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
+  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq rofiQuestion rofiJobs heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

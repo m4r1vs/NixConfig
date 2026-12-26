@@ -3,7 +3,7 @@ The rofi views in the style of Material 3 Expressive. Search and results are two
 surfaces that float on the desktop.
 
 Every file in ./views holds the views of one script, as described at `defaults`,
-and gets the looks in styles.nix.
+and gets the looks in styles.nix, pkgs and lib.
 A script opens one with
 
   ${helpers.rofiView "power"}
@@ -36,7 +36,6 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
   lib,
 }: let
   gap = 12;
-  searchHeight = 88;
   # The largest radius
   corner = 44;
 
@@ -64,8 +63,8 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
     opacity = 0.32;
     inherit corner;
     search = {
-      size = [(v.width - 2 * v.searchMargin) searchHeight];
-      radii = [44 44 44 44];
+      size = [(v.width - 2 * v.searchMargin) v.searchHeight];
+      radii = v.searchRadii;
       grow = growList grow.search;
     };
     results = {
@@ -100,6 +99,8 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
     # Of both surfaces. searchMargin makes the search field narrower
     width = 760;
     searchMargin = 0;
+    searchHeight = 88;
+    searchRadii = [44 44 44 44];
     # Role of the search field: <role>-container with <role> for its icon. "off"
     # is gray, for what is turned off or not there
     role = "primary";
@@ -211,7 +212,7 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
         expand: false;
         padding: 12px 36px 12px 12px;
         spacing: 20px;
-        border-radius: 44px;
+        border-radius: ${px v.searchRadii};
         background-color: @${bar.surface};
         children: [ textbox-icon, entry${lib.optionalString v.status ", prompt"}${lib.optionalString v.count ", num-filtered-rows"} ];
       }
@@ -366,7 +367,7 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
   # The views of all scripts, by name
   views = let
     files = lib.filterAttrs (file: _: lib.hasSuffix ".nix" file) (builtins.readDir ./views);
-    all = lib.mapAttrsToList (file: _: import (./views + "/${file}") (import ./styles.nix)) files;
+    all = lib.mapAttrsToList (file: _: import (./views + "/${file}") (import ./styles.nix // {inherit pkgs lib;})) files;
   in
     lib.mapAttrs (_: v: defaults // v) (lib.foldl' lib.attrsets.unionOfDisjoint {} all);
 
@@ -387,7 +388,7 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
     v = views.${name};
     # Search field, gap and what is around the list
     fixed = v:
-      searchHeight
+      v.searchHeight
       + (
         if v.panel
         then gap + lib.elemAt v.padding 0 + lib.elemAt v.padding 2 + v.message - v.spacing

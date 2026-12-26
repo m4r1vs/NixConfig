@@ -93,13 +93,15 @@ in {
 
           # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
           HEY_COMPUTER_ATTACH_FILE="''${ctx_file}"$'\n' \
-            HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${label}…" \
-            HEY_COMPUTER_DEFAULT_LABEL=${lib.escapeShellArg overview} \
+            HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${track:0:32}…" \
+            HEY_COMPUTER_CONTEXT="$label" \
+            HEY_COMPUTER_POSE=with-headphones \
+            HEY_COMPUTER_DEFAULT_LABEL="Overview" \
+            HEY_COMPUTER_DEFAULT_HINT="Track, album, artist and similar listens" \
             HEY_COMPUTER_DEFAULT_PROMPT=${lib.escapeShellArg overviewPrompt} \
             ${pkgs.rofi}/bin/rofi \
             -modi ask:${scripts.rofi-ask} \
-            -show ask \
-            -theme-str 'entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
+            -show ask
         ''
       }
     '';
