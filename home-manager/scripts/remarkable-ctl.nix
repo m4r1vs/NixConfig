@@ -37,6 +37,7 @@ in {
       export REMARKABLE_STREAM_BINARY="${pkgs.gomarkablestream}/share/gomarkablestream/gomarkablestream-RM2-lite"
       ${lib.optionalString (!host.isDarwin) ''
         export REMARKABLE_ROFI="${pkgs.rofi}/bin/rofi"
+        export REMARKABLE_ROFI_VIEW_ARGS="${helpers.rofiViewArgs ["remarkable-url" "remarkable-url-note"]}"
       ''}
       ${lib.optionalString (heliumBin != "") ''
         export REMARKABLE_HELIUM="${heliumBin}"

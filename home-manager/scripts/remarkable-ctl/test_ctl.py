@@ -129,6 +129,36 @@ class TestBrowserBridge(unittest.TestCase):
         self.assertEqual(uploaded_doc.markdown, "Rendered content from browser.")
 
 
+class TestUrlPrompt(unittest.TestCase):
+    def ask(self, env, suggested=None):
+        """The command and the rows for rofi."""
+        calls = []
+
+        def run(cmd, **kwargs):
+            if cmd[0] == "/view-args":
+                return mock.Mock(returncode=0, stdout=f"-theme\n/{cmd[1]}.rasi\n")
+            calls.append((cmd, kwargs["input"]))
+            return mock.Mock(returncode=0, stdout="https://example.org/a\n")
+
+        with mock.patch.dict(os.environ, {"REMARKABLE_ROFI": "rofi", **env}), mock.patch.object(ctl.subprocess, "run", side_effect=run):
+            self.assertEqual(ctl.prompt_url_rofi(suggested), "https://example.org/a")
+        return calls[0]
+
+    def test_view(self) -> None:
+        env = {"REMARKABLE_ROFI_VIEW_ARGS": "/view-args"}
+        cmd, rows = self.ask(env)
+        self.assertEqual(cmd[:5], ["rofi", "-dmenu", "-i", "-theme", "/remarkable-url-note.rasi"])
+        self.assertEqual(rows, "")
+        cmd, rows = self.ask(env, "https://example.org/a")
+        self.assertIn("/remarkable-url.rasi", cmd)
+        self.assertEqual(rows.split("\0")[0], "https://example.org/a")
+
+    def test_without_view(self) -> None:
+        cmd, rows = self.ask({"REMARKABLE_ROFI_VIEW_ARGS": ""}, "https://example.org/a")
+        self.assertIn("-theme-str", cmd)
+        self.assertEqual(rows, "https://example.org/a")
+
+
 class TestMarkdownAndRmapiHelpers(unittest.TestCase):
     def test_frontmatter_and_filename_sanitization(self) -> None:
         raw = '---\ntitle: "A/B: Testing & Reading"\nauthor: Ada Lovelace\ndate: 2026-12-01\n---\n\nBody text.'

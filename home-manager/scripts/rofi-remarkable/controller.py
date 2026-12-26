@@ -1,6 +1,7 @@
 import argparse
 import dataclasses
 import fcntl
+import html
 import json
 import os
 import re
@@ -413,6 +414,9 @@ class Row(NamedTuple):
     icon: str
     text: str
     hint: str = ""
+    # `active` or `urgent`, and more words to find it by. Only for rofi
+    state: str = ""
+    search: str = ""
 
     def line(self) -> str:
         """The same as `rofi_row` prints there, for rofi or for DarwinShims."""
@@ -421,11 +425,50 @@ class Row(NamedTuple):
         if sys.platform == "darwin":
             options = {"icon": icon.get("symbol"), "color": icon.get("color"), "hint": hint}
         else:
-            options = {"glyph": icon.get("glyph"), "hint": hint}
+            options = {"glyph": icon.get("glyph"), "hint": hint, "meta": " ".join(f"{hint} {self.search}".split())}
+            if self.state:
+                options[self.state] = "true"
         return text + "\0" + "\x1f".join(f"{key}\x1f{value}" for key, value in options.items() if value)
 
 
-def run_menu(rows: Sequence[Row], prompt: str, **kwargs: Any) -> Optional[int]:
+class Sheet(NamedTuple):
+    """A document in the view of the library."""
+
+    path: str
+    starred: bool = False
+
+    def line(self) -> str:
+        folder, _, name = self.path.rpartition("/")
+        name = " ".join(name.split()) or self.path
+        # Four lines of the sheet. The rest can still be searched
+        title = name if len(name) <= 52 else name[:51].rstrip() + "…"
+        above = ("★ " if self.starred else "") + (folder or "/")
+        return f"{title}\0glyph\x1f{above}\x1fmeta\x1f{' '.join(self.path.split())}"
+
+
+class _Refresh(NamedTuple):
+    """The button in front of the sheets, whose glyph is where they have none."""
+
+    glyph: str
+
+    def line(self) -> str:
+        return f"Refresh Document List\0hint\x1f{self.glyph}\x1factive\x1ftrue"
+
+
+def uses_views() -> bool:
+    """Whether the views of home-manager/rofi are there. DarwinShims has its own look."""
+    return bool(os.environ.get("ROFI_REMARKABLE_VIEW_ARGS"))
+
+
+def view_args(view: str) -> List[str]:
+    try:
+        res = subprocess.run([os.environ["ROFI_REMARKABLE_VIEW_ARGS"], view], capture_output=True, text=True, check=False)
+    except OSError:
+        return []
+    return res.stdout.splitlines()
+
+
+def run_menu(rows: Sequence[Any], prompt: str, **kwargs: Any) -> Optional[int]:
     """The index of the chosen row, whose text can contain anything."""
     chosen = run_rofi([row.line() for row in rows], prompt, extra_args=["-format", "i"], **kwargs)
     index = int(chosen) if chosen and chosen.isdecimal() else -1
@@ -441,27 +484,16 @@ def run_rofi(
     width: str = "38em",
     allow_empty_list: bool = False,
     extra_args: Sequence[str] = (),
+    view: str = "remarkable",
 ) -> Optional[str]:
     bins = get_bins()
-    lines = max(1, min(len(options), 12))
-    theme_parts = [
-        f'entry {{ placeholder: "{placeholder}"; }}',
-        f"window {{ width: {width}; }}",
-    ]
-    if allow_empty_list and not options:
-        theme_parts.append("listview { enabled: false; }")
+    if uses_views():
+        # It has the placeholder and the size, and a message is markup
+        look = view_args(view)
+        mesg = html.escape(mesg, quote=False)
     else:
-        theme_parts.append(f"listview {{ lines: {lines}; }}")
-    cmd = [
-        bins["rofi"],
-        "-dmenu",
-        "-i",
-        "-p",
-        prompt,
-        "-theme-str",
-        "\n".join(theme_parts),
-        *extra_args,
-    ]
+        look = ["-p", prompt, "-theme-str", _theme(options, placeholder, width, allow_empty_list)]
+    cmd = [bins["rofi"], "-dmenu", "-i", *look, *extra_args]
     if mesg:
         cmd.extend(["-mesg", mesg])
     try:
@@ -480,7 +512,31 @@ def run_rofi(
     return chosen or None
 
 
+def _theme(options: Sequence[str], placeholder: str, width: str, allow_empty_list: bool) -> str:
+    lines = max(1, min(len(options), 12))
+    theme_parts = [
+        f'entry {{ placeholder: "{placeholder}"; }}',
+        f"window {{ width: {width}; }}",
+    ]
+    if allow_empty_list and not options:
+        theme_parts.append("listview { enabled: false; }")
+    else:
+        theme_parts.append(f"listview {{ lines: {lines}; }}")
+    return "\n".join(theme_parts)
+
+
 def prompt_url(suggested_url: Optional[str] = None, *, mesg: str = "") -> Optional[str]:
+    if uses_views():
+        page = "No page is open in the browser • " if mesg else ""
+        if suggested_url:
+            return run_rofi(
+                [Row("link", suggested_url).line()],
+                "",
+                mesg=page + "From the clipboard, or type another one",
+                view="remarkable-url",
+            )
+        return run_rofi([], "", mesg=page + "The article becomes a PDF", view="remarkable-url-note")
+
     options: List[str] = []
     if suggested_url:
         options.append(suggested_url)
@@ -692,6 +748,9 @@ def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Option
                 dirs.append(p)
                 seen.add(p)
 
+    if uses_views():
+        return _pick_folder_shape(dirs, default_dir)
+
     rows = [Row("folder", d, "Default" if d == default_dir else "") for d in dirs]
     rows.append(Row("folder-new", "New / Custom Folder..."))
 
@@ -717,6 +776,39 @@ def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Option
         )
         return entered.strip() if entered else None
     return dirs[texts.index(chosen)] if chosen in texts else chosen
+
+
+def _pick_folder_shape(dirs: Sequence[str], default_dir: str) -> Optional[str]:
+    rows = []
+    for path in dirs:
+        parent, _, name = path.rstrip("/").rpartition("/")
+        where = "Top level" if not name else (parent or "/")
+        rows.append(Row(
+            "folder",
+            name or "/",
+            f"{where} • Default" if path == default_dir else where,
+            state="active" if path == default_dir else "",
+            search=path,
+        ))
+    rows.append(Row("folder-new", "New Folder…", state="urgent"))
+
+    # The index, and what was typed, as that can be the path of another folder
+    chosen = run_rofi(
+        [row.line() for row in rows],
+        "",
+        mesg="Choose a folder on the reMarkable, or type the path of another one",
+        extra_args=["-format", "i f"],
+        view="remarkable-folders",
+    )
+    if not chosen:
+        return None
+    index, _, typed = chosen.partition(" ")
+    if index.isdecimal() and int(index) < len(dirs):
+        return dirs[int(index)]
+    if index.isdecimal():
+        entered = run_rofi([], "", mesg="Missing parent folders are created automatically", view="remarkable-folder-new")
+        return entered.strip() if entered else None
+    return typed.strip() or None
 
 
 def cmd_send_files(cfg: RemarkableUIConfig) -> int:
@@ -828,8 +920,14 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
         return 0
 
     docs.sort(key=lambda e: str(e.get("modified_client") or ""), reverse=True)
-    rows = [Row("refresh", "Refresh Document List")]
+    rows: List[Any] = [Row("refresh", "Refresh Document List")]
+    if uses_views():
+        glyph = json.loads(os.environ.get("ROFI_REMARKABLE_ICONS") or "{}").get("refresh", {}).get("glyph", "")
+        rows = [_Refresh(glyph)]
     for doc in docs:
+        if uses_views():
+            rows.append(Sheet(str(doc.get("path") or doc.get("name") or ""), bool(doc.get("starred"))))
+            continue
         star = "★ " if doc.get("starred") else ""
         rows.append(Row("document", star + str(doc.get("path") or doc.get("name") or "")))
 
@@ -839,6 +937,7 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
         mesg=f"{len(docs)} documents • Select one to download to {cfg.download_dir_display}",
         placeholder="Search reMarkable documents...",
         width="44em",
+        view="remarkable-library",
     )
     if chosen is None:
         return 0
@@ -859,6 +958,7 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
         mesg=remote_path,
         placeholder="Choose format...",
         width="34em",
+        view="remarkable-format",
     )
     if mode is None:
         return 0
@@ -989,22 +1089,30 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
     clip_url = read_clipboard_url()
 
     actions: List[Tuple[str, Row]] = []
+    # rofi has tiles with a second line, where DarwinShims has one long row
+    tiles = uses_views()
 
     if stream_state:
-        stop = Row("screen-share-stop", "Stop Screen Share", _stream_transport_label(stream_state))
+        stop = Row("screen-share-stop", "Stop Screen Share", _stream_transport_label(stream_state), state="active")
         actions.append(("stream_stop", stop))
 
     if not paired:
-        actions.append(("auth", Row("key", "Authenticate reMarkable Cloud", "Pair Device")))
+        text = "Authenticate Cloud" if tiles else "Authenticate reMarkable Cloud"
+        actions.append(("auth", Row("key", text, "Pair Device", state="active")))
 
     if browser_tab:
         title = str(browser_tab.get("title") or "").strip()
         browser_name = str(browser_tab.get("browser_name") or "Browser").strip()
         domain = urllib.parse.urlparse(str(browser_tab["url"])).netloc.removeprefix("www.")
         label_body = title if title else domain
-        if len(label_body) > 40:
+        if len(label_body) > 40 and not tiles:
             label_body = label_body[:37].rstrip() + "..."
-        actions.append(("send_browser", Row("web", f"Send {browser_name} Tab: {label_body}")))
+        if tiles:
+            actions.append(("send_browser", Row("web", f"Send {browser_name} Tab", label_body)))
+        else:
+            actions.append(("send_browser", Row("web", f"Send {browser_name} Tab: {label_body}")))
+    elif tiles:
+        actions.append(("send_browser", Row("web", "Send Browser Tab", "No page is open")))
     else:
         actions.append(("send_browser", Row("web", "Send Active Browser Tab / URL as PDF...")))
 
@@ -1012,15 +1120,20 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
         short_clip = clip_url if len(clip_url) <= 42 else clip_url[:39] + "..."
         actions.append(("send_url", Row("link", "Send URL", f"Clipboard: {short_clip}")))
     else:
-        actions.append(("send_url", Row("link", "Send URL as PDF...", "Paste or type")))
+        actions.append(("send_url", Row("link", "Send URL" if tiles else "Send URL as PDF...", "Paste or type")))
 
     actions.append(("send_files", Row("upload", "Send Local File", "PDF, EPUB or Markdown via Yazi")))
-    actions.append(("browse", Row("download", "Browse / Pull from reMarkable")))
+    if tiles:
+        actions.append(("browse", Row("download", "Browse Library", "Pull from reMarkable")))
+    else:
+        actions.append(("browse", Row("download", "Browse / Pull from reMarkable")))
     if not stream_state:
         actions.append(("stream_start", Row("screen-share", "Share Screen")))
     actions.append(("open_downloads", Row("folder", "Open Downloads Folder", cfg.download_dir_display)))
     actions.append(("refresh", Row("refresh", "Refresh Cloud Cache")))
-    if paired:
+    if paired and tiles:
+        actions.append(("auth", Row("key", "Re-pair Device", "reMarkable Cloud", search="authenticate")))
+    elif paired:
         actions.append(("auth", Row("key", "Re-pair / Authenticate reMarkable Cloud")))
 
     status_parts = [f"Cloud: {'Paired' if paired else 'Not paired'}"]

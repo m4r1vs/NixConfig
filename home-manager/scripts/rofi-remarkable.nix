@@ -2,6 +2,7 @@
   pkgs,
   lib,
   helpers,
+  host,
   scripts,
   ...
 }: let
@@ -24,7 +25,8 @@ in {
       export ROFI_REMARKABLE_YAZI="${pkgs.yazi}/bin/yazi"
       export ROFI_REMARKABLE_CLIPBOARD_PASTE=${lib.escapeShellArg helpers.clipboard.paste}
       export ROFI_REMARKABLE_OPEN=${lib.escapeShellArg helpers.openUrl}
-      exec ${controller} "$@"
+      ${lib.optionalString (!host.isDarwin) ''          export ROFI_REMARKABLE_VIEW_ARGS=${helpers.rofiViewArgs ["remarkable" "remarkable-library" "remarkable-format" "remarkable-folders" "remarkable-folder-new" "remarkable-url" "remarkable-url-note"]}
+        ''}exec ${controller} "$@"
     '';
   };
 }
