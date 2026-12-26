@@ -6,6 +6,10 @@ _: {
     status = true;
     message = 48;
     rasi = ''
+      /* The message is optional here, and `-password` has no rows either */
+      results {
+        hide-empty: true;
+      }
       element {
         padding: 0px 28px 0px 20px;
         children: [ element-icon, element-glyph, element-text, element-hint ];

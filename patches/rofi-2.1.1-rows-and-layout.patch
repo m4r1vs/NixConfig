@@ -335,7 +335,7 @@ index 5d2964a..8eb2a66 100644
      sw->_get_display_value = _get_display_value;
      sw->type = MODE_TYPE_SWITCHER;
 diff --git a/source/view.c b/source/view.c
-index c162e57..5d3325a 100644
+index c162e57..cf574f4 100644
 --- a/source/view.c
 +++ b/source/view.c
 @@ -62,6 +62,9 @@
@@ -373,23 +373,25 @@ index c162e57..5d3325a 100644
  static void update_callback(textbox *t, icon *ico, unsigned int index,
                              void *udata, TextBoxFontType *type, gboolean full) {
    RofiViewState *state = (RofiViewState *)udata;
-@@ -918,6 +932,15 @@ static gboolean rofi_view_refilter_real(RofiViewState *state) {
+@@ -918,6 +932,17 @@ static gboolean rofi_view_refilter_real(RofiViewState *state) {
    }
    TICK_N("Filter matching done");
    listview_set_num_elements(state->list_view, state->filtered_lines);
-+  // Boxes around the list that are only there with rows in it.
++  // Boxes around the list that are only there with rows or a message in it.
 +  if (state->list_view) {
++    gboolean filled = state->filtered_lines > 0 ||
++                      (state->mesg_box && widget_enabled(WIDGET(state->mesg_box)));
 +    for (widget *around = WIDGET(state->list_view)->parent; around != NULL;
 +         around = around->parent) {
 +      if (rofi_theme_get_boolean(around, "hide-empty", FALSE)) {
-+        widget_set_enabled(around, state->filtered_lines > 0);
++        widget_set_enabled(around, filled);
 +      }
 +    }
 +  }
  
    if (state->tb_filtered_rows) {
      char *r = g_strdup_printf("%u", state->filtered_lines);
-@@ -1777,6 +1800,7 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
+@@ -1777,6 +1802,7 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
      listview_set_selection_changed_callback(
          state->list_view, selection_changed_callback, (void *)state);
      box_add((box *)parent_widget, WIDGET(state->list_view), TRUE);
@@ -397,7 +399,7 @@ index c162e57..5d3325a 100644
      listview_set_scroll_type(state->list_view, config.scroll_method);
      listview_set_mouse_activated_cb(
          state->list_view, rofi_view_listview_mouse_activated_cb, state);
-@@ -1857,6 +1881,66 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
+@@ -1857,6 +1883,66 @@ static void rofi_view_add_widget(RofiViewState *state, widget *parent_widget,
    }
  }
  
@@ -464,7 +466,7 @@ index c162e57..5d3325a 100644
  RofiViewState *rofi_view_create(Mode *sw, const char *input,
                                  MenuFlags menu_flags,
                                  void (*finalize)(RofiViewState *)) {
-@@ -1900,19 +1984,7 @@ RofiViewState *rofi_view_create(Mode *sw, const char *input,
+@@ -1900,19 +1986,7 @@ RofiViewState *rofi_view_create(Mode *sw, const char *input,
    // Get active monitor size.
    TICK_N("Get active monitor");
  
@@ -485,7 +487,7 @@ index c162e57..5d3325a 100644
  
    if (state->text && input) {
      textbox_text(state->text, input);
-@@ -2145,8 +2217,15 @@ void rofi_view_ellipsize_listview(RofiViewState *state,
+@@ -2145,8 +2219,15 @@ void rofi_view_ellipsize_listview(RofiViewState *state,
    listview_set_ellipsize(state->list_view, mode);
  }
  
