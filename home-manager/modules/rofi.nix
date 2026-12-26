@@ -32,6 +32,7 @@ in {
       hasNetbird = osConfig.services.netbird.enable or false;
       hasHeyComputer = config.programs.configured.hey-computer.enable or false;
       hasRemarkable = config.programs.configured.remarkable.enable;
+      hasCaffeinate = osConfig.services.configured.caffeinate.enable or false;
       hasOpenhue = config.programs.configured.openhue.enable;
       hasGitlab = systemArgs ? gitlab;
       hasObsidian = (systemArgs.obsidianVault or null) != null;
@@ -278,6 +279,26 @@ in {
             icon = "circle.lefthalf.filled";
             color = "graphite";
             exec = ["${scripts.custom-dark-light-theme}" "toggle"];
+          }
+        ]
+        ++ optionals hasCaffeinate [
+          {
+            id = "caffeinate";
+            name = "Toggle Caffeination";
+            subtitle = "Cannot sleep on coffee";
+            keywords = ["caffeinate" "coffee" "awake" "sleep" "idle" "inhibit" "display"];
+            icon = "cup.and.saucer.fill";
+            color = "brown";
+            exec = ["${scripts.caffeinate}" "toggle"];
+          }
+          {
+            id = "coke-up";
+            name = "Coke Up";
+            subtitle = "Stay awake with the lid closed";
+            keywords = ["coke" "cola" "caffeinate" "awake" "sleep" "lid" "clamshell" "pmset" "disablesleep"];
+            icon = "takeoutbag.and.cup.and.straw.fill";
+            color = "red";
+            exec = ["${scripts.coke-up}" "toggle"];
           }
         ]
         ++ optional (systemArgs.hostname == "nixbook") {

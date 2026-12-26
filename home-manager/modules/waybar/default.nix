@@ -15,6 +15,7 @@ with lib; let
   inherit (systemArgs) theme;
   hasNetbird = osConfig.services.netbird.enable or false;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hasDarwinCaffeinate = osConfig.services.configured.caffeinate.enable or false;
   hasGameMode = config.programs.configured.hyprland.gameMode.enable;
   hasCoolant = cfg.coolantDevice != null;
   sharedModules = optionalAttrs hasNetbird {
@@ -89,7 +90,8 @@ in {
       type = types.listOf types.str;
       default =
         optional hasHeyComputer "custom/hey-computer"
-        ++ optional hasNetbird "custom/netbird";
+        ++ optional hasNetbird "custom/netbird"
+        ++ optional hasDarwinCaffeinate "custom/caffeinate";
       description = "List of status bar module IDs to render in the macOS menu bar via DarwinShims.";
     };
     darwinExtraSettings = mkOption {
@@ -178,6 +180,21 @@ in {
         on-click-label = "Open Hey Computer";
         on-click-right = "${scripts.rofi-launch} ask";
         on-click-right-label = "Ask Computer";
+      });
+      programs.configured.waybar.darwinExtraSettings."custom/caffeinate" = mkIf hasDarwinCaffeinate (mkDefault {
+        exec = "${scripts.caffeinate}";
+        format = "{}";
+        # Own toggles refresh at once via `darwin-shims menubar signal 8`; the
+        # interval only catches a `pmset disablesleep` run by hand
+        interval = 60;
+        signal = 8;
+        return-type = "json";
+        tooltip = true;
+        sf-symbol = {
+          caffeinated = "cup.and.saucer.fill";
+          coked-up = "takeoutbag.and.cup.and.straw.fill";
+        };
+        on-click = "${scripts.caffeinate} toggle";
       });
       # Read by DarwinShims, see darwin-shims.nix
       xdg.configFile."darwin-shims/menubar.json".text = builtins.toJSON (

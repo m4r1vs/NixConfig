@@ -64,6 +64,8 @@ Modifiers match the Hyprland laptops by position. The built-in keyboard swaps le
 
 macOS ties privacy grants (Accessibility, called "Device Control and Data Access" on 27.2) to a program's signature, and for a bare binary also to its path. `hosts/darwin/modules/code-signing.nix` (`configured.codeSigning`) therefore signs `Nix.app` and `yabai` during activation with our own certificate (`secrets/nix-code-signing.age`, decrypted with the host key) and installs them as `/Applications/Nix.app` and `/usr/local/libexec/yabai`, so the grants survive updates. Start such a program from its `programs.<name>.target`, never from the store, and register new ones there. The scripting addition keeps using yabai's store path, which its sudoers rule pins. skhd-zig is signed by its author and only needs a new grant if that certificate changes.
 
+`scripts.caffeinate` and the darwin-only `scripts.coke-up` (caffeinate plus `pmset disablesleep`, so it also stays awake with the lid closed) drive a launchd job and a sudo rule from `hosts/darwin/modules/caffeinate.nix`. `disablesleep` survives reboots, and the scripts read the state from the system. Never put `caffeinate` on `PATH` there, it would shadow Apple's.
+
 ### Downstream hosts
 
 A host can live in its own repository that has this flake as its only input and calls `lib.mkHost` (defined in `flake.nix`). yannix does: a non-developer's laptop that follows `main` through its daily auto-upgrade, so whatever lands on `main` reaches it within a day. Its owner cannot edit anything here; he overrides from his side. `examples/downstream` is a stand-in with the same shape and is evaluated by `eval-hosts`.

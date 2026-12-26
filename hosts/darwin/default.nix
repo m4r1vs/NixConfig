@@ -458,6 +458,7 @@ in {
             ]
             ++ ["/opt/homebrew"];
         };
+        caffeinate.enable = true;
         night-shift.enable = true;
       };
     };
