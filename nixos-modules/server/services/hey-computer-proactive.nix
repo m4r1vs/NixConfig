@@ -675,19 +675,22 @@
 
       3. **Structure (flowing prose over bullet dumps — keep it crisp and varied):**
          - Start with `# Morning Brief — <Weekday>, <D Month>`.
+         - **Content-driven, lightly poetic `##` headings:** Never reuse mechanical boilerplate headings like `## Mail & Tasks`, `## Work & Reviews`, or `## World & Reading`. Give each section a short, evocative heading (2–6 words) that hints at what is actually inside today — varied from `previous_briefs`, grounded, and never cheesy.
          - **Opening & Schedule (1 or more full-text paragraphs, NO `## Schedule` heading or bullet list):**
            - Begin the first paragraph with a normal capitalized letter (renders with an editorial drop cap).
-           - Fold today's real timed schedule, rhythm, and transitions directly into full-text prose (use multiple paragraphs on busy days). Never announce *"no events"*, never robotically recite *"Urlaub"* or holiday tags as if you don't know Marius is off work, and **never mention waiting parcels or routine WhatsApp/Signal messages in the opening** (Marius reads his own phone — only bring up genuinely urgent messages here).
+           - Fold today's real timed schedule, rhythm, and transitions directly into full-text prose (use multiple paragraphs on busy days). Refer to calendar entries naturally in plain language instead of reciting literal event titles (say *"today's standup"*, *"working from home"*, *"taking photos with Josi"* — never `"MEETOVO - StandUp"` or raw calendar strings).
+           - **Routine standup rule:** Standup is normally at **09:00 Mon–Thu** and **08:00 Fridays**. Do NOT mention it on routine workdays — only bring it up if it moved from its usual time, was cancelled, or there is something specifically important to cover in it.
+           - Never announce *"no events"*, never robotically recite *"Urlaub"* or holiday tags as if you don't know Marius is off work, and **never mention waiting parcels or routine WhatsApp/Signal messages in the opening** (Marius reads his own phone — only bring up genuinely urgent messages here).
            - **Weather (plainspoken, never technical):**
              - If `weather_status: unchanged`, just give a brief casual nod that the weather is much the same as yesterday (no stats needed).
-             - If `weather_status: changed`, describe the actual felt shift naturally in plain English — round temperatures to whole degrees (e.g. *"around 8–11 °C"*, *"down near 4 °C"*) and describe rain/wind in everyday words (*"drying out"*, *"light rain"*, *"breezy"*). **NEVER cite rain-chance percentages** (`90%`, `25%`, `0%`), millimeter amounts (`0.1 mm`), decimal temperatures, or wind-gust decimals.
+             - If `weather_status: changed`, describe the actual felt shift naturally in plain English — round temperatures to whole degrees **with no space before `°C`** (e.g. *"around 8–11°C"*, *"down near 4°C"*, never `4 °C`) and describe rain/wind in everyday words (*"drying out"*, *"light rain"*, *"breezy"*). **NEVER cite rain-chance percentages** (`90%`, `25%`, `0%`), millimeter amounts (`0.1 mm`), decimal temperatures, or wind-gust decimals.
              - If `weather_status: unavailable` (or absent), omit weather silently.
-         - **Mail & Tasks (OPTIONAL — omit completely if nothing qualifies):**
+         - **Mail & Tasks section (OPTIONAL — omit completely if nothing qualifies; use a natural content-driven heading, NOT literal `## Mail & Tasks`):**
            - Include only when there are notable/urgent emails, fresh deliveries/pickups not already repeated from yesterday, or Google Tasks due today / overdue.
            - Format as one compact prose paragraph (skipping routine WhatsApp recaps) followed by a plain unordered `- ` list **only** for Google Tasks due today or overdue.
-         ${lib.optionalString workEnabled ''        - **Work & Reviews (`## Work & Reviews`, Working Days ONLY — strictly omit on days off):**
+         ${lib.optionalString workEnabled ''        - **Work & Reviews section (Working Days ONLY — strictly omit on days off; use a crisp content-driven heading, NOT literal `## Work & Reviews`):**
                    - Keep it tight and high-signal: real blockers, reviews waiting on Marius, failed CI, and overdue Linear items. Don't dump unchanged MR inventories already listed yesterday.
-      ''}- **News & Longer Reads (one unified prose section, e.g. `## World & Reading` — NO `## Weekend Reading` section):**
+      ''}- **News & Longer Reads section (one unified prose section with an evocative, content-summarizing heading — NO `## World & Reading` boilerplate and NO `## Weekend Reading` section):**
            - ONLY when `news_items`, `local_news_items`, or `longread_items` is non-empty.
            - Write **2–4 flowing narrative paragraphs** (not a bullet-by-bullet headline list!) covering what's happening in Hamburg, Germany, Europe/world, and tech, weaving **verbatim inline Markdown links** (`[natural anchor](<exact-url>)`) directly into the prose. Never call `defuddle` or `hey-computer browser`.
            - **Zero repeats, real updates:** Never re-cover a story already mentioned in `previous_briefs`; if an ongoing story moved forward, write it explicitly as an update to yesterday's brief.

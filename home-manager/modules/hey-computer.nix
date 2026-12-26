@@ -1770,7 +1770,7 @@ in {
                 "- Reply in German (with English tech terms) only when asked in German; otherwise English."
               ])
               (mkSection "Conventions, locale & skills" [
-                "- Metric (°C, km, m, kg, L), 24-hour clock, default ${weatherLocation}, Germany (CET/CEST). Stack: NixOS, `nix-darwin`, Neovim, Obsidian, Spotify, Google Maps/Workspace/Calendar."
+                "- Metric (°C with no space like `4°C`, km, m, kg, L), 24-hour clock, default ${weatherLocation}, Germany (CET/CEST). Stack: NixOS, `nix-darwin`, Neovim, Obsidian, Spotify, Google Maps/Workspace/Calendar."
                 "- Browser: ${browser.title} (${browserDetail}). Use `${openBrowserCmd}` or `voice-command browser|site <domain>` — never spawn browsers directly."
                 "- Desktop & web: prefer `desktop-scripts` (apps, workspaces, power/nightlight/theme${optionalString hasKdeConnect ", phone"}) over raw `hyprctl`; `desktop-context` for selection/clipboard/screen; `defuddle` for public web pages${optionalString hasBrowserIntegration "; `browser` (`hey-computer browser`) for open tabs, Zen Split View, authenticated/subscribed pages (NYT, GitLab, Linear, Grafana), PDFs, history, and `localhost` errors (Zen = Work/Personal, Helium = AI sandbox)"}."
                 "- Domain skills: ${concatStringsSep "; " domainSkillRouting}."
