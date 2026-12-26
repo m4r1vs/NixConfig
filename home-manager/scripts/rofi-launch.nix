@@ -109,7 +109,7 @@ in {
         }
             ;;
           lights)
-            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}${rowIcons}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"
+            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights${darwinTheme "entry {placeholder:\"Select a room...\";}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"}
             ;;
           ${lib.optionalString host.isDarwin ''
           menubar)
