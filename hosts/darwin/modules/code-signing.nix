@@ -133,6 +133,13 @@ in {
         identifier = "dev.niveri.DarwinShims";
         agent = "org.nix-community.home.darwin-shims";
       };
+      # The agent is in home-manager/modules/hey-computer.nix
+      configured.codeSigning.programs.hey-computer-viewer = mkIf hmCfg.programs.configured.hey-computer.enable {
+        source = "${pkgs.hey-computer-viewer-darwin}/Applications/Hey Computer.app";
+        target = "/Applications/Hey Computer.app";
+        identifier = "io.github.m4r1vs.hey-computer-viewer";
+        agent = "org.nix-community.home.hey-computer-viewer";
+      };
     }
     (mkIf (cfg.enable && cfg.programs != {}) {
       # Before the launchd agents are set up, which start the signed copies

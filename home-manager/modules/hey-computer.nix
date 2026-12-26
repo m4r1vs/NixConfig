@@ -12,6 +12,7 @@
 with lib; let
   cfg = config.programs.configured.hey-computer;
   inherit (host) isDarwin;
+  signing = osConfig.configured.codeSigning;
   helpers = import ../scriptLib.nix {
     inherit pkgs;
     config = osConfig;
@@ -1989,6 +1990,15 @@ in {
             else ["sudo" "su" "doas" "pkexec" "run0" "nixos-rebuild" "rebuild"];
         };
       };
+    })
+
+    # Run the copy signed with our own certificate, which keeps its path and
+    # its macOS permissions across updates (hosts/darwin/modules/code-signing.nix)
+    (mkIf (isDarwin && signing.enable) {
+      launchd.agents.hey-computer-viewer.config.ProgramArguments = mkForce [
+        "${signing.programs.hey-computer-viewer.target}/Contents/MacOS/Hey Computer"
+        "--background"
+      ];
     })
   ]);
 }
