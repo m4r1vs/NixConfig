@@ -47,6 +47,7 @@ in {
           notify = scripts.nixos-notify;
           tag = "hey-computer-projects";
         }}
+        ${helpers.rofiRows}
 
         fetch_state() {
           local raw=""
@@ -76,12 +77,7 @@ in {
         # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix derivation cycle with rofi-launch.
         launch_rofi_ask_project() {
           local slug="$1"
-          nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
-            env HEY_COMPUTER_PROJECT="$slug" ${pkgs.rofi}/bin/rofi \
-            -modi ask:${scripts.rofi-ask} \
-            -show ask \
-            -theme-str 'entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}' \
-            </dev/null >/dev/null 2>&1 &
+          HEY_COMPUTER_PROJECT="$slug" after_rofi ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask
         }
 
         open_obsidian_note() {
@@ -113,19 +109,18 @@ in {
           active_count=$(jq -r '[.[] | select(.status == "active" or .status == "planning")] | length' "$state_file" 2>/dev/null || printf '0')
           hidden_count=$((total_count - active_count))
 
-          printf '\000data\037view:%s\n' "$view"
-          printf '\000no-custom\037true\n'
-          printf '\000keep-selection\037%s\n' "$keep_sel"
-
-          set_placeholder "${hcCopy.searchProjectsPlaceholder}"
+          ${helpers.rofiLayout "projects"}
+          rofi_menu "view:$view" "$keep_sel"
           if [ "$view" = "all" ]; then
-            set_message "All ''${total_count} projects • Enter view • Alt+r ask • Alt+o note • Alt+p pin • Alt+a active • Alt+m menu"
+            printf '\000prompt\037All %s\n' "$total_count"
           else
-            set_message "''${active_count} active/planning • Enter view • Alt+r ask • Alt+o note • Alt+p pin • Alt+a all • Alt+m menu"
+            printf '\000prompt\037%s active or planning\n' "$active_count"
           fi
 
           jq -r --arg view "$view" '
             ${helpers.heyComputerJq}
+            ${helpers.rofiRowJq}
+            ${helpers.heyComputerScheduleJq}
             def status_rank($s):
               if $s == "active" then 0
               elif $s == "planning" then 1
@@ -145,20 +140,12 @@ in {
             | (.pinned // false) as $pinned
             | trunc(.title // $slug; 48) as $title
             | (
-                if $st == "active" then "●"
-                elif $st == "planning" then "◐"
-                elif $st == "done" then "󰄬"
-                else "󰀼"
-                end
-              ) as $icon
-            | (if $pinned then " " else "" end) as $pin_glyph
-            | (
                 if ((.repos // []) | length) > 0 then
-                  "  ·  󰳏 " + repo_label(.repos[0])
+                  repo_label(.repos[0])
                 elif ((.paths // []) | length) > 0 then
-                  "  ·  󰉋 " + path_base(.paths[0])
+                  path_base(.paths[0])
                 elif ((.tags // []) | length) > 0 then
-                  "  ·  #" + ((.tags[0:2]) | join(" #"))
+                  "#" + ((.tags[0:2]) | join(" #"))
                 else
                   ""
                 end
@@ -176,56 +163,55 @@ in {
                 ((.agent.routing_tags // []) | join(" ")),
                 (.agent.preferred_cli // "")
               ] | join(" ")) as $meta
-            | "\($icon)  \($pin_glyph)\($title)  [\($st)]\($hint)\u0000info\u001fproject:\($slug)\u001fmeta\u001f\($meta)"
+            | rofi_row(
+                {active: "active", planning: "planning", done: "check"}[$st] // "archived";
+                (if $pinned then "${helpers.rofiIcons.pin.glyph} " else "" end) + $title;
+                ([title_case($st), $hint] | dots);
+                $meta;
+                "project:\($slug)"
+              )
           ' "$state_file" 2>/dev/null || true
 
           if [ "$total_count" -eq 0 ]; then
-            printf '󰉋  No projects found in Obsidian vault (add type: project frontmatter)\000info\037noop\n'
+            printf '\000prompt\037 \n\000theme\037listview { columns: 1; }\n'
+            rofi_row folder "No projects found" "A project is a note in Obsidian with type: project" info noop
           elif [ "$view" = "all" ]; then
-            printf '󰈉  Show Active & Planning only  [Alt+a]\000info\037toggle-all\037meta\037filter active planning hide done archived toggle\n'
+            rofi_row hide "Show fewer" "Active and planning only" info toggle-all meta "filter active planning hide done archived toggle"
           elif [ "$hidden_count" -gt 0 ]; then
-            printf '󰈈  Show all statuses (%s done/archived hidden)  [Alt+a]\000info\037toggle-all\037meta\037all done archived show toggle\n' "$hidden_count"
+            rofi_row show "Show all statuses" "$hidden_count done or archived" info toggle-all meta "all done archived show toggle"
           fi
         }
 
         render_project_submenu() {
           local slug="$1"
           local view="''${2:-active}"
-          local title status pinned pin_label
+          local title status pinned
 
-          title=$(project_field "$slug" '.title // .slug // ""')
+          title=$(project_field "$slug" '.title // .slug // "" | gsub("[[:cntrl:]]+"; " ") | if length > 38 then .[0:38] + "…" else . end')
           status=$(project_field "$slug" '.status // "active"')
           pinned=$(project_field "$slug" 'if (.pinned // false) then "true" else "false" end')
 
+          ${helpers.rofiLayout "projects-actions"}
+          rofi_menu "menu:$view:$slug" false
+          case "$status" in
+            active | planning) rofi_subject "$status" "" "''${title:-$slug}" "''${status^}" "$slug" ;;
+            done) rofi_subject check "" "''${title:-$slug}" Done "$slug" ;;
+            *) rofi_subject archived "" "''${title:-$slug}" "''${status^}" "$slug" ;;
+          esac
+
+          rofi_row window "${hcCopy.openInApp}" "" info "act-view:$slug"
+          rofi_row ask "${hcCopy.ask} in Project" "" info "act-ask:$slug"
+          rofi_row note "Open Obsidian Note" "" info "act-obsidian:$slug"
           if [ "$pinned" = "true" ]; then
-            pin_label="Unpin Project"
+            rofi_row unpin "Unpin Project" "" info "act-pin:$slug"
           else
-            pin_label="Pin Project"
+            rofi_row pin "Pin Project" "" info "act-pin:$slug"
           fi
-
-          printf '\000data\037menu:%s:%s\n' "$view" "$slug"
-          printf '\000no-custom\037true\n'
-          printf '\000keep-selection\037false\n'
-          set_placeholder "Project action…"
-          set_message "''${title:-$slug} • ''${status}"
-
-          printf '󰕮  ${hcCopy.openInApp}\000info\037act-view:%s\n' "$slug"
-          printf '󰚩  ${hcCopy.ask} in Project\000info\037act-ask:%s\n' "$slug"
-          printf '󰠮  Open Obsidian Note\000info\037act-obsidian:%s\n' "$slug"
-          printf '  %s\000info\037act-pin:%s\n' "$pin_label" "$slug"
-          if [ "$status" != "planning" ]; then
-            printf '◐  Set Status: Planning\000info\037act-status:planning:%s\n' "$slug"
-          fi
-          if [ "$status" != "active" ]; then
-            printf '●  Set Status: Active\000info\037act-status:active:%s\n' "$slug"
-          fi
-          if [ "$status" != "done" ]; then
-            printf '󰄬  Set Status: Done\000info\037act-status:done:%s\n' "$slug"
-          fi
-          if [ "$status" != "archived" ]; then
-            printf '󰀼  Set Status: Archived\000info\037act-status:archived:%s\n' "$slug"
-          fi
-          printf '󰌍  Back\000info\037back\n'
+          [ "$status" = "planning" ] || rofi_row planning "Set to Planning" "" info "act-status:planning:$slug"
+          [ "$status" = "active" ] || rofi_row active "Set to Active" "" info "act-status:active:$slug"
+          [ "$status" = "done" ] || rofi_row check "Set to Done" "" info "act-status:done:$slug"
+          [ "$status" = "archived" ] || rofi_row archived "Set to Archived" "" info "act-status:archived:$slug"
+          rofi_row back "Back" "" info back
         }
 
         retv="''${ROFI_RETV:-0}"

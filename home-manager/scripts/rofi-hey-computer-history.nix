@@ -23,7 +23,6 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
 }: let
   hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
-  askThemeStr = ''entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'';
   # The icon of a thread, by its state, schedule and origin
   rowIconJq = ''
     ${helpers.heyComputerScheduleJq}
@@ -37,6 +36,15 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
         elif $origin == "voice" then "voice"
         else "typed"
         end;
+  '';
+  # What is said about an active thread
+  activeJq = ''
+    def active_state:
+      if .status == "needs_attention" then "urgent" elif .status == "queued" then "" else "active" end;
+    def active_icon: {urgent: "question", active: "working"}[active_state] // "schedule";
+    def active_label: {urgent: "${hcCopy.needsInput}", active: "Working"}[active_state] // "Queued";
+    def active_detail:
+      trunc(if .status == "needs_attention" then .pending_question.question elif .status == "queued" then "" else .latest_status end; 68);
   '';
 in {
   rofi-hey-computer-history = helpers.mkScript {
@@ -112,6 +120,28 @@ in {
         }
         }
 
+        ${lib.optionalString (!host.isDarwin) ''
+          # A conversation as {title, state, icon, label, detail}, by its ID or that
+          # of a turn, and what jq makes of it
+          conversation() {
+            jq -r --argjson id "$1" '
+              ${helpers.heyComputerJq}
+              ${helpers.rofiRowJq}
+              ${rowIconJq}
+              ${activeJq}
+              def named: trunc(.title // .request_preview // .request // ""; 38);
+              [
+                ((.active_threads // [])[]
+                  | select(.conversation_id == $id or (.turn_id // .id) == $id)
+                  | {title: named, state: active_state, icon: active_icon, label: active_label, detail: active_detail}),
+                ((.items // [])[]
+                  | select(.conversation_id == $id or (.latest_turn_id // .id) == $id)
+                  | {title: named, state: "", icon: row_icon, label: "", detail: ""})
+              ][0] // {title: "", state: "", icon: "typed", label: "", detail: ""}
+              | '"$2" "$state_file" 2>/dev/null || true
+          }
+        ''}
+
         ${
           if host.isDarwin
           then ''
@@ -132,12 +162,8 @@ in {
             launch_ask() {
               HEY_COMPUTER_REPLY_TO="''${1:-}" \
                 HEY_COMPUTER_INTERRUPT="''${2:-}" \
-                HEY_COMPUTER_PROMPT_PREFIX="''${2:+Steer #$1…}" \
-                nohup ${pkgs.rofi}/bin/rofi \
-                -modi ask:${scripts.rofi-ask} \
-                -show ask \
-                -theme-str '${askThemeStr}' \
-                </dev/null >/dev/null 2>&1 &
+                HEY_COMPUTER_CONTEXT=$(conversation "''${1:-0}" .title) \
+                after_rofi ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask
             }
 
             launch_steer() {
@@ -153,15 +179,13 @@ in {
             nohup ${heyComputer} view --schedules </dev/null >/dev/null 2>&1 &
           ''
           else ''
-            nohup ${pkgs.rofi}/bin/rofi -i \
+            after_rofi ${pkgs.rofi}/bin/rofi -i \
               -kb-custom-1 "Alt+r" \
               -kb-custom-2 "Alt+p" \
               -kb-custom-3 "Alt+x" \
               -kb-custom-4 "Alt+m" \
               -modi schedules:${scripts.rofi-hey-computer-schedules} \
-              -show schedules \
-              -theme-str 'entry {placeholder:"${hcCopy.searchSchedulesPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}' \
-              </dev/null >/dev/null 2>&1 &
+              -show schedules
           ''
         }
         }
@@ -237,16 +261,24 @@ in {
           active_count=$(jq -r '(.active_threads // []) | length' "$state_file" 2>/dev/null || printf '0')
           item_count=$(jq -r '(.items // []) | length' "$state_file" 2>/dev/null || printf '0')
 
-          printf '\000data\037main\n'
-          printf '\000no-custom\037true\n'
-          printf '\000keep-selection\037%s\n' "$keep_sel"
-          rofi_markup
+          ${
+          if host.isDarwin
+          then ''
+            printf '\000data\037main\n'
+            printf '\000no-custom\037true\n'
+            printf '\000keep-selection\037%s\n' "$keep_sel"
 
-          set_placeholder "${hcCopy.searchConversationsPlaceholder}"
-          case "''${ROFI_DATA:-}" in
-            # Instead of the submenu's. rofi ignores an empty message
-            *-menu:*) set_message " " ;;
-          esac
+            set_placeholder "${hcCopy.searchConversationsPlaceholder}"
+            case "''${ROFI_DATA:-}" in
+              # Instead of the submenu's. rofi ignores an empty message
+              *-menu:*) set_message " " ;;
+            esac
+          ''
+          else ''
+            ${helpers.rofiLayout "history"}
+            rofi_menu main "$keep_sel"
+          ''
+        }
 
           # Pinned top section: active & queued threads in daemon order
           if [ "$active_count" -gt 0 ]; then
@@ -254,6 +286,7 @@ in {
               ${helpers.heyComputerJq}
               ${helpers.rofiRowJq}
               ${rowIconJq}
+              ${lib.optionalString (!host.isDarwin) activeJq}
 
               (.active_threads // [])[]
               | ((.conversation_id // .id) | tostring) as $cid
@@ -267,7 +300,15 @@ in {
               | trunc(.pending_question.question // ""; 52) as $question_tail
               | (if $st == "needs_attention" then $question_tail elif $st == "queued" then "" else $status_tail end) as $tail
               | clean("active conversation thread \($st) needs input \(.profile // "") \($proj) #\($cid) #\($tid) \($full_req) \($status_tail) \($question_tail)") as $meta
-              | rofi_row(row_icon; "\($proj_badge)\($title)\(if $tail != "" then "  —  \($tail)" else "" end)"; "Ongoing"; $meta; "active:\($cid):\($tid)")
+              ${
+          if host.isDarwin
+          then ''| rofi_row(row_icon; "\($proj_badge)\($title)\(if $tail != "" then "  —  \($tail)" else "" end)"; "Ongoing"; $meta; "active:\($cid):\($tid)")''
+          else ''
+            | active_state as $state
+            | rofi_row(active_icon; $title; ([active_label, $proj, active_detail] | dots); $meta; "active:\($cid):\($tid)")
+            | rofi_state($state)
+          ''
+        }
             ' "$state_file" 2>/dev/null || true
           fi
 
@@ -314,76 +355,140 @@ in {
                   end
                 ) as $tail
               | clean("#\($cid) #\($tid) \($origin) \($lane) \($prof) \($status) \($sched) \($proj) \($date) \(.title // .request // "") \($raw_prev)") as $meta
-              | rofi_row(row_icon; "\($proj_badge)\($title)\($tail)\($turn_badge)"; ""; $meta; "chat:\($cid):\($tid)")
+              ${
+          if host.isDarwin
+          then ''| rofi_row(row_icon; "\($proj_badge)\($title)\($tail)\($turn_badge)"; ""; $meta; "chat:\($cid):\($tid)")''
+          else ''
+            | [
+                ({failed: "Failed", cancelled: "Cancelled"}[$status]),
+                fmt_rel($ts; now * 1000),
+                $proj,
+                (if $turns > 1 then "\($turns) turns" else "" end),
+                (if $status == "failed" or $status == "cancelled" then ""
+                 elif $raw_prev != "" then trunc($raw_prev; 90)
+                 elif $widgets > 0 then "\($widgets) widget\(if $widgets == 1 then "" else "s" end)"
+                 else "" end)
+              ] as $about
+            | rofi_row(row_icon; $title; ($about | dots); $meta; "chat:\($cid):\($tid)")
+          ''
+        }
             ' "$state_file" 2>/dev/null || true
           elif [ "$active_count" -eq 0 ]; then
-            rofi_row ask "${hcCopy.askPlaceholder}  (no conversations yet)" "" info open-ask
+            ${
+          if host.isDarwin
+          then ''rofi_row ask "${hcCopy.askPlaceholder}  (no conversations yet)" "" info open-ask''
+          else ''
+            printf '\000theme\037num-filtered-rows { enabled: false; }\n'
+            rofi_row ask "${hcCopy.askPlaceholder}" "No conversations yet" info open-ask
+          ''
+        }
             rofi_row schedule "${hcCopy.schedules}…" "" info open-schedules
           fi
         }
 
-        render_active_submenu() {
-          local cid="$1"
-          local tid="$2"
-          local title=""
-          if [ -f "$state_file" ]; then
-            title=$(jq -r --argjson cid "$cid" --argjson tid "$tid" '
-              (.active_threads // [])[]
-              | select(((.conversation_id // -1) == $cid) or ((.turn_id // .id // -1) == $tid))
-              | (.title // .request // "")
-              | gsub("[[:cntrl:]]+"; " ")
-              | .[0:48]
-            ' "$state_file" 2>/dev/null | head -n 1 || true)
-          fi
+        ${
+          if host.isDarwin
+          then ''
+            render_active_submenu() {
+              local cid="$1"
+              local tid="$2"
+              local title=""
+              if [ -f "$state_file" ]; then
+                title=$(jq -r --argjson cid "$cid" --argjson tid "$tid" '
+                  (.active_threads // [])[]
+                  | select(((.conversation_id // -1) == $cid) or ((.turn_id // .id // -1) == $tid))
+                  | (.title // .request // "")
+                  | gsub("[[:cntrl:]]+"; " ")
+                  | .[0:48]
+                ' "$state_file" 2>/dev/null | head -n 1 || true)
+              fi
 
-          printf '\000data\037active-menu:%s:%s\n' "$cid" "$tid"
-          printf '\000no-custom\037true\n'
-          printf '\000keep-selection\037false\n'
-          rofi_markup
-          set_placeholder "Conversation action…"
-          set_message "Conversation #''${cid}''${title:+ • $title}"
+              printf '\000data\037active-menu:%s:%s\n' "$cid" "$tid"
+              printf '\000no-custom\037true\n'
+              printf '\000keep-selection\037false\n'
+              set_placeholder "Conversation action…"
+              set_message "Conversation #''${cid}''${title:+ • $title}"
 
-          rofi_row window "${hcCopy.openLiveInApp}" "" info "active-open:$tid"
-          rofi_row reply "Reply" "Queue Follow-up" info "active-reply:$cid"
-          rofi_row steer "Steer Now" "Interrupt & Redirect" info "active-steer:$cid"
-          rofi_row stop "Cancel Conversation" "#$cid" info "active-cancel:$cid"
-          rofi_row copy "Copy Prompt" "" info "active-copy-prompt:$tid"
-          rofi_row copy-id "Copy Conversation ID" "#$cid" info "active-copy-id:$cid:$tid"
-          rofi_row back "Back" "" info back
-        }
+              rofi_row window "${hcCopy.openLiveInApp}" "" info "active-open:$tid"
+              rofi_row reply "Reply" "Queue Follow-up" info "active-reply:$cid"
+              rofi_row steer "Steer Now" "Interrupt & Redirect" info "active-steer:$cid"
+              rofi_row stop "Cancel Conversation" "#$cid" info "active-cancel:$cid"
+              rofi_row copy "Copy Prompt" "" info "active-copy-prompt:$tid"
+              rofi_row copy-id "Copy Conversation ID" "#$cid" info "active-copy-id:$cid:$tid"
+              rofi_row back "Back" "" info back
+            }
 
-        render_chat_submenu() {
-          local cid="$1"
-          local turn_id="$2"
-          local title=""
-          if [ -f "$state_file" ]; then
-            title=$(jq -r --argjson id "$turn_id" '
-              (.items // [])[] | select((.latest_turn_id // .id // -1) == $id)
-              | (.title // .request_preview // .request // "")
-              | gsub("[[:cntrl:]]+"; " ")
-              | .[0:48]
-            ' "$state_file" 2>/dev/null | head -n 1 || true)
-          fi
+            render_chat_submenu() {
+              local cid="$1"
+              local turn_id="$2"
+              local title=""
+              if [ -f "$state_file" ]; then
+                title=$(jq -r --argjson id "$turn_id" '
+                  (.items // [])[] | select((.latest_turn_id // .id // -1) == $id)
+                  | (.title // .request_preview // .request // "")
+                  | gsub("[[:cntrl:]]+"; " ")
+                  | .[0:48]
+                ' "$state_file" 2>/dev/null | head -n 1 || true)
+              fi
 
-          local id_label="#''${cid}"
-          if [ -n "$cid" ] && [ -n "$turn_id" ] && [ "$cid" != "$turn_id" ]; then
-            id_label="#''${cid} (turn #''${turn_id})"
-          fi
+              local id_label="#''${cid}"
+              if [ -n "$cid" ] && [ -n "$turn_id" ] && [ "$cid" != "$turn_id" ]; then
+                id_label="#''${cid} (turn #''${turn_id})"
+              fi
 
-          printf '\000data\037chat-menu:%s:%s\n' "$cid" "$turn_id"
-          printf '\000no-custom\037true\n'
-          printf '\000keep-selection\037false\n'
-          rofi_markup
-          set_placeholder "Conversation action…"
-          set_message "Conversation ''${id_label}''${title:+ • $title}"
+              printf '\000data\037chat-menu:%s:%s\n' "$cid" "$turn_id"
+              printf '\000no-custom\037true\n'
+              printf '\000keep-selection\037false\n'
+              set_placeholder "Conversation action…"
+              set_message "Conversation ''${id_label}''${title:+ • $title}"
 
-          rofi_row window "${hcCopy.openInApp}" "" info "chat-open:$turn_id"
-          rofi_row compose "Open & Focus Follow-up Composer" "" info "chat-composer:$turn_id"
-          rofi_row reply "Quick Reply" "" info "chat-reply:$turn_id"
-          rofi_row copy "Copy Answer" "" info "chat-copy-answer:$turn_id"
-          rofi_row copy "Copy Prompt" "" info "chat-copy-prompt:$turn_id"
-          rofi_row copy-id "Copy Conversation ID" "$id_label" info "chat-copy-id:$cid:$turn_id"
-          rofi_row back "Back" "" info back
+              rofi_row window "${hcCopy.openInApp}" "" info "chat-open:$turn_id"
+              rofi_row compose "Open & Focus Follow-up Composer" "" info "chat-composer:$turn_id"
+              rofi_row reply "Quick Reply" "" info "chat-reply:$turn_id"
+              rofi_row copy "Copy Answer" "" info "chat-copy-answer:$turn_id"
+              rofi_row copy "Copy Prompt" "" info "chat-copy-prompt:$turn_id"
+              rofi_row copy-id "Copy Conversation ID" "$id_label" info "chat-copy-id:$cid:$turn_id"
+              rofi_row back "Back" "" info back
+            }
+          ''
+          else ''
+            render_active_submenu() {
+              local cid="$1" tid="$2" about
+              mapfile -t about < <(conversation "$tid" '(.icon, .state, .title, .label, .detail)')
+
+              ${helpers.rofiLayout "history-actions"}
+              rofi_menu "active-menu:$cid:$tid" false
+              rofi_subject "''${about[0]}" "''${about[1]}" "''${about[2]}" "''${about[3]:-Conversation}" "''${about[4]:-Conversation #$cid}"
+
+              rofi_row window "${hcCopy.openLiveInApp}" "" info "active-open:$tid"
+              rofi_row reply "Reply" "Queue a follow-up" info "active-reply:$cid"
+              rofi_row steer "Steer Now" "Interrupt and redirect" info "active-steer:$cid"
+              rofi_row stop "Cancel Conversation" "" info "active-cancel:$cid"
+              rofi_row copy "Copy Prompt" "" info "active-copy-prompt:$tid"
+              rofi_row copy-id "Copy Conversation ID" "#$cid" info "active-copy-id:$cid:$tid"
+              rofi_row back "Back" "" info back
+            }
+
+            render_chat_submenu() {
+              local cid="$1" turn_id="$2" about turn=""
+              mapfile -t about < <(conversation "$turn_id" '(.icon, .title)')
+              if [ -n "$cid" ] && [ -n "$turn_id" ] && [ "$cid" != "$turn_id" ]; then
+                turn="Turn #$turn_id"
+              fi
+
+              ${helpers.rofiLayout "history-actions"}
+              rofi_menu "chat-menu:$cid:$turn_id" false
+              rofi_subject "''${about[0]}" "" "''${about[1]}" "Conversation #$cid" "$turn"
+
+              rofi_row window "${hcCopy.openInApp}" "" info "chat-open:$turn_id"
+              rofi_row compose "Write a Follow-up" "In ${hcCopy.app}" info "chat-composer:$turn_id"
+              rofi_row reply "Quick Reply" "" info "chat-reply:$turn_id"
+              rofi_row copy "Copy Answer" "" info "chat-copy-answer:$turn_id"
+              rofi_row copy "Copy Prompt" "" info "chat-copy-prompt:$turn_id"
+              rofi_row copy-id "Copy Conversation ID" "#$cid" info "chat-copy-id:$cid:$turn_id"
+              rofi_row back "Back" "" info back
+            }
+          ''
         }
 
         retv="''${ROFI_RETV:-0}"

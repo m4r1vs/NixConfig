@@ -234,6 +234,9 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     ask = icon "󰚩" "sparkles" "primary";
     working = icon "󰇘" "ellipsis" "secondary";
     question = icon "󰋖" "questionmark" "primary";
+    conversation = icon "󰍡" "bubble.left.fill" "primary";
+    claude = icon "" "asterisk" "orange";
+    antigravity = icon "󱜙" "atom" "blue";
     # What can be done with an entry
     window = icon "󰕮" "macwindow" "primary";
     compose = icon "󰏫" "square.and.pencil" "primary";
@@ -245,6 +248,21 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     open = icon "󰏌" "arrow.up.forward.square" "blue";
     branch = icon "󰘬" "arrow.triangle.branch" "gray";
     diagnose = icon "󰓙" "stethoscope" "red";
+    handback = icon "󰁍" "arrow.left" "primary";
+    end = icon "󰓛" "stop.fill" "red";
+    delete = icon "󰆴" "trash.fill" "red";
+    # Its projects and schedules
+    active = icon "󰻂" "record.circle" "green";
+    planning = icon "󱎖" "circle.lefthalf.filled" "orange";
+    archived = icon "󰀼" "archivebox.fill" "gray";
+    note = icon "󰠮" "note.text" "yellow";
+    pin = icon "󰐃" "pin.fill" "orange";
+    unpin = icon "󰐄" "pin.slash.fill" "gray";
+    show = icon "󰈈" "eye.fill" "gray";
+    hide = icon "󰈉" "eye.slash.fill" "gray";
+    run = icon "󰐊" "play.fill" "green";
+    pause = icon "󰏤" "pause.fill" "orange";
+    reminder = icon "󰂚" "bell.fill" "yellow";
     # Its built-in schedules, by name
     morning-digest = icon "󰖨" "sun.max.fill" "primary";
     pre-daily = icon "󰃭" "calendar" "primary";
@@ -445,6 +463,9 @@ Lives outside scripts/ so it isn't picked up as a script itself.
       else ''
         $text + "\u0000glyph" + $sep + $i.glyph
           + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
+        def dots: map(select(. != null and . != "")) | join(" · ");
+        # Behind a row: "active", "urgent" or ""
+        def rofi_state($state): if $state == "" then . else . + "\u001f" + $state + "\u001ftrue" end;
       ''
     );
 
@@ -641,6 +662,43 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         ${pkgs.coreutils}/bin/chmod 600 "$tmp"
         printf '%s\n' "$payload" >"$tmp"
         ${pkgs.coreutils}/bin/mv -f "$tmp" "$state_file"
+      }
+    ''
+    + lib.optionalString (!isDarwin) ''
+
+      # rofi_menu DATA KEEP, before the rows of a menu. KEEP is whether the row
+      # stays selected. rofi takes that from the menu before this one, so they all
+      # ask for it, and choose the first row themselves
+      rofi_menu() {
+        printf '\000data\037%s\n' "$1"
+        printf '\000no-custom\037true\n'
+        printf '\000use-hot-keys\037true\n'
+        printf '\000keep-selection\037true\n'
+        [ "$2" = true ] || printf '\000new-selection\0370\n'
+      }
+
+      # rofi_subject ICON STATE TITLE LABEL [DETAIL]: what a submenu is about, for
+      # views with `actions` of rofi/styles.nix. STATE is active, urgent or empty
+      rofi_subject() {
+        local look=""
+        case "$2" in
+          active) look="subject { background-color: @tertiary-container; } textbox { text-color: @on-tertiary-container; } textbox-subject { border-radius: 0px; background-color: transparent; background-image: @cookie9-tertiary; text-color: @on-tertiary; }" ;;
+          urgent) look="subject { background-color: @primary-container; } textbox { text-color: @on-primary-container; } textbox-subject { border-radius: 36px 36px 36px 8px; background-color: @primary; text-color: @on-primary; }" ;;
+        esac
+        printf '\000theme\037%s textbox-subject { content: "%s"; }\n' "$look" "''${rofi_icons[$1]}"
+        printf "\000message\037<span font='SFProDisplay Nerd Font Bold 21'>%s</span>&#10;<span font='SFProDisplay Nerd Font Medium 12.75'><b>%s</b><span alpha='75%%'>%s</span></span>\n" \
+          "$(pango_escape "$3")" "$(pango_escape "$4")" "$(pango_escape "''${5:+ · $5}")"
+      }
+
+      # Opens another rofi once this one is gone, as there can only be one
+      after_rofi() {
+        (
+          while kill -0 "$ROFI_OUTSIDE" 2>/dev/null; do
+            ${pkgs.coreutils}/bin/sleep 0.02
+          done
+          unset ROFI_OUTSIDE ROFI_RETV ROFI_INFO ROFI_DATA
+          exec "$@"
+        ) </dev/null >/dev/null 2>&1 &
       }
     '';
 

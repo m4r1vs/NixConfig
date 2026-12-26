@@ -1,5 +1,5 @@
 # Looks that several views share, as theme for their `rasi`
-{
+rec {
   # The icon of a program or website in a row of 72px, on a disc
   appIcon = ''
     element-icon {
@@ -212,9 +212,22 @@
 
   /*
   Rows with states: `active` is Computer at work, on a cookie, and `urgent` waits
-  for the user, on a speech bubble.
+  for the user, on a speech bubble. The glyph is in a `badge`, as an image would
+  cover its margin.
   */
-  states = ''
+  states = {rowHeight ? 72}: ''
+    element {
+      children: [ badge, lines ];
+    }
+    badge {
+      expand: false;
+      orientation: horizontal;
+      padding: ${toString ((rowHeight - 52) / 2)}px 0px;
+      children: [ element-glyph ];
+    }
+    element-glyph {
+      margin: 0px;
+    }
     element normal.urgent, element alternate.urgent {
       background-color: @primary-container;
       text-color: @on-primary-container;
@@ -244,9 +257,13 @@
     }
   '';
 
-  # The search field of everything that is about Computer, with role tertiary
+  /*
+  The search field of everything that is about Computer, with role tertiary. An
+  image repeats where its widget is not square, so this is exactly 64px high.
+  */
   computerSearch = ''
     textbox-icon {
+      padding: 15px 0px;
       border-radius: 0px;
       background-color: transparent;
       background-image: @cookie9-tertiary;
@@ -254,44 +271,62 @@
   '';
 
   /*
-  What a submenu is about, above its rows: a glyph on a shape and the script's
-  `message` of two lines. The scripts choose the glyph and the state with
-  helpers.rofiSubject.
+  A submenu of Computer: actions in two columns, and above them what they are
+  about, a glyph on a shape and two lines of text (helpers.heyComputerMenu:
+  rofi_subject).
   */
-  subject = ''
-    panel {
-      spacing: 4px;
-      children: [ subject, listview ];
-    }
-    subject {
-      expand: false;
-      padding: 16px 28px 16px 16px;
-      spacing: 20px;
-      border-radius: 32px;
-      background-color: @surface-container-high;
-      children: [ textbox-subject, message ];
-    }
-    textbox-subject {
-      expand: false;
-      width: 72px;
-      padding: 18px 0px;
-      border-radius: 36px;
-      horizontal-align: 0.5;
-      vertical-align: 0.5;
-      font: "SFProDisplay Nerd Font 25";
-      background-color: @secondary-container;
-      text-color: @on-secondary-container;
-      content: "";
-    }
-    message {
-      expand: true;
-      padding: 6px 0px;
-    }
-    textbox {
-      text-color: @on-surface;
-    }
-    listview {
-      border-radius: 8px 8px 32px 32px;
-    }
-  '';
+  actions = {
+    place,
+    glyph,
+    placeholder,
+  }: {
+    inherit place glyph placeholder;
+    role = "tertiary";
+    count = false;
+    message = 108;
+    columns = 2;
+    rows = 4;
+    hintBelow = true;
+    rasi =
+      computerSearch
+      + ''
+        panel {
+          spacing: 4px;
+          children: [ subject, listview ];
+        }
+        subject {
+          expand: false;
+          orientation: horizontal;
+          padding: 16px 28px 16px 16px;
+          spacing: 20px;
+          border-radius: 32px;
+          background-color: @surface-container-high;
+          children: [ textbox-subject, message ];
+        }
+        textbox-subject {
+          expand: false;
+          width: 72px;
+          padding: 15px 0px;
+          border-radius: 36px;
+          horizontal-align: 0.5;
+          vertical-align: 0.5;
+          font: "SFProDisplay Nerd Font 25";
+          background-color: @secondary-container;
+          text-color: @on-secondary-container;
+          content: "";
+        }
+        message {
+          expand: true;
+          padding: 6px 0px;
+        }
+        textbox {
+          text-color: @on-surface;
+          /* With a limit, rofi measures text of different sizes */
+          max-height: 1000px;
+        }
+        listview {
+          border-radius: 8px 8px 32px 32px;
+        }
+      '';
+  };
 }

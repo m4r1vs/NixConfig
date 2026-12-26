@@ -2,8 +2,7 @@
 Rofi `-modi` menu for unified Claude Code & Antigravity CLI coding sessions
 (`rofi-launch coding-history`, launched via "Hey Computer Coding").
 
-Pins live, orchestrated, and background sessions at the top (`● LIVE`, `⚙ ORCH`,
-`󰌾 BG`) followed by historical sessions sorted by recency. Supports `/query`
+Pins live, orchestrated, and background sessions at the top followed by historical sessions sorted by recency. Supports `/query`
 custom search via `hey-computer coding list --query`.
 
 Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
@@ -24,6 +23,27 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
 }: let
   hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
+  # What is said about a session
+  sessionJq = ''
+    def repo_base($p):
+      ($p // "" | sub("/+$"; "") | split("/") | last // "");
+    def session_state:
+      if (.is_live // false) | not then "" elif .status == "needs_attention" then "urgent" else "active" end;
+    def orchestrated:
+      .managed != null and .managed.owner == "orchestrator"
+      and .managed.status != "exited" and .managed.status != "failed";
+    def session_icon:
+      {urgent: "question", active: "working"}[session_state] // (if .cli == "agy" then "antigravity" else "claude" end);
+    def session_label:
+      if session_state == "urgent" then "${hcCopy.needsInput}"
+      elif session_state == "" then ""
+      elif orchestrated then "Live, by ${hcCopy.ai}"
+      elif .is_background_job then "Live, in the background"
+      elif .status == "handed_off" then "Live, you took over"
+      else "Live"
+      end;
+    def session_cli: if .cli == "agy" then "Antigravity" else "Claude" end;
+  '';
 in {
   rofi-coding-history = helpers.mkScript {
     name = "rofi-coding-history";
@@ -43,6 +63,7 @@ in {
           notify = scripts.nixos-notify;
           tag = "hey-computer-coding";
         }}
+        ${helpers.rofiRows}
 
         fetch_state() {
           local query="''${1:-}"
@@ -161,69 +182,44 @@ in {
           live_count=$(jq -r '[(.sessions // [])[] | select(.is_live == true)] | length' "$state_file" 2>/dev/null || printf '0')
           search_query=$(jq -r '.query // ""' "$state_file" 2>/dev/null || true)
 
-          if [ -n "$search_query" ]; then
-            printf '\000data\037search:%s\n' "$search_query"
-          else
-            printf '\000data\037main\n'
-          fi
+          ${helpers.rofiLayout "coding"}
+          rofi_menu "''${search_query:+search:}''${search_query:-main}" "$keep_sel"
           printf '\000no-custom\037false\n'
-          printf '\000keep-selection\037%s\n' "$keep_sel"
 
-          set_placeholder "${hcCopy.searchCodingPlaceholder}"
           if [ -n "$search_query" ]; then
-            set_message "Search: ''${search_query} (''${total_count} hits) • Enter jump • Alt+c copy • Alt+m menu"
-            printf '󰌍  Clear search (back to all coding sessions)\000info\037clear-search\037meta\037clear back reset recent\n'
+            if [ "''${#search_query}" -gt 20 ]; then
+              printf '\000prompt\037Results for %s…\n' "''${search_query:0:20}"
+            else
+              printf '\000prompt\037Results for %s\n' "$search_query"
+            fi
+            rofi_row back "Clear Search" "Back to all coding sessions" info clear-search meta "clear back reset recent"
           elif [ "$live_count" -gt 0 ]; then
-            set_message "''${live_count} live • Enter jump • /search • Alt+c copy • Alt+m menu"
+            printf '\000prompt\037%s live\n' "$live_count"
           else
-            set_message "Enter resume • /search • Alt+c copy • Alt+m menu"
+            # rofi ignores an empty one
+            printf '\000prompt\037 \n'
           fi
 
           if [ "$total_count" -gt 0 ]; then
             jq -r '
               ${helpers.heyComputerJq}
-              def repo_base($p):
-                ($p // "" | sub("/+$"; "") | split("/") | last // "");
+              ${helpers.rofiRowJq}
+              ${sessionJq}
 
               (.now_ms // (now * 1000)) as $now_ms |
               (.sessions // []) | to_entries[]
               | (.key | tostring) as $idx
               | .value as $s
               | ($s.cli // "claude") as $cli
-              | (if $cli == "agy" then "󱜙" else "" end) as $cli_icon
               | ($s.status // "stopped") as $st
               | ($s.is_live // false) as $live
               | ($s.is_background_job // false) as $bg
               | ($s.managed // null) as $m
-              | (
-                  $m != null
-                  and ($m.owner // "") == "orchestrator"
-                  and ($m.status // "") != "exited"
-                  and ($m.status // "") != "failed"
-                ) as $is_orch
-              | (
-                  if $is_orch then
-                    if $st == "needs_attention" then "[⚙ ORCH !] "
-                    else "[⚙ ORCH] "
-                    end
-                  elif $bg and $live then
-                    "[󰌾 BG] "
-                  elif $live then
-                    if $st == "needs_attention" then "[● LIVE !] "
-                    elif $st == "handed_off" then "[● LIVE · USER] "
-                    else "[● LIVE] "
-                    end
-                  else
-                    ""
-                  end
-                ) as $badge
+              | ($s | orchestrated) as $is_orch
               | (repo_base($s.cwd // "")) as $repo
-              | (if ($repo | length) > 0 then "\($repo) · " else "" end) as $repo_prefix
               | ($s.project_slug // ($m.project_slug // "")) as $proj
-              | (if ($proj | length) > 0 then "  [\($proj)]" else "" end) as $proj_badge
               | trunc($s.title // $s.session_id // "(untitled)"; 56) as $title
               | fmt_rel($s.updated_at_ms // 0; $now_ms) as $rel
-              | (if ($rel | length) > 0 then "  ·  \($rel)" else "" end) as $age_suffix
               | clean([
                   $cli,
                   $st,
@@ -240,43 +236,51 @@ in {
                   ($s.tmux_window_name // ""),
                   ($s.tmux_pane_id // "")
                 ] | join(" ")) as $meta
-              | "\($cli_icon)  \($badge)\($repo_prefix)\($title)\($proj_badge)\($age_suffix)\u0000info\u001fsess:\($idx)\u001fmeta\u001f\($meta)"
+              | ($s | if session_state == "" then $rel else session_label end) as $label
+              | rofi_row(($s | session_icon); $title; ([$label, ($s | session_cli), $repo, (if $proj != $repo then $proj else "" end)] | dots); $meta; "sess:\($idx)")
+              | rofi_state($s | session_state)
             ' "$state_file" 2>/dev/null || true
           elif [ -z "$search_query" ]; then
-            printf '  No Claude Code or Antigravity sessions found\000info\037noop\n'
+            rofi_row claude "No coding sessions found" "Of Claude Code or Antigravity" info noop
           fi
         }
 
         render_session_submenu() {
           local idx="$1"
-          local title cli hc_id owner managed_status prev_data
-          title=$(session_field "$idx" '.title // .session_id // "" | gsub("[[:cntrl:]]+"; " ") | .[0:44]')
-          cli=$(session_field "$idx" '.cli // ""')
+          local about hc_id owner managed_status prev_data
+          mapfile -t about < <(jq -r --argjson idx "$idx" '
+            ${helpers.heyComputerJq}
+            ${helpers.rofiRowJq}
+            ${sessionJq}
+            (.now_ms // (now * 1000)) as $now_ms
+            | .sessions[$idx] // {}
+            | session_icon, session_state, trunc(.title // .session_id // ""; 38),
+              (if session_state == "" then fmt_rel(.updated_at_ms // 0; $now_ms) else session_label end),
+              ([session_cli, repo_base(.cwd)] | dots)
+          ' "$state_file" 2>/dev/null || true)
           hc_id=$(session_field "$idx" '.managed.id // ""')
           owner=$(session_field "$idx" '.managed.owner // ""')
           managed_status=$(session_field "$idx" '.managed.status // ""')
           prev_data="''${2:-main}"
 
-          printf '\000data\037menu:%s:%s\n' "$idx" "$prev_data"
-          printf '\000no-custom\037true\n'
-          printf '\000keep-selection\037false\n'
-          set_placeholder "Session action…"
-          set_message "''${cli}: ''${title}"
+          ${helpers.rofiLayout "coding-actions"}
+          rofi_menu "menu:$idx:$prev_data" false
+          rofi_subject "''${about[0]:-claude}" "''${about[1]:-}" "''${about[2]:-}" "''${about[3]:-}" "''${about[4]:-}"
 
-          printf '󰌌  Jump / Open in tmux\000info\037act-jump:%s\n' "$idx"
+          rofi_row type "Open in tmux" "" info "act-jump:$idx"
           if [ -n "$hc_id" ] && [ "$managed_status" != "exited" ] && [ "$managed_status" != "failed" ]; then
             if [ "$owner" = "orchestrator" ]; then
-              printf '󰁔  ${hcCopy.takeover}\000info\037act-takeover:%s\n' "$idx"
+              rofi_row continue "${hcCopy.takeover}" "" info "act-takeover:$idx"
             fi
             if [ "$managed_status" = "handed_off" ] || [ "$owner" = "user" ]; then
-              printf '󰁍  ${hcCopy.handback}\000info\037act-handback:%s\n' "$idx"
+              rofi_row handback "${hcCopy.handback}" "" info "act-handback:$idx"
             fi
           fi
-          printf '󰆏  Copy Resume Command\000info\037act-copy:%s\n' "$idx"
+          rofi_row copy "Copy Resume Command" "" info "act-copy:$idx"
           if [ -n "$hc_id" ] && [ "$managed_status" != "exited" ] && [ "$managed_status" != "failed" ]; then
-            printf '󰓛  Stop Session\000info\037act-stop:%s\n' "$idx"
+            rofi_row end "Stop Session" "" info "act-stop:$idx"
           fi
-          printf '󰌍  Back\000info\037back\n'
+          rofi_row back "Back" "" info back
         }
 
         retv="''${ROFI_RETV:-0}"

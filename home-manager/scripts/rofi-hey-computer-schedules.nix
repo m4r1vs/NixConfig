@@ -45,6 +45,7 @@ in {
           tag = "hey-computer-schedules";
           timeout = 3000;
         }}
+        ${helpers.rofiRows}
 
         fetch_state() {
           local raw=""
@@ -148,9 +149,8 @@ in {
 
         render_schedules_menu() {
           local keep_sel="''${1:-false}"
-          printf '\000data\037list\n'
-          printf '\000no-custom\037true\n'
-          printf '\000keep-selection\037%s\n' "$keep_sel"
+          ${helpers.rofiLayout "schedules"}
+          rofi_menu list "$keep_sel"
 
           local count="0" enabled_count="0" paused_count="0"
           if [ -f "$state_file" ]; then
@@ -160,15 +160,19 @@ in {
           fi
 
           if [ "$count" -gt 0 ]; then
-            set_placeholder "${hcCopy.searchSchedulesPlaceholder}"
             local summary="''${enabled_count} active"
             if [ "$paused_count" -gt 0 ]; then
               summary="''${summary}, ''${paused_count} paused"
             fi
-            set_message "''${summary} • Enter inspect • Alt+r run • Alt+p pause • Alt+m menu"
+            printf '\000prompt\037%s\n' "$summary"
             jq -r '
               ${helpers.heyComputerJq}
               ${helpers.heyComputerScheduleJq}
+              ${helpers.rofiRowJq}
+              # The name of an icon, and lines of text for the view
+              def lines($name; $time):
+                "<span font=\"SFProDisplay Nerd Font Semi-Bold 12.75\">\(trunc($name; 28) | @html)&#10;</span>"
+                + "<span font=\"SFProDisplay Nerd Font Bold \(if ($time | length) > 12 then 19 else 28.5 end)\">\($time | @html)</span>";
               def fmt_epoch($v):
                 if $v == null then ""
                 else
@@ -188,90 +192,94 @@ in {
               | (.mode // "") as $mode
               | clean(.human_schedule // .schedule_spec // "") as $spec
               | (
-                  if $running then "󱚣"
-                  elif ($fails > 0 or $last_st == "failed") then "󰅚"
-                  elif ($enabled | not) then "󰏤"
-                  elif schedule_icon($name) != null then schedule_icon($name)
-                  elif ($mode == "reminder" or .max_runs == 1 or ((.schedule_spec // "") | startswith("in ") or startswith("at "))) then "󰂚"
-                  else "󰔟"
+                  if $running then "working"
+                  elif ($fails > 0 or $last_st == "failed") then "failed"
+                  elif ($enabled | not) then "pause"
+                  elif schedule_icon($name) != null then $name
+                  elif ($mode == "reminder" or .max_runs == 1 or ((.schedule_spec // "") | startswith("in ") or startswith("at "))) then "reminder"
+                  else "schedule"
                   end
                 ) as $icon
               | (
-                  if $running then "[running]"
-                  elif ($enabled | not) then "[paused]"
-                  elif $fails > 0 then "[failing ×\($fails)]"
-                  elif $last_st == "failed" then "[failed]"
-                  else "[active]"
-                  end
-                ) as $badge
-              | (
                   if ($enabled | not) then ""
-                  elif (.next_run_relative // "") != "" then "next: \(clean(.next_run_relative))"
-                  elif (.next_run_local // "") != "" then "next: \(clean(.next_run_local))"
-                  elif .next_run_at != null then "next: \(fmt_epoch(.next_run_at))"
+                  elif (.next_run_relative // "") != "" then clean(.next_run_relative)
+                  elif (.next_run_local // "") != "" then clean(.next_run_local)
+                  elif .next_run_at != null then fmt_epoch(.next_run_at)
                   else ""
                   end
-                ) as $next_part
+                ) as $next
               | (
-                  if ($last_st | length) > 0 then
-                    (
-                      if (.last_run_relative // "") != "" then "last: \($last_st) (\(clean(.last_run_relative)))"
-                      elif (.last_run_local // "") != "" then "last: \($last_st) (\(clean(.last_run_local)))"
-                      else "last: \($last_st)"
-                      end
-                    )
-                  else ""
+                  if $running then "Running"
+                  elif ($enabled | not) then "${hcCopy.paused}"
+                  elif $fails > 0 then "Failing ×\($fails)"
+                  elif $last_st == "failed" then "Failed"
+                  elif $next != "" then $next
+                  else "Active"
                   end
-                ) as $last_part
-              | ([
-                  (if ($spec | length) > 0 then $spec else empty end),
-                  (if ($next_part | length) > 0 then $next_part else empty end),
-                  (if ($last_part | length) > 0 then $last_part else empty end)
-                ] | join(" · ")) as $details
-              | (if ($details | length) > 0 then "  —  \($details)" else "" end) as $tail
-              | clean("\($name) \($title) \(.schedule_spec // "") \($spec) \(if $managed then "managed nixconfig" else "custom agent" end) \($badge) \($last_st) \(.profile // "") \((.prompt // "")[0:120])") as $meta
-              | "\($icon)  \($badge) \($title)\($tail)\u0000info\u001fsched:\($name)\u001fmeta\u001f\($meta)"
+                ) as $time
+              | (
+                  if $last_st == "" then ""
+                  elif $last_st == "completed" then "last ok"
+                  else "last \($last_st)"
+                  end
+                ) as $last
+              | (if $fails > 0 or $last_st == "failed" then $next else $last end) as $also
+              | clean("\($name) \($title) \(.schedule_spec // "") \($spec) \(if $managed then "managed nixconfig" else "custom agent" end) \($time) \(if $enabled then "active" else "paused" end) \($last_st) \(.profile // "") \((.prompt // "")[0:120])") as $meta
+              | rofi_row($icon; $title; ([$spec, $also] | dots); $meta; "sched:\($name)")
+                + "\u001fdisplay\u001f" + lines($title; $time)
+              | rofi_state(if $running then "active" else "" end)
             ' "$state_file" 2>/dev/null || true
           else
-            set_placeholder "${hcCopy.searchSchedulesPlaceholder}"
-            set_message "No schedules found"
+            printf '\000prompt\037No schedules found\n'
+            printf '\000theme\037listview { columns: 1; }\n'
           fi
 
-          printf '󰕮  ${hcCopy.openAllSchedulesInApp}\000info\037overview\037meta\037all schedules overview hey computer\n'
+          rofi_row window "All ${hcCopy.schedules}" "In ${hcCopy.app}" info overview meta "all schedules overview hey computer" \
+            display "<span font='SFProDisplay Nerd Font Semi-Bold 12.75'>All ${hcCopy.schedules}&#10;</span><span font='SFProDisplay Nerd Font Bold 28.5'>Open</span>"
         }
 
         render_schedule_submenu() {
           local name="$1"
-          local title enabled managed latest_turn_id
+          local title enabled managed latest_turn_id spec icon
           title=$(schedule_title "$name")
           enabled=$(schedule_field "$name" '(.enabled // false) | tostring')
           managed=$(schedule_field "$name" '(.managed // false) | tostring')
           latest_turn_id=$(schedule_field "$name" '.latest_turn_id // ""')
-
-          printf '\000data\037sched-menu:%s\n' "$name"
-          printf '\000no-custom\037true\n'
-          printf '\000keep-selection\037false\n'
-          set_placeholder "Schedule action…"
-          local status_label="${hcCopy.paused}"
-          if [ "$enabled" = "true" ]; then
-            status_label="Active"
+          spec=$(schedule_field "$name" '.human_schedule // .schedule_spec // ""')
+          icon=schedule
+          if [ "$enabled" != "true" ]; then
+            icon=pause
+          elif [[ -n "''${rofi_icons[$name]:-}" && "$managed" = "true" ]]; then
+            icon="$name"
           fi
-          set_message "''${title} (''${name}) • ''${status_label}"
+          if [ "''${#title}" -gt 38 ]; then
+            title="''${title:0:38}…"
+          fi
 
-          printf '󰕮  ${hcCopy.openInApp} (details & latest output)\000info\037act-open:%s\n' "$name"
-          printf '󰐊  Run now\000info\037act-run:%s\n' "$name"
-          if [ "$enabled" = "true" ]; then
-            printf '󰏤  ${hcCopy.pause} schedule\000info\037act-toggle:%s\n' "$name"
+          ${helpers.rofiLayout "schedules-actions"}
+          rofi_menu "sched-menu:$name" false
+          if [ "$(schedule_field "$name" '(.running // false) | tostring')" = "true" ]; then
+            rofi_subject working active "$title" "Running" "$spec"
+          elif [ "$enabled" = "true" ]; then
+            rofi_subject "$icon" "" "$title" "Active" "$spec"
           else
-            printf '󰐊  ${hcCopy.resume} schedule\000info\037act-toggle:%s\n' "$name"
+            rofi_subject "$icon" "" "$title" "${hcCopy.paused}" "$spec"
+          fi
+
+          rofi_row window "${hcCopy.openInApp}" "Details and latest output" info "act-open:$name"
+          rofi_row run "Run Now" "" info "act-run:$name"
+          if [ "$enabled" = "true" ]; then
+            rofi_row pause "${hcCopy.pause} Schedule" "" info "act-toggle:$name"
+          else
+            rofi_row run "${hcCopy.resume} Schedule" "" info "act-toggle:$name"
           fi
           if [ -n "$latest_turn_id" ] && [ "$latest_turn_id" != "null" ]; then
-            printf '󰍡  Open latest turn #%s only\000info\037act-latest:%s\n' "$latest_turn_id" "$latest_turn_id"
+            rofi_row conversation "Open Latest Turn" "#$latest_turn_id" info "act-latest:$latest_turn_id"
           fi
           if [ "$managed" != "true" ]; then
-            printf '󰆴  ${hcCopy.delete} schedule\000info\037act-remove:%s\n' "$name"
+            rofi_row delete "${hcCopy.delete} Schedule" "" info "act-remove:$name"
           fi
-          printf '󰌍  Back\000info\037back\n'
+          rofi_row back "Back" "" info back
         }
 
         retv="''${ROFI_RETV:-0}"
