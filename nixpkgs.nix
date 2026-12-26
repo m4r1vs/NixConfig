@@ -82,7 +82,7 @@ in {
         rofi =
           if isDarwin
           then final.darwin-shims-cli
-          else prev.rofi;
+          else prev.callPackage ./pkgs/rofi.nix {inherit (prev) rofi rofi-unwrapped;};
 
         obsidian =
           if isDarwin

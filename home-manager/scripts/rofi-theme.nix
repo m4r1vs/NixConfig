@@ -1,12 +1,59 @@
 {
   helpers,
+  lib,
   pkgs,
+  systemArgs,
   ...
-}: {
+}: let
+  dark = systemArgs.theme.backgroundColor;
+  light = systemArgs.theme.backgroundColorLight;
+
+  # PERCENT of the way from one color to the other, #rrggbb
+  mix = from: to: percent:
+    "#"
+    + lib.concatMapStrings (start: let
+      channel = color: lib.fromHexString (lib.substring start 2 color);
+    in
+      lib.toLower (lib.fixedWidthString 2 "0" (lib.toHexString ((channel from * (100 - percent) + channel to * percent) / 100))))
+    [1 3 5];
+
+  /*
+  The neutral roles are not from the wallpaper but our own background, as in
+  Waybar and swaync. The other steps lie between it and the one of the other mode.
+  */
+  neutral = background: foreground: let
+    step = mix background foreground;
+  in rec {
+    inherit background;
+    surface = background;
+    surface-dim = background;
+    surface-container-lowest = background;
+    surface-container-low = step 4;
+    surface-container = step 6;
+    surface-container-high = step 10;
+    surface-container-highest = step 15;
+    surface-bright = step 20;
+    surface-variant = step 20;
+    outline-variant = step 25;
+    outline = step 55;
+    on-surface-variant = step 78;
+    on-surface = step 94;
+    on-background = on-surface;
+    inverse-surface = on-surface;
+    inverse-on-surface = background;
+  };
+  neutrals =
+    lib.concatStrings
+    (lib.mapAttrsToList (mode: lib.concatMapAttrsStringSep "" (role: color: "${mode} ${role} ${color}\n")) {
+      dark = neutral dark light;
+      light = neutral light dark;
+    });
+in {
   /*
   Writes the Material 3 colors and shapes of the rofi views (rofi/views.nix)
   for dark and light mode to ~/.theme/rofi/m3, from the two colors of the
-  wallpaper in ~/.theme/palette.json. `current` links to the active mode.
+  wallpaper in ~/.theme/palette.json and the background of our theme. `current`
+  links to the active mode.
   */
   rofi-theme = helpers.mkScript {
     name = "rofi-theme";
@@ -36,13 +83,18 @@
       }
 
       # Lines of `mode role color`, with - for _, which rofi does not allow in names.
-      # The second color takes the place of tertiary
+      # The second color takes the place of tertiary. A role that comes twice has
+      # the last color
       colors=$(jq -rn --argjson one "$(roles "$primary")" --argjson two "$(roles "$secondary")" '
         ("dark", "light") as $mode
         | ($one.colors | to_entries[] | select(.key | test("tertiary") | not)
             | "\($mode) \(.key | gsub("_"; "-")) \(.value[$mode].color)"),
           ("primary", "on_primary", "primary_container", "on_primary_container"
             | "\($mode) \(sub("primary"; "tertiary") | gsub("_"; "-")) \($two.colors[.][$mode].color)")')
+      declare -A palette
+      while read -r mode role color; do
+        palette[$mode $role]=$color
+      done < <(printf '%s\n${neutrals}' "$colors")
 
       for mode in dark light; do
         mkdir -p "$theme_dir/$mode"
@@ -50,11 +102,11 @@
         fill=()
         {
           printf '* {\n'
-          while read -r of role color; do
-            [ "$of" = "$mode" ] || continue
-            printf '  %s: %s;\n' "$role" "$color"
-            fill+=(-e "s/@$role@/$color/g")
-          done <<<"$colors"
+          for key in "''${!palette[@]}"; do
+            [ "''${key% *}" = "$mode" ] || continue
+            printf '  %s: %s;\n' "''${key#* }" "''${palette[$key]}"
+            fill+=(-e "s/@''${key#* }@/''${palette[$key]}/g")
+          done
           for shape in ${helpers.rofiShapes}/*.svg; do
             name=$(basename "$shape" .svg)
             printf '  %s: url("%s", both);\n' "$name" "$theme_dir/$mode/$name.svg"

@@ -421,21 +421,13 @@ class Row(NamedTuple):
         if sys.platform == "darwin":
             options = {"icon": icon.get("symbol"), "color": icon.get("color"), "hint": hint}
         else:
-            text, hint = (part.replace("&", "&amp;").replace("<", "&lt;") for part in (text, hint))
-            label = f"{icon.get('glyph', '')}   {text}"
-            if hint:
-                label += " " + os.environ.get("ROFI_REMARKABLE_HINT", "%s") % hint
-            options = {"display": label}
+            options = {"glyph": icon.get("glyph"), "hint": hint}
         return text + "\0" + "\x1f".join(f"{key}\x1f{value}" for key, value in options.items() if value)
-
-
-MARKUP_ROWS = [] if sys.platform == "darwin" else ["-markup-rows"]
 
 
 def run_menu(rows: Sequence[Row], prompt: str, **kwargs: Any) -> Optional[int]:
     """The index of the chosen row, whose text can contain anything."""
-    args = [*MARKUP_ROWS, "-format", "i"]
-    chosen = run_rofi([row.line() for row in rows], prompt, extra_args=args, **kwargs)
+    chosen = run_rofi([row.line() for row in rows], prompt, extra_args=["-format", "i"], **kwargs)
     index = int(chosen) if chosen and chosen.isdecimal() else -1
     return index if 0 <= index < len(rows) else None
 
@@ -710,7 +702,6 @@ def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Option
         "Destination Folder",
         mesg="Choose target folder on reMarkable Cloud",
         placeholder="Select folder...",
-        extra_args=MARKUP_ROWS,
     )
     if not chosen:
         return None

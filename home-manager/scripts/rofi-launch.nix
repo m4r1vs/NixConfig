@@ -38,6 +38,8 @@
   ];
   # rofi draws the icons of menu rows as part of the text (helpers.rofiRows)
   rowIcons = lib.optionalString (!host.isDarwin) "element-icon{enabled:false;}icon-current-entry{enabled:false;}";
+  # On Linux, a script mode opens its own view (helpers.rofiLayout)
+  darwinTheme = theme: lib.optionalString host.isDarwin " -theme-str ${lib.escapeShellArg theme}";
   search =
     if host.isDarwin
     then ''${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"''
@@ -97,7 +99,7 @@ in {
             ${scripts.rofi-wallpaper}
             ;;
           power)
-            ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu} -theme-str "entry {placeholder:\"Power Menu...\";}${rowIcons}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 44%;}"
+            ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu}${darwinTheme "entry {placeholder:\"Power Menu...\";}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 44%;}"}
             ;;
           cliphist)
             ${

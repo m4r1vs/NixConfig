@@ -1,20 +1,35 @@
 /*
-The rofi views in the style of Material 3 Expressive: one theme file per view,
-for `rofi -theme`. Search and results are two surfaces that float on the
-desktop. Passed to the scripts as `helpers.rofiViews`.
+The rofi views in the style of Material 3 Expressive. Search and results are two
+surfaces that float on the desktop.
+
+Every file in ./views holds the views of one script, as described at `defaults`,
+and gets the looks in styles.nix.
+A script opens one with
+
+  ${helpers.rofiView "power"}
+  rofi "''${rofi_view[@]}" …
+
+and a script mode opens or changes to one, in place, with this before its rows:
+
+  ${helpers.rofiLayout "power-confirm"}
 
 Colors and shapes come from ~/.theme/rofi/m3/current, which `scripts.rofi-theme`
-writes for each wallpaper. All sizes are logical pixels.
+writes for each wallpaper: every role of Material as `@primary-container`, and
+every image as `@<name>`. The images are ./shapes/*.svg and those that shapes.py
+draws; `@role@` in them is replaced by the color. All sizes are logical pixels.
 
-What to know about rofi here:
+What to know about rofi here (ours is patched, see pkgs/rofi.nix):
 - It has no shadows, and Hyprland draws none for layers, so they are images
   from shapes.py. Adding them up from nested boxes looks the same, but rofi lays
   out every box and all its parents again for each typed key.
 - A double-quoted string has to be the only one on its line.
 - On Wayland it does not know the size of the monitor, so `@media` with a width
   or height is random. `rofiView` chooses the number of rows instead.
-- A state (selected, active) can change colors, images and corners, but no
-  sizes or fonts.
+- A state (selected, active, urgent) can change colors, images and corners, but
+  no sizes or fonts. Rows alternate between `normal` and `alternate`, so style
+  `element normal.active, element alternate.active`.
+- A list with columns needs `flow: horizontal` and `fixed-columns`, which are
+  set here, and a background image covers the margin of its widget as well.
 */
 {
   pkgs,
@@ -49,12 +64,12 @@ What to know about rofi here:
     opacity = 0.32;
     inherit corner;
     search = {
-      size = [(v.width - 2 * (v.searchMargin or 0)) searchHeight];
+      size = [(v.width - 2 * v.searchMargin) searchHeight];
       radii = [44 44 44 44];
       grow = growList grow.search;
     };
     results = {
-      radii = v.radii or [44 44 44 44];
+      inherit (v) radii;
       grow = growList grow.results;
     };
   };
@@ -81,19 +96,44 @@ What to know about rofi here:
     bottom-right { ${column} ${height (corner + grow.results.bottom)} ${image "bottom-right" "both"} }
   '';
 
-  view = {
-    name,
-    width,
-    # Of the results
-    radii ? [44 44 44 44],
-    # Space between the edge of the results and the list
-    padding,
-    # Role of the search field: <role>_container with <role> for its icon
-    role,
-    placeholder,
-    searchMargin ? 0,
-    list,
-  }:
+  defaults = {
+    # Of both surfaces. searchMargin makes the search field narrower
+    width = 760;
+    searchMargin = 0;
+    # Role of the search field: <role>-container with <role> for its icon
+    role = "primary";
+    glyph = "󰍉";
+    placeholder = "Search…";
+    # On the right of the search field: the number of matches, or the text of
+    # `-p` or the script's `prompt`
+    count = true;
+    status = false;
+
+    # Name of the view that decides where the search field is, so it does not move
+    # when a script mode changes from that view to this one
+    place = null;
+
+    # The results. Without a panel there is only the search field
+    panel = true;
+    radii = [44 44 44 44];
+    padding = [12 12 12 12];
+    # Height of the line for `-mesg` above the list
+    message = 0;
+    columns = 1;
+    rows = 7;
+    rowHeight = 72;
+    spacing = 4;
+    # Where a hint goes: on the right, or below the text
+    hintBelow = false;
+    # Rows as high as their text, at least rowHeight. `rows` still limits the
+    # height of the list
+    variable = false;
+
+    # More theme, after everything else
+    rasi = "";
+  };
+
+  view = name: v:
     pkgs.writeText "rofi-${name}.rasi" ''
       @import "~/.theme/rofi/m3/current/colors.rasi"
 
@@ -103,12 +143,14 @@ What to know about rofi here:
         text-color: @on-surface;
       }
 
-      /* Anchored at the top, so the search field stays when the list shrinks */
+      /* Anchored at the top, so the search field stays when the list shrinks.
+         The scripts set the offset for the monitor */
       window {
         transparency: "real";
         location: north;
         anchor: north;
-        width: ${toString (width + 2 * grow.results.side)}px;
+        y-offset: 12%;
+        width: ${toString (v.width + 2 * grow.results.side)}px;
         border: 0px;
         children: [ mainbox ];
       }
@@ -117,13 +159,13 @@ What to know about rofi here:
       mainbox {
         orientation: vertical;
         spacing: ${toString (gap - grow.search.bottom)}px;
-        children: [ search, results ];
+        children: [ search${lib.optionalString v.panel ", results"} ];
       }
       search {
         expand: false;
         orientation: vertical;
         /* Not a margin of the shadow, as rofi would add that to the image */
-        padding: 0px ${toString searchMargin}px;
+        padding: 0px ${toString v.searchMargin}px;
         children: [ search-shadow ];
       }
       search-shadow {
@@ -134,11 +176,11 @@ What to know about rofi here:
       }
       results {
         orientation: horizontal;
-        spacing: -${toString (width + 2 * grow.results.side)}px;
+        spacing: -${toString (v.width + 2 * grow.results.side)}px;
         children: [ frame, surface ];
       }
       frame, surface {
-        width: ${toString (width + 2 * grow.results.side)}px;
+        width: ${toString (v.width + 2 * grow.results.side)}px;
       }
       surface {
         expand: false;
@@ -153,8 +195,8 @@ What to know about rofi here:
         padding: 12px 36px 12px 12px;
         spacing: 20px;
         border-radius: 44px;
-        background-color: @${role}-container;
-        children: [ textbox-icon, entry, num-filtered-rows ];
+        background-color: @${v.role}-container;
+        children: [ textbox-icon, entry${lib.optionalString v.status ", prompt"}${lib.optionalString v.count ", num-filtered-rows"} ];
       }
 
       textbox-icon {
@@ -162,43 +204,59 @@ What to know about rofi here:
         width: 64px;
         padding: 14px 0px;
         border-radius: 32px;
-        background-color: @${role};
-        text-color: @on-${role};
+        background-color: @${v.role};
+        text-color: @on-${v.role};
         horizontal-align: 0.5;
         vertical-align: 0.5;
         font: "SFProDisplay Nerd Font 21";
-        content: "󰍉";
+        content: "${v.glyph}";
       }
 
       entry {
         vertical-align: 0.5;
         cursor-width: 0px;
-        text-color: @on-${role}-container;
-        placeholder-color: @on-${role}-container;
+        text-color: @on-${v.role}-container;
+        placeholder-color: @on-${v.role}-container;
         font: "SFProDisplay Nerd Font Semi-Bold 21";
-        placeholder: "${placeholder}";
+        password-mask: "•";
+        placeholder: "${v.placeholder}";
       }
 
-      num-filtered-rows {
+      num-filtered-rows, prompt {
         expand: false;
         vertical-align: 0.5;
-        text-color: @on-${role}-container;
+        text-color: @on-${v.role}-container;
         font: "SFProDisplay Nerd Font Medium 13.5";
       }
 
       panel {
-        padding: ${px padding};
-        border-radius: ${px radii};
+        padding: ${px v.padding};
+        border-radius: ${px v.radii};
         background-color: @surface;
-        children: [ listview ];
+        children: [ ${lib.optionalString (v.message > 0) "message, "}listview ];
+      }
+
+      message {
+        expand: false;
+        padding: ${toString ((v.message - 24) / 2)}px 24px;
+      }
+      textbox {
+        text-color: @on-surface-variant;
+        font: "SFProDisplay Nerd Font Medium 13";
       }
 
       listview {
+        columns: ${toString v.columns};
+        lines: ${toString v.rows};
+        spacing: ${toString v.spacing}px;
+        element-height: ${toString v.rowHeight}px;
+        variable-height: ${lib.boolToString v.variable};
         flow: horizontal;
         dynamic: true;
         fixed-height: false;
         fixed-columns: true;
         cycle: false;
+        border-radius: 32px;
       }
 
       scrollbar {
@@ -207,186 +265,130 @@ What to know about rofi here:
         handle-rounded-corners: true;
       }
 
+      /* A row: glyph, text and a hint on the right, see helpers.rofiRows */
+      element {
+        padding: 0px 28px 0px 14px;
+        spacing: 18px;
+        border-radius: 8px;
+        background-color: @surface-container;
+        children: [ element-glyph, ${
+        if v.hintBelow
+        then "lines"
+        else "element-text, element-hint"
+      } ];
+      }
+      element normal.active, element alternate.active {
+        background-color: @tertiary-container;
+        text-color: @on-tertiary-container;
+      }
+      element normal.urgent, element alternate.urgent {
+        background-color: @secondary-container;
+        text-color: @on-secondary-container;
+      }
+      element selected.normal, element selected.urgent {
+        border-radius: 36px;
+        background-color: @primary;
+        text-color: @on-primary;
+      }
+      element selected.active {
+        border-radius: 36px;
+        background-color: @tertiary;
+        text-color: @on-tertiary;
+      }
+
       element-text {
         text-color: inherit;
         vertical-align: 0.5;
         highlight: none;
       }
+      element-hint {
+        text-color: inherit;
+        vertical-align: 0.5;
+        font: "SFProDisplay Nerd Font 12";
+      }
+      ${
+        if v.hintBelow
+        then "lines { orientation: vertical; spacing: 1px; content-align: 0.5; children: [ element-text, element-hint ]; } element-text { expand: false; }"
+        else "element-hint { max-width: ${toString (v.width / v.columns / 2)}px; }"
+      }
 
-      ${list}
+      /* Centered in the row, as a circle of 52px */
+      element-glyph {
+        width: 52px;
+        margin: ${toString ((v.rowHeight - 52) / 2)}px 0px;
+        border-radius: 26px;
+        horizontal-align: 0.5;
+        vertical-align: 0.5;
+        font: "SFProDisplay Nerd Font 20";
+        background-color: @secondary-container;
+        text-color: @on-secondary-container;
+      }
+      element-glyph normal.active, element-glyph alternate.active {
+        background-color: @surface;
+        text-color: @tertiary;
+      }
+      element-glyph normal.urgent, element-glyph alternate.urgent {
+        background-color: @surface;
+        text-color: @secondary;
+      }
+      element-glyph selected.normal, element-glyph selected.urgent {
+        border-radius: 16px;
+        background-color: @on-primary;
+        text-color: @primary;
+      }
+      element-glyph selected.active {
+        border-radius: 16px;
+        background-color: @on-tertiary;
+        text-color: @tertiary;
+      }
+
+      ${v.rasi}
     '';
 
-  views = {
-    launcher = {
-      rows = 7;
-      rowHeight = 72;
-      spacing = 4;
-      width = 760;
-      padding = [12 12 12 12];
-      role = "primary";
-      placeholder = "Launch a Program…";
-      list = ''
-        listview {
-          columns: 1;
-          spacing: 4px;
-          border-radius: 32px;
-        }
-        element {
-          padding: 10px 28px 10px 14px;
-          spacing: 18px;
-          border-radius: 8px;
-          background-color: @surface-container;
-        }
-        element selected {
-          border-radius: 36px;
-          background-color: @primary;
-          text-color: @on-primary;
-        }
-        element-icon {
-          size: 32px;
-          padding: 10px;
-          border-radius: 26px;
-          background-color: @secondary-container;
-        }
-        element-icon selected {
-          border-radius: 16px;
-          background-color: @on-primary;
-        }
-      '';
-    };
+  # The views of all scripts, by name
+  views = let
+    files = lib.filterAttrs (file: _: lib.hasSuffix ".nix" file) (builtins.readDir ./views);
+    all = lib.mapAttrsToList (file: _: import (./views + "/${file}") (import ./styles.nix)) files;
+  in
+    lib.mapAttrs (_: v: defaults // v) (lib.foldl' lib.attrsets.unionOfDisjoint {} all);
 
-    emoji = {
-      rows = 7;
-      rowHeight = 76;
-      spacing = 4;
-      width = 842;
-      padding = [18 16 18 20];
-      radii = [44 44 44 12];
-      role = "tertiary";
-      placeholder = "Find an Emoji…";
-      list = ''
-        listview {
-          columns: 10;
-          spacing: 4px;
-          scrollbar: true;
-        }
-        element {
-          padding: 9px 0px;
-          border-radius: 16px;
-          children: [ element-text ];
-        }
-        element selected {
-          border-radius: 38px 38px 38px 8px;
-          background-color: @tertiary;
-        }
-        element-text {
-          horizontal-align: 0.5;
-          font: "Apple Color Emoji 36";
-        }
-      '';
-    };
-
-    wallpaper = {
-      rows = 3;
-      rowHeight = 234;
-      spacing = 8;
-      width = 1114;
-      padding = [20 14 14 20];
-      role = "secondary";
-      placeholder = "Find a Wallpaper…";
-      searchMargin = 237;
-      list = ''
-        listview {
-          columns: 3;
-          spacing: 8px;
-          scrollbar: true;
-        }
-        element {
-          orientation: vertical;
-          padding: 6px;
-          border-radius: 54px 22px 54px 22px;
-          text-color: @on-surface-variant;
-          children: [ photo, element-text ];
-        }
-        element alternate {
-          border-radius: 22px 54px 22px 54px;
-        }
-        element normal.active, element alternate.active {
-          background-color: @tertiary-container;
-          text-color: @on-tertiary-container;
-        }
-        element selected.normal {
-          border-radius: 0px;
-          text-color: @primary;
-        }
-        element selected.active {
-          border-radius: 0px;
-          text-color: @tertiary;
-        }
-
-        /* On top of the photo is a box that shows the cookie once selected */
-        photo {
-          expand: false;
-          orientation: vertical;
-          spacing: -190px;
-          children: [ picture, cookie ];
-        }
-        cookie {
-          expand: false;
-          padding: 95px 0px;
-        }
-        cookie selected.normal {
-          background-image: @photo;
-        }
-        cookie selected.active {
-          background-image: @photo-active;
-        }
-
-        /* An icon is square, so this cuts the empty space above and below */
-        picture {
-          expand: false;
-          orientation: horizontal;
-          padding: -74px 0px;
-          border-radius: 48px 16px 48px 16px;
-          children: [ element-icon ];
-        }
-        picture alternate {
-          border-radius: 16px 48px 16px 48px;
-        }
-        picture selected {
-          border-radius: 0px;
-        }
-        element-icon {
-          size: 338px;
-        }
-        element-text {
-          padding: 5px 0px;
-          horizontal-align: 0.5;
-          font: "SFProDisplay Nerd Font Medium 13";
-        }
-      '';
-    };
-  };
   rofiShapes =
     pkgs.runCommand "rofi-shapes" {}
-    "${pkgs.writers.writePython3 "rofi-shapes" {} (builtins.readFile ./shapes.py)} $out ${
-      lib.escapeShellArg (builtins.toJSON (lib.mapAttrs (_: shadowSpec) views))
-    }";
-in rec {
-  # helpers.rofiViews.<name> is the path of the theme
-  rofiViews = lib.mapAttrs (name: v:
-    view ({inherit name;} // removeAttrs v ["rows" "rowHeight" "spacing"]))
-  views;
+    ''
+      ${pkgs.writers.writePython3 "rofi-shapes" {} (builtins.readFile ./shapes.py)} $out ${
+        lib.escapeShellArg (builtins.toJSON (lib.mapAttrs (_: shadowSpec) views))
+      }
+      cp ${./shapes}/*.svg $out
+    '';
 
   /*
-  Bash that sets the array `rofi_view` to the arguments that open the view
-  `name`, with as many rows as the focused monitor has space for.
+  Bash that sets the variable rofi_fit to the part of the theme that depends on
+  the monitor: as many rows as fit, up to `rows`, and the position.
   */
-  rofiView = name: let
+  fit = name: let
     v = views.${name};
-    # Search field, gap and the padding of the results
-    fixed = searchHeight + gap + lib.elemAt v.padding 0 + lib.elemAt v.padding 2 - v.spacing;
-    row = v.rowHeight + v.spacing;
+    # Search field, gap and what is around the list
+    fixed = v:
+      searchHeight
+      + (
+        if v.panel
+        then gap + lib.elemAt v.padding 0 + lib.elemAt v.padding 2 + v.message - v.spacing
+        else 0
+      );
+    row = v: v.rowHeight + v.spacing;
+    # Bash that sets VARIABLE to the number of rows of a view that fit
+    lines = variable: v:
+      if v.panel
+      then ''
+        # 100 for the shadow and some air
+        ${variable}=$(((rofi_height - 100 - ${toString (fixed v)}) / ${toString (row v)}))
+        ${variable}=$((${variable} > ${toString v.rows} ? ${toString v.rows} : ${variable} < 1 ? 1 : ${variable}))
+      ''
+      else "${variable}=0";
+    place =
+      if v.place == null
+      then v
+      else views.${v.place};
   in
     # bash
     ''
@@ -394,15 +396,34 @@ in rec {
         (map(select(.focused)) + .)[0]
         | (if .transform % 2 == 1 then .width else .height end) / .scale | floor' 2>/dev/null || true)
       [[ "$rofi_height" =~ ^[0-9]+$ ]] || rofi_height=1080
-      # 100 for the shadow and some air
-      rofi_lines=$(((rofi_height - 100 - ${toString fixed}) / ${toString row}))
-      rofi_lines=$((rofi_lines > ${toString v.rows} ? ${toString v.rows} : rofi_lines < 1 ? 1 : rofi_lines))
-      rofi_top=$(((rofi_height - ${toString fixed} - rofi_lines * ${toString row}) / 2 - ${toString grow.search.top}))
-      rofi_view=(
-        -theme ${rofiViews.${name}}
-        -theme-str "listview { lines: $rofi_lines; } window { y-offset: ''${rofi_top}px; }"
-      )
+      ${lines "rofi_place" place}
+      rofi_top=$(((rofi_height - ${toString (fixed place)} - rofi_place * ${toString (row place)}) / 2 - ${toString grow.search.top}))
+      ${lines "rofi_lines" v}
+      rofi_fit="window { y-offset: ''${rofi_top}px; }"
+      [ "$rofi_lines" -eq 0 ] || rofi_fit+=" listview { lines: $rofi_lines;${lib.optionalString v.variable " max-height: $((rofi_lines * ${toString (row v)} - ${toString v.spacing}))px;"} }"
     '';
+in rec {
+  # helpers.rofiViews.<name> is the path of the theme
+  rofiViews = lib.mapAttrs view views;
+
+  # Bash that sets the array rofi_view to the arguments that open a view
+  rofiView = name:
+  # bash
+  ''
+    ${fit name}
+    rofi_view=(-theme ${rofiViews.${name}} -theme-str "$rofi_fit")
+  '';
+
+  /*
+  Bash for a script mode that is already open, before its rows: changes to
+  another view in place.
+  */
+  rofiLayout = name:
+  # bash
+  ''
+    ${fit name}
+    printf '\000layout\037@theme "%s" %s\n' ${rofiViews.${name}} "$rofi_fit"
+  '';
 
   inherit rofiShapes;
 }

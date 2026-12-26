@@ -15,7 +15,6 @@ in {
       export ROFI_REMARKABLE_CTL="${scripts.remarkable-ctl}"
       export ROFI_REMARKABLE_NOTIFY="${scripts.nixos-notify}"
       export ROFI_REMARKABLE_ICONS=${lib.escapeShellArg (builtins.toJSON helpers.rofiIcons)}
-      export ROFI_REMARKABLE_HINT=${lib.escapeShellArg (helpers.rofiHintSpan "%s")}
       export ROFI_REMARKABLE_ICON_NOTEBOOK="nix-mascot-with-notebook"
       export ROFI_REMARKABLE_ICON_SENDING="nix-mascot-sending"
       export ROFI_REMARKABLE_ICON_CONFUSED="nix-mascot-confused"

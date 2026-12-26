@@ -299,17 +299,15 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   /*
   Bash functions that print the rows of a menu, for rofi and for DarwinShims:
 
-  - rofi_markup, once before the rows of a script mode (with -dmenu, pass
-    -markup-rows instead)
   - rofi_row ICON TEXT [HINT [OPTION VALUE]…], where ICON is a name of
-    rofiIcons and OPTION one of rofi, such as info
+    rofiIcons and OPTION one of rofi, such as info. `active true` and
+    `urgent true` choose other colors in rofi
 
-  HINT is gray and on the right in DarwinShims. rofi has one label per row, so
-  there it follows the text. The search does not find it: a menu that takes a
-  number would else choose the row that shows this number. Add it to meta where
-  it should be found. What rofi matches, and what it returns for a
-  chosen row, is the escaped TEXT. So tell rows apart by info, or by index
-  with `-format i`, if TEXT can contain anything.
+  All of it is plain text. HINT is quiet, and on the right or below TEXT,
+  depending on the view (rofi/views.nix). The search does not find it: a menu
+  that takes a number would else choose the row that shows this number. Add it to
+  meta where it should be found. rofi returns TEXT for a chosen row, so tell rows
+  apart by info, or by index with `-format i`, if TEXT can contain anything.
   */
   rofiRows =
     # bash
@@ -337,8 +335,6 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         }
         rofi_theme_colors
 
-        rofi_markup() { :; }
-
         rofi_row() {
           local icon="''${rofi_icons[$1]}" text="$2" hint="''${3-}"
           shift "$(($# < 3 ? $# : 3))"
@@ -354,29 +350,16 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         }
       ''
       else ''
-        rofi_markup() {
-          printf '\000markup-rows\037true\n'
-        }
-
         rofi_row() {
-          local text="$2" hint="''${3-}" icon="''${rofi_icons[$1]}"
+          local icon="''${rofi_icons[$1]}" text="$2" hint="''${3-}"
           shift "$(($# < 3 ? $# : 3))"
-          # Quoted, as bash puts the match in place of a bare &
-          text="''${text//&/"&amp;"}"
-          text="''${text//</"&lt;"}"
-          printf '%s\000display\037%s   %s' "$text" "$icon" "$text"
-          if [ -n "$hint" ]; then
-            hint="''${hint//&/"&amp;"}"
-            printf ' ${rofiHintSpan "%s"}' "''${hint//</"&lt;"}"
-          fi
+          printf '%s\000glyph\037%s' "$text" "$icon"
+          [ -z "$hint" ] || printf '\037hint\037%s' "$hint"
           [ $# -eq 0 ] || printf '\037%s' "$@"
           printf '\n'
         }
       ''
     );
-
-  # How a hint looks in the rows of rofi, as Pango markup
-  rofiHintSpan = hint: ''<span weight="regular" size="small" alpha="55%%">  ${hint}</span>'';
 
   /*
   rofi_row for jq, in a script that has rofiRows as well:
@@ -399,11 +382,8 @@ Lives outside scripts/ so it isn't picked up as a script itself.
           + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
       ''
       else ''
-        def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;");
-        ($text | esc) as $text
-        | $text + "\u0000display" + $sep + $i.glyph + "   " + $text
-          + (if $hint == "" then "" else " ${lib.replaceStrings [''"'' "%%"] [''\"'' "%"] (rofiHintSpan "\\($hint | esc)")}" end)
-          + option("meta"; $meta) + option("info"; $info);
+        $text + "\u0000glyph" + $sep + $i.glyph
+          + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
       ''
     );
 
@@ -851,5 +831,10 @@ in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
   inherit (rofi) rofiViews rofiView rofiShapes;
-  inherit rofiPlaceholder rofiIcons rofiHintSpan rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
+  # DarwinShims has one look for all menus and would show this as a row
+  rofiLayout =
+    if isDarwin
+    then _: ""
+    else rofi.rofiLayout;
+  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }
