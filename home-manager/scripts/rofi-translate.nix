@@ -231,7 +231,7 @@ picker that closes first, and always notifies.
       # Runs in the background. Files of the job: input, progress, and title with
       # result, or failed instead
       work() {
-        local text result="" title="Translated''${target_lang:+ to $target_lang}" failed="Could not translate"
+        local text result="" title="Translated''${target_lang:+ to $target_lang}" failed="Could not translate" window=false
         text=$(<"$job/input")
         case "$mode" in
           ${lib.optionalString hasHeyComputer (lib.concatStrings (lib.mapAttrsToList (name: r: ''
@@ -260,16 +260,18 @@ picker that closes first, and always notifies.
 
         # Another request took its place
         [ "$(<"$job_root/current")" = "$job" ] || return 0
+        # Now, as there can be another request before the end of this one
+        ! job_window || window=true
         if [ -z "$result" ]; then
           printf '%s' "$failed" >"$job/failed"
-          job_window || ${notify "nix-mascot-panicked" 3000} "$failed" "''${text:0:240}" || true
+          "$window" || ${notify "nix-mascot-panicked" 3000} "$failed" "''${text:0:240}" || true
           return 0
         fi
         printf '%s' "$result" | ${helpers.clipboard.copy}
         ${helpers.playSound "clipboard"}
         printf '%s' "$title" >"$job/title"
         printf '%s' "$result" >"$job/result"
-        job_window || ${notify "nix-mascot-with-clipboard" 2000} "$title, copied" "''${result:0:240}" || true
+        "$window" || ${notify "nix-mascot-with-clipboard" 2000} "$title, copied" "''${result:0:240}" || true
       }
 
       progress() {

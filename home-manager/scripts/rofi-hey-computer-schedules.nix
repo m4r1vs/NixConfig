@@ -251,6 +251,8 @@ in {
             icon=pause
           elif [[ -n "''${rofi_icons[$name]:-}" && "$managed" = "true" ]]; then
             icon="$name"
+          elif [ "$(schedule_field "$name" '(.mode == "reminder" or .max_runs == 1) | tostring')" = "true" ]; then
+            icon=reminder
           fi
           if [ "''${#title}" -gt 38 ]; then
             title="''${title:0:38}…"
