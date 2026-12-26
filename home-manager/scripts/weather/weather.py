@@ -95,8 +95,16 @@ def http_get_json(url: str, params: Dict[str, Any], timeout: float) -> Any:
         f"{url}?{query}",
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    attempts = 2 if timeout >= 4.0 else 1
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, OSError):
+            if attempt + 1 >= attempts:
+                raise
+            time.sleep(1.0)
+    raise RuntimeError("unreachable")
 
 
 def wmo_info(code: Any, is_day: Any = 1) -> Tuple[str, str, str]:
