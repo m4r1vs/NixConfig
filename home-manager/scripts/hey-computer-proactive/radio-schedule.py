@@ -96,9 +96,57 @@ CURATED_BOOST_PATTERNS = (
 )
 
 SUMMARY_BOOST_PATTERN = re.compile(
-    r"\b(?:zu\s+gast|special|live\s+session|album\s+der\s+woche|interview|buchkritik|aufzeichnung)\b",
+    r"\b(?:zu\s+gast|special|live\s+session|album\s+der\s+woche|alben\s+der\s+woche|interview|buchkritik|aufzeichnung)\b",
     re.I,
 )
+
+HIGHLIGHT_TOPIC_PATTERN = re.compile(
+    r"\b(?:elbphilharmonie|fc\s+st\.\s*pauli|künstliche\s+intelligenz|"
+    r"ki\s+verstehen|zeit-?forum\s+wissenschaft|netzpolitik|open\s+source|"
+    r"alben\s+der\s+woche|live\s+session)\b",
+    re.I,
+)
+
+NEWS_INTERESTS_LINE_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:\*\*)?news\s+(?:interests|topics|boost)(?:\*\*)?\s*:\s*(.+)$",
+    re.IGNORECASE,
+)
+
+
+def load_interest_patterns():
+    """Load optional personal region/topic keywords from memory files (zero hardcoding)."""
+    terms = []
+    seen = set()
+    mem_env = os.environ.get("RADIO_INTEREST_MEMORY_FILES")
+    if mem_env is None:
+        state_root = os.environ.get("HEY_COMPUTER_STATE_DIR") or os.path.join(
+            os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+            "hey-computer",
+        )
+        paths = [os.path.join(state_root, "memory.md")]
+    else:
+        paths = [p.strip() for p in mem_env.split(":") if p.strip()]
+
+    for path in paths:
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    m = NEWS_INTERESTS_LINE_RE.match(line.strip())
+                    if not m:
+                        continue
+                    for part in re.split(r"[,;/|]+", m.group(1)):
+                        cleaned = re.sub(r"[*_`\"']", "", part).strip()
+                        low = cleaned.lower()
+                        if len(low) >= 3 and low not in seen:
+                            seen.add(low)
+                            terms.append(cleaned)
+        except OSError:
+            continue
+
+    return [re.compile(r"(?<!\w)" + re.escape(t), re.IGNORECASE) for t in terms]
+
 
 DLR_CREDITS_PREFIXES = (
     "moderation:",
@@ -520,6 +568,46 @@ def format_line(show):
     return base
 
 
+def is_standout_highlight(show, interest_patterns=None):
+    """Strict gate for Morning Brief: emit at most 1 genuinely notable show (~2-3x/week)."""
+    if is_filler_show(show) or show.get("is_rerun"):
+        return False
+    if not show.get("has_episode_topic"):
+        return False
+    title = (show.get("title") or "").strip()
+    summary = (show.get("summary") or "").strip()
+    if not summary:
+        return False
+    # ByteFM morning/midday slots are almost always repeats of prior evening broadcasts
+    if show.get("station_id") == "bytefm" and (show.get("start_mins") or 0) < 18 * 60:
+        return False
+    haystack = f"{title} {summary}"
+
+    # Personal memory hook (e.g. Finland/Mikkeli) always clears the bar
+    if interest_patterns and any(p.search(haystack) for p in interest_patterns):
+        return True
+    # Explicit AI/tech/science-forum, Elbphilharmonie, or evening ByteFM special
+    if HIGHLIGHT_TOPIC_PATTERN.search(haystack):
+        return True
+    return False
+
+
+def select_highlight_show(shows_by_station, station_order, interest_patterns=None):
+    candidates = []
+    for sid in station_order:
+        for show in shows_by_station.get(sid, []):
+            if not is_standout_highlight(show, interest_patterns=interest_patterns):
+                continue
+            haystack = f"{show.get('title') or ''} {show.get('summary') or ''}"
+            prio = 3 if (interest_patterns and any(p.search(haystack) for p in interest_patterns)) else 0
+            bytefm_bonus = 1 if show.get("station_id") == "bytefm" else 0
+            candidates.append((score_show(show) + prio + bytefm_bonus, show))
+    if not candidates:
+        return []
+    candidates.sort(key=lambda row: (-row[0], row[1]["start_mins"]))
+    return [candidates[0][1]]
+
+
 def select_balanced_shows(shows_by_station, station_order, max_chars=MAX_TOTAL_CHARS, topic_only=False):
     ranked_queues = {}
     for sid in station_order:
@@ -615,10 +703,31 @@ def resolve_stations(station_args):
     return [by_id[sid] for sid in wanted]
 
 
-def build_result(target_date, stations, shows_by_station, station_status, max_chars=MAX_TOTAL_CHARS, topic_only=False):
+def build_result(
+    target_date,
+    stations,
+    shows_by_station,
+    station_status,
+    max_chars=MAX_TOTAL_CHARS,
+    topic_only=False,
+    highlight_only=False,
+    interest_patterns=None,
+):
     station_order = [s["id"] for s in stations]
     any_ok = any(station_status.get(sid) == "ok" for sid in station_order)
-    selected = select_balanced_shows(shows_by_station, station_order, max_chars=max_chars, topic_only=topic_only)
+    if highlight_only:
+        selected = select_highlight_show(
+            shows_by_station,
+            station_order,
+            interest_patterns=interest_patterns,
+        )
+    else:
+        selected = select_balanced_shows(
+            shows_by_station,
+            station_order,
+            max_chars=max_chars,
+            topic_only=topic_only,
+        )
 
     if not any_ok:
         status = "unavailable"
@@ -660,12 +769,18 @@ def main():
         action="store_true",
         help="Include only shows with an explicit episode topic/summary (skip generic host/series slots)",
     )
+    ap.add_argument(
+        "--highlight-only",
+        action="store_true",
+        help="Emit at most 1 genuinely standout show (or empty on ordinary days)",
+    )
     ap.add_argument("--json", action="store_true", help="Emit JSON output")
     args = ap.parse_args()
 
     target_date = args.date or dt.datetime.now(TZ).date().isoformat()
     dt.date.fromisoformat(target_date)
     stations = resolve_stations(args.station)
+    interest_patterns = load_interest_patterns() if args.highlight_only else []
 
     shows_by_station, station_status = fetch_all_stations(stations, target_date)
     result = build_result(
@@ -675,6 +790,8 @@ def main():
         station_status,
         max_chars=args.max_chars,
         topic_only=args.topic_only,
+        highlight_only=args.highlight_only,
+        interest_patterns=interest_patterns,
     )
 
     if args.json:

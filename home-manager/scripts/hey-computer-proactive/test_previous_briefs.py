@@ -112,6 +112,9 @@ class TestPreviousBriefs(unittest.TestCase):
             self.assertIn("SVBKVLT — Kuzureta Kiroku (Electronic)", out)
             self.assertIn("whatsapp · Liisa", out)
             self.assertIn("Kyiv ceasefire (theguardian.com)", out)
+            self.assertIn("recent_shape:", out)
+            self.assertIn("album=late | links=1 | radio=no", out)
+            self.assertIn("open: Merry Christmas!", out)
             self.assertNotIn("::widget[", out)
             self.assertNotIn("Today's rerun should be excluded", out)
 

@@ -9,10 +9,98 @@ from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo(os.environ.get("PREVIOUS_BRIEFS_TZ", os.environ.get("TZ", "Europe/Berlin")))
 DEFAULT_DAYS = 5
-MAX_TOTAL_CHARS = 6800
-EXCERPT_LIMITS = (1600, 1100, 800)
-WIDGET_SLOT_RE = re.compile(r"^\s*::widget\[[A-Za-z0-9_-]+\]\s*$", re.M)
+MAX_TOTAL_CHARS = 7800
+EXCERPT_LIMITS = (1500, 1000, 750)
+WIDGET_SLOT_RE = re.compile(r"^\s*::widget\[([A-Za-z0-9_-]+)\]\s*$", re.M)
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+RADIO_REF_RE = re.compile(
+    r"(?:byte\.fm|deutschlandfunk(?:kultur)?\.de/(?:programm|musik-im-gespraech|konzert|zeit-forum|hintergrund)|"
+    r"\bByteFM\b|\bDeutschlandfunk\s+Kultur\b|\bon\s+the\s+radio\b)",
+    re.I,
+)
+
+
+def _strip_markdown_inline(text: str) -> str:
+    s = MD_LINK_RE.sub(r"\1", text or "")
+    s = re.sub(r"[*_`]+", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _detect_album_position(raw: str) -> str:
+    text = raw or ""
+    total = max(len(text), 1)
+    for m in WIDGET_SLOT_RE.finditer(text):
+        if m.group(1).lower() == "album_of_the_day":
+            ratio = m.start() / total
+            if ratio < 0.35:
+                return "early"
+            if ratio < 0.72:
+                return "middle"
+            return "late"
+    return "none"
+
+
+def extract_brief_shape(raw: str) -> dict:
+    """Extract factual structural telemetry so consecutive mornings avoid falling into a rut."""
+    album_position = _detect_album_position(raw)
+    cleaned = _clean_text(raw)
+    headings = []
+    paragraphs = []
+    buf = []
+
+    for line in cleaned.splitlines():
+        s = line.strip()
+        if not s:
+            if buf:
+                paragraphs.append(" ".join(buf))
+                buf = []
+            continue
+        if s.startswith("# "):
+            if buf:
+                paragraphs.append(" ".join(buf))
+                buf = []
+            continue
+        if s.startswith("## "):
+            if buf:
+                paragraphs.append(" ".join(buf))
+                buf = []
+            headings.append(s[3:].strip())
+            continue
+        if s.startswith("- "):
+            if buf:
+                paragraphs.append(" ".join(buf))
+                buf = []
+            continue
+        buf.append(s)
+    if buf:
+        paragraphs.append(" ".join(buf))
+
+    plain_paras = [_strip_markdown_inline(p) for p in paragraphs if _strip_markdown_inline(p)]
+    para_starts = [" ".join(p.split()[:4]) for p in plain_paras[:8]]
+
+    first_sentence = ""
+    if plain_paras:
+        m = re.split(r"(?<=[.!?])\s+", plain_paras[0], maxsplit=1)
+        first_sentence = _truncate(m[0], 115)
+
+    last_sentence = ""
+    if plain_paras:
+        sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", plain_paras[-1]) if x.strip()]
+        if sents:
+            last_sentence = _truncate(sents[-1], 115)
+
+    link_count = len(MD_LINK_RE.findall(cleaned))
+    has_radio = bool(RADIO_REF_RE.search(cleaned))
+
+    return {
+        "headings": headings,
+        "album_position": album_position,
+        "first_sentence": first_sentence,
+        "last_sentence": last_sentence,
+        "paragraph_starts": para_starts,
+        "link_count": link_count,
+        "has_radio": has_radio,
+    }
 
 
 def _clean_text(raw: str) -> str:
@@ -156,6 +244,7 @@ def collect_previous_briefs(db_path: str, target_date: str, days: int = DEFAULT_
             all_albums.append({"date": bdate, **a})
 
         cleaned = _clean_text(answer)
+        shape = extract_brief_shape(answer)
         links = _extract_links(cleaned, limit=12)
         if idx < len(EXCERPT_LIMITS):
             excerpt = _truncate(_shorten_links(cleaned), EXCERPT_LIMITS[idx])
@@ -163,7 +252,7 @@ def collect_previous_briefs(db_path: str, target_date: str, days: int = DEFAULT_
             first_lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
             head = " ".join(first_lines[:2])
             excerpt = _truncate(_shorten_links(head), 320)
-        briefs.append({"date": bdate, "excerpt": excerpt, "links": links})
+        briefs.append({"date": bdate, "excerpt": excerpt, "links": links, "shape": shape})
 
     return {
         "status": "ok",
@@ -205,6 +294,23 @@ def format_kv(result: dict, max_total_chars: int = MAX_TOTAL_CHARS) -> str:
             )
     else:
         lines.append("previous_nudges: none")
+
+    lines.append("recent_shape:")
+    for b in briefs:
+        sh = b.get("shape") or {}
+        hd = ", ".join(sh.get("headings") or []) or "none"
+        starts = " | ".join(sh.get("paragraph_starts") or []) or "none"
+        radio_flag = "yes" if sh.get("has_radio") else "no"
+        lines.append(
+            f"- [{b['date']}] album={sh.get('album_position', 'none')} | "
+            f"links={sh.get('link_count', 0)} | radio={radio_flag} | headings=[{hd}]"
+        )
+        if sh.get("first_sentence"):
+            lines.append(f"  open: {sh['first_sentence']}")
+        if sh.get("last_sentence"):
+            lines.append(f"  close: {sh['last_sentence']}")
+        if starts != "none":
+            lines.append(f"  para_starts: {starts}")
 
     lines.append("previous_briefs:")
     used = sum(len(ln) + 1 for ln in lines)

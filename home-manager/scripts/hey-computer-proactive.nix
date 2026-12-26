@@ -141,6 +141,10 @@
     flakeIgnore = ["E501" "W503"];
   } (builtins.readFile ./hey-computer-proactive/previous-briefs.py);
 
+  linearSnapshotScript = pkgs.writers.writePython3 "hey-computer-linear-snapshot.py" {
+    flakeIgnore = ["E501" "W503"];
+  } (builtins.readFile ./hey-computer-proactive/linear-snapshot.py);
+
   /*
   Google Workspace credentials of `email` from the google-workspace-mcp store,
   refreshed (and written back with the script's own atomic JSON writer,
@@ -1332,7 +1336,7 @@ in {
                   NEWSBOAT_CTL_BIN="$NEWSBOAT_CTL_BIN" NEWS_SEEN_FILE="$NEWS_SEEN" \
                     NEWS_PRIORITY_MEMORY_FILES="$mem_file" \
                     timeout 12s ${pkgs.python3}/bin/python3 ${localNewsScript} \
-                      --mode "$mode" --date "$target_date" 2>/dev/null \
+                      --mode "$mode" --date "$target_date" --unified 2>/dev/null \
                     || printf 'news_mode: %s\nnews_status: unavailable\n' "$mode"
                 }
 
@@ -1348,8 +1352,10 @@ in {
 
                 collect_radio_block() {
                   local target_date="''${1:-$(date +%Y-%m-%d)}"
-                  timeout 12s ${pkgs.python3}/bin/python3 ${radioScheduleScript} \
-                    --date "$target_date" --topic-only 2>/dev/null \
+                  local mem_file="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/memory.md"
+                  RADIO_INTEREST_MEMORY_FILES="$mem_file" \
+                    timeout 12s ${pkgs.python3}/bin/python3 ${radioScheduleScript} \
+                      --date "$target_date" --highlight-only 2>/dev/null \
                     || printf 'radio_status: unavailable\n'
                 }
 
@@ -1359,6 +1365,18 @@ in {
                   timeout 8s ${pkgs.python3}/bin/python3 ${previousBriefsScript} \
                     --db "$db_path" --date "$target_date" --days 5 2>/dev/null \
                     || printf 'previous_briefs_status: unavailable\n'
+                }
+
+                collect_linear_baseline_block() {
+                  local target_date="''${1:-$(date +%Y-%m-%d)}"
+                  local workday_status="''${2:-day_off}"
+                  if [ "$workday_status" != "workday" ]; then
+                    return 0
+                  fi
+                  local db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
+                  timeout 5s ${pkgs.python3}/bin/python3 ${linearSnapshotScript} peek \
+                    --state-dir "$STATE_DIR" --date "$target_date" --history-db "$db_path" 2>/dev/null \
+                    || printf 'linear_snapshot_baseline_date: unavailable\n'
                 }
 
                 collect_morning_enrichment_blocks() {
@@ -1380,10 +1398,12 @@ in {
                   local pid_r=$!
                   (collect_previous_briefs_block "$today" >"$tmp_dir/prev.txt" 2>/dev/null || printf 'previous_briefs_status: unavailable\n' >"$tmp_dir/prev.txt") &
                   local pid_p=$!
+                  (collect_linear_baseline_block "$today" "$workday_status" >"$tmp_dir/linear.txt" 2>/dev/null || true) &
+                  local pid_l=$!
 
-                  wait "$pid_w" "$pid_m" "$pid_n" "$pid_a" "$pid_r" "$pid_p" 2>/dev/null || true
+                  wait "$pid_w" "$pid_m" "$pid_n" "$pid_a" "$pid_r" "$pid_p" "$pid_l" 2>/dev/null || true
 
-                  cat "$tmp_dir/weather.txt" "$tmp_dir/matchday.txt" "$tmp_dir/news.txt" "$tmp_dir/album.txt" "$tmp_dir/radio.txt" "$tmp_dir/prev.txt"
+                  cat "$tmp_dir/weather.txt" "$tmp_dir/matchday.txt" "$tmp_dir/news.txt" "$tmp_dir/album.txt" "$tmp_dir/radio.txt" "$tmp_dir/prev.txt" "$tmp_dir/linear.txt"
                   rm -rf -- "$tmp_dir"
                 }
 
@@ -1899,6 +1919,11 @@ in {
                   shift
                   local db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
                   exec ${pkgs.python3}/bin/python3 ${previousBriefsScript} --db "$db_path" "$@"
+                  ;;
+                diff-linear-snapshot)
+                  shift
+                  local db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
+                  exec ${pkgs.python3}/bin/python3 ${linearSnapshotScript} diff --state-dir "$STATE_DIR" --history-db "$db_path" "$@"
                   ;;
                 collect-tornqvist-monthly)
                   collect_tornqvist_monthly

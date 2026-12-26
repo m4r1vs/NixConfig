@@ -621,15 +621,179 @@ def select_items(
     return boosted_picks + take_rr(feed_order, remaining_limit)
 
 
-def format_line(item):
-    return f"- [{item['feed_title']} | {item['published_local']} | {item['paywall']}] {item['title']} | {item['url']} | {item['snippet']}"
+def format_line(item, include_reading_hint=False):
+    hint = f" | {item['reading_hint']}" if (include_reading_hint and item.get("reading_hint")) else ""
+    return f"- [{item['feed_title']} | {item['published_local']} | {item['paywall']}{hint}] {item['title']} | {item['url']} | {item['snippet']}"
 
 
-def bound_lines(items, max_chars):
+def build_unified_pool(
+    local_raw,
+    news_raw,
+    longread_raw,
+    feed_map,
+    seen,
+    target_date,
+    mode,
+    priority_patterns=None,
+    now_ts=None,
+):
+    """Build one score-ranked, outlet-balanced news pool without regional or longread buckets."""
+    now_ts = int(dt.datetime.now(TZ).timestamp()) if now_ts is None else int(now_ts)
+    daily_window = 36 if mode == "workday" else 48
+    longread_window = 240
+    max_total = 14 if mode == "day_off" else 12
+    max_per_outlet = 3
+    snippet_len = 240
+
+    # Combine all raw items with their role metadata so dedupe happens across one pool
+    seen_urls = set()
+    seen_slugs = set()
+    seen_toks = []
+    scored = []
+
+    tagged_raw = []
+    for it in local_raw:
+        tagged_raw.append(("local", it))
+    for it in news_raw:
+        tagged_raw.append(("news", it))
+    for it in longread_raw:
+        tagged_raw.append(("long", it))
+
+    # Process newest first so canonical dedupe keeps freshest copy
+    tagged_raw.sort(key=lambda pair: pair[1].get("pub_ts", 0), reverse=True)
+
+    for bucket, it in tagged_raw:
+        fu = it["feed_url"]
+        fmeta = feed_map.get(fu) or {"title": it.get("feed_title", ""), "tags": set()}
+        tags = fmeta["tags"]
+        url = (it.get("url") or "").strip()
+        if not url or is_blocked_url(url, tags):
+            continue
+        can = canonical_url(url)
+        if not can or can in seen_urls:
+            continue
+        prev_date = seen.get(can)
+        if prev_date and prev_date < target_date:
+            continue
+        slug = url_slug_key(can)
+        if slug in seen_slugs:
+            continue
+        title = strip_text(it.get("title") or "", max_len=140)
+        if not title:
+            continue
+        toks = title_tokens(title)
+        if toks and any(len(toks & prev) / max(len(toks | prev), 1) >= 0.65 for prev in seen_toks):
+            continue
+
+        pub_ts = it.get("pub_ts", 0)
+        age_hours = (now_ts - pub_ts) / 3600.0 if pub_ts > 0 else 9999.0
+        max_age = longread_window if bucket == "long" else 72
+        if age_hours > max_age:
+            continue
+        in_primary = age_hours <= (longread_window if bucket == "long" else daily_window)
+
+        seen_urls.add(can)
+        seen_slugs.add(slug)
+        if toks:
+            seen_toks.append(toks)
+
+        is_feature = bool(tags & WEEKEND_TAGS) or bucket == "long"
+        snippet = strip_text(it.get("snippet_raw") or "", max_len=snippet_len)
+        entry = {
+            "feed_url": fu,
+            "feed_title": fmeta["title"] or it.get("feed_title") or "Feed",
+            "published_local": dt.datetime.fromtimestamp(pub_ts, tz=TZ).strftime("%Y-%m-%d %H:%M") if pub_ts > 0 else "",
+            "paywall": "paywall" if is_paywall(can, tags) else "free",
+            "title": title,
+            "url": can,
+            "snippet": snippet,
+            "reading_hint": "deep piece" if (is_feature and "hamburg" not in tags and "news" not in tags) else "",
+            "_outlet": feed_outlet_key(fu, tags),
+            "_bucket": bucket,
+            "_pub_ts": pub_ts,
+        }
+
+        # Score by relevance + freshness rather than geographic grouping
+        if bucket == "long":
+            freshness = max(0.0, 10.0 - (age_hours / 24.0))
+        else:
+            freshness = max(0.0, 12.0 - (age_hours / 4.0))
+        score = freshness + (2.0 if in_primary else -3.0)
+        if matches_priority(entry, priority_patterns):
+            score += 24.0
+        if bucket == "local":
+            score += 2.5
+        elif is_feature and mode == "day_off":
+            score += 1.5
+        if len(snippet) >= 120:
+            score += 1.0
+        entry["_score"] = score
+        scored.append((score, pub_ts, entry))
+
+    scored.sort(key=lambda row: (-row[0], -row[1]))
+
+    selected = []
+    selected_urls = set()
+    outlet_counts = {}
+    feed_counts = {}
+    bucket_counts = {"local": 0, "news": 0, "long": 0}
+    local_cap = 2 if news_raw else 6
+    long_cap = 5 if mode == "day_off" else 3
+    long_reserve = 4 if mode == "day_off" else 2
+
+    def try_take(entry):
+        okey = entry["_outlet"]
+        fu = entry["feed_url"]
+        bkt = entry["_bucket"]
+        if entry["url"] in selected_urls:
+            return False
+        if outlet_counts.get(okey, 0) >= max_per_outlet:
+            return False
+        if feed_counts.get(fu, 0) >= 2 and not (bkt == "local" and not news_raw):
+            return False
+        if bkt == "local" and bucket_counts["local"] >= local_cap:
+            return False
+        if bkt == "long" and bucket_counts["long"] >= long_cap:
+            return False
+        selected_urls.add(entry["url"])
+        outlet_counts[okey] = outlet_counts.get(okey, 0) + 1
+        feed_counts[fu] = feed_counts.get(fu, 0) + 1
+        bucket_counts[bkt] = bucket_counts.get(bkt, 0) + 1
+        selected.append(entry)
+        return True
+
+    # 1. Guarantee up to 2 personal-interest boosted items (1 per outlet)
+    prio_outlets = set()
+    for _score, _ts, entry in scored:
+        if len(prio_outlets) >= 2:
+            break
+        if matches_priority(entry, priority_patterns) and entry["_outlet"] not in prio_outlets:
+            if try_take(entry):
+                prio_outlets.add(entry["_outlet"])
+
+    # 2. Reserve deep-feature slots so wire bulletins don't starve essays/magazine pieces
+    for _score, _ts, entry in scored:
+        if bucket_counts["long"] >= long_reserve or len(selected) >= max_total:
+            break
+        if entry["_bucket"] == "long":
+            try_take(entry)
+
+    # 3. Fill remaining slots by overall score
+    for _score, _ts, entry in scored:
+        if len(selected) >= max_total:
+            break
+        try_take(entry)
+
+    # Interleave final list by score + recency so regions and deep pieces are never grouped in buckets
+    selected.sort(key=lambda e: (-e["_score"], -e["_pub_ts"]))
+    return [{k: v for k, v in e.items() if not k.startswith("_")} for e in selected]
+
+
+def bound_lines(items, max_chars, include_reading_hint=False):
     lines = []
     total = 0
     for item in items:
-        line = format_line(item)
+        line = format_line(item, include_reading_hint=include_reading_hint)
         if total + len(line) + 1 > max_chars and lines:
             break
         lines.append(line)
@@ -643,6 +807,7 @@ def main():
     ap.add_argument("--date", help="Target YYYY-MM-DD")
     ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--cached-only", action="store_true")
+    ap.add_argument("--unified", action="store_true", help="Emit one score-ranked news_items pool (no regional/longread buckets)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -677,6 +842,48 @@ def main():
     daily_window = 36 if args.mode == "workday" else 48
     local_raw = [x for x in raw_items if x["feed_url"] in local_urls]
     news_raw = [x for x in raw_items if x["feed_url"] in news_urls]
+    longread_raw = [x for x in raw_items if x["feed_url"] in longread_urls]
+
+    if args.unified:
+        unified_selected = build_unified_pool(
+            local_raw,
+            news_raw,
+            longread_raw,
+            feed_map,
+            seen,
+            target_date,
+            args.mode,
+            priority_patterns=priority_patterns,
+        )
+        unified_budget = 4600 if args.mode == "day_off" else 3800
+        unified_lines = bound_lines(unified_selected, unified_budget, include_reading_hint=True)
+        unified_emitted = unified_selected[: len(unified_lines)]
+        status = "ok" if unified_emitted else "empty"
+
+        for item in unified_emitted:
+            seen[item["url"]] = target_date
+        try:
+            save_seen(seen)
+        except Exception:
+            pass
+
+        if args.json:
+            print(json.dumps({
+                "news_mode": args.mode,
+                "news_status": status,
+                "news_source": source,
+                "news_items": unified_emitted,
+            }, ensure_ascii=False, indent=2))
+            return
+
+        print(f"news_mode: {args.mode}")
+        print(f"news_status: {status}")
+        print(f"news_source: {source}")
+        print("news_items:" if unified_lines else "news_items: none")
+        for line in unified_lines:
+            print(line)
+        return
+
     multi_local = len(local_feeds) > 1
 
     local_selected = select_items(

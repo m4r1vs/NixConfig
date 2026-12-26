@@ -458,6 +458,44 @@ class TestLocalNewsMultiSource(unittest.TestCase):
         dlf_count = sum(1 for it in payload["news_items"] if it["feed_url"] == dlf)
         self.assertEqual(dlf_count, 2)
 
+    def test_unified_mode_merges_pool_without_regional_or_longread_buckets(self) -> None:
+        urls_text, feeds, items = self._sample_multi_source_fixture()
+        tmpdir = Path(tempfile.mkdtemp(prefix="test-local-news-unified-"))
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(tmpdir)], check=False))
+        urls_file = tmpdir / "urls"
+        urls_file.write_text(urls_text, encoding="utf-8")
+        cache_file = tmpdir / "cache.db"
+        create_cache_db(cache_file, feeds, items)
+        seen_file = tmpdir / "seen.json"
+        env = os.environ.copy()
+        env.update(
+            {
+                "NEWSBOAT_URLS_FILE": str(urls_file),
+                "NEWSBOAT_CACHE_FILE": str(cache_file),
+                "NEWS_SEEN_FILE": str(seen_file),
+                "NEWSBOAT_CTL_BIN": "",
+                "NEWSBOAT_TZ": "Europe/Berlin",
+                "NEWS_PRIORITY_KEYWORDS": "",
+                "NEWS_PRIORITY_MEMORY_FILES": "",
+            }
+        )
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), "--mode", "day_off", "--date", self.today, "--cached-only", "--unified"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        out = proc.stdout
+        self.assertIn("news_status: ok\n", out)
+        self.assertIn("news_items:\n- [", out)
+        self.assertNotIn("local_news_items:", out)
+        self.assertNotIn("longread_items:", out)
+        self.assertNotIn("weekend_reading_items:", out)
+        # Should pull stories across Hamburg, news, and deep features into one pool
+        self.assertIn("NDR Hamburg", out)
+        self.assertIn("NYT Magazine", out)
+
 
 if __name__ == "__main__":
     unittest.main()

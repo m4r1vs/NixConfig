@@ -428,6 +428,34 @@ class RadioScheduleTest(unittest.TestCase):
         self.assertIn("10 bis 12", topic_titles)
         self.assertIn("Neuland", topic_titles)
 
+    def test_highlight_only_returns_at_most_one_standout_and_skips_ordinary(self):
+        dlf_shows = rs.parse_dlr_html(DLF_FIXTURE_HTML, "dlf", "DLF", "2026-12-07")
+        bytefm_shows = rs.parse_bytefm_html(BYTEFM_FIXTURE_HTML, "2026-12-07")
+        dlfk_shows = rs.parse_dlr_html(DLF_KULTUR_FIXTURE_HTML, "dlf-kultur", "DLF Kultur", "2026-12-07")
+
+        # KI verstehen qualifies as a standout highlight -> returns exactly 1 show
+        res = rs.build_result(
+            "2026-12-07",
+            list(rs.STATIONS),
+            {"bytefm": bytefm_shows, "dlf-kultur": dlfk_shows, "dlf": dlf_shows},
+            {"bytefm": "ok", "dlf-kultur": "ok", "dlf": "ok"},
+            highlight_only=True,
+        )
+        self.assertEqual(res["radio_status"], "ok")
+        self.assertEqual(len(res["radio_schedule_items"]), 1)
+        self.assertEqual(res["radio_schedule_items"][0]["title"], "KI verstehen")
+
+        # Without KI verstehen, ordinary Lesart/In Concert/daytime ByteFM emit empty
+        res_ordinary = rs.build_result(
+            "2026-12-07",
+            list(rs.STATIONS),
+            {"bytefm": bytefm_shows, "dlf-kultur": dlfk_shows, "dlf": []},
+            {"bytefm": "ok", "dlf-kultur": "ok", "dlf": "ok"},
+            highlight_only=True,
+        )
+        self.assertEqual(res_ordinary["radio_status"], "empty")
+        self.assertEqual(res_ordinary["radio_schedule_items"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
