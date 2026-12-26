@@ -60,9 +60,17 @@ with lib; let
       fi
     ''}
 
-    HEY_COMPUTER_ATTACH_FILE="''${tmp}"$'\n' \
-      HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about tmux pane…" \
-      ${scripts.rofi-launch} ask
+    ${
+      if isDarwin
+      then ''
+        ${lib.getExe config.programs.hey-computer.viewer.package} --ask --attach "$tmp" --placeholder "${hcCopy.ask} about tmux pane…"
+      ''
+      else ''
+        HEY_COMPUTER_ATTACH_FILE="''${tmp}"$'\n' \
+          HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about tmux pane…" \
+          ${scripts.rofi-launch} ask
+      ''
+    }
   '';
   tmuxHandbackPane = pkgs.writeShellScript "tmux-handback-pane" ''
     set -euo pipefail

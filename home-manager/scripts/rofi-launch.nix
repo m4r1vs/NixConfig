@@ -13,10 +13,7 @@
   hasHeyComputer = hmCfg.programs.configured.hey-computer.enable or false;
   hasHeyComputerLinux = (!host.isDarwin) && hasHeyComputer;
   hasHeyComputerDarwin = host.isDarwin && hasHeyComputer;
-  heyComputerViewer =
-    if (hmCfg.programs.hey-computer.viewer.package or null) != null
-    then lib.getExe hmCfg.programs.hey-computer.viewer.package
-    else "hey-computer-viewer";
+  inherit (helpers) heyComputerViewer;
   hasAirdrop =
     (!host.isDarwin)
     && (hmCfg.programs.configured.airdrop.enable or false);
@@ -39,6 +36,8 @@
     ''element-icon { enabled: false; }''
     ''element-text { enabled: true; font: "Apple Color Emoji 26"; horizontal-align: 0.5; vertical-align: 0.5; padding: 0px; margin: 0px; }''
   ];
+  # rofi draws the icons of menu rows as part of the text (helpers.rofiRows)
+  rowIcons = lib.optionalString (!host.isDarwin) "element-icon{enabled:false;}icon-current-entry{enabled:false;}";
 in {
   rofi-launch = helpers.mkScript {
     name = "rofi-launch";
@@ -65,6 +64,7 @@ in {
               --selector-args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"} \
               --hidden-descriptions \
               --action print \
+              --prompt "" \
               --skin-tone neutral \
               --selector rofi \
               --max-recent 0 || true)
@@ -80,17 +80,17 @@ in {
             ${scripts.rofi-wallpaper}
             ;;
           power)
-            ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu} -theme-str "entry {placeholder:\"Power Menu...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 44%;}"
+            ${pkgs.rofi}/bin/rofi -show power-menu -modi power-menu:${scripts.rofi-power-menu} -theme-str "entry {placeholder:\"Power Menu...\";}${rowIcons}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 44%;}"
             ;;
           cliphist)
             ${
           if host.isDarwin
-          then ''${pkgs.rofi}/bin/rofi -show cliphist -multi-select -i -theme-str "entry {placeholder:\"Search your Clipboard...\";}"''
+          then ''${pkgs.rofi}/bin/rofi -show cliphist -i -theme-str "entry {placeholder:\"Search your Clipboard...\";}"''
           else "${scripts.rofi-cliphist}"
         }
             ;;
           lights)
-            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"
+            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights -theme-str "entry {placeholder:\"Select a room...\";}${rowIcons}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"
             ;;
           ${lib.optionalString host.isDarwin ''
           menubar)
@@ -124,10 +124,9 @@ in {
             ${scripts.rofi-remarkable}
             ;;
         ''}
-          ${lib.optionalString hasHeyComputer ''
+          ${lib.optionalString hasHeyComputerLinux ''
           ask)
             reply_to="''${2:-''${HEY_COMPUTER_REPLY_TO:-}}"
-            ${lib.optionalString (!host.isDarwin) ''
             yazi_tmp=""
             cleanup_yazi_tmp() {
               [ -z "''${yazi_tmp:-}" ] || ${pkgs.coreutils}/bin/rm -rf -- "$yazi_tmp"
@@ -344,24 +343,13 @@ in {
                 fi
               fi
             fi
-          ''}
 
-            ${
-            if host.isDarwin
-            then ''
-              ask_theme='entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
-              if [ -z "''${HEY_COMPUTER_DEFAULT_PROMPT:-}" ]; then
-                ask_theme="$ask_theme listview { enabled: false; }"
-              fi
-              HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "$ask_theme"
-            ''
-            else ''
-              HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"${hcCopy.askPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
-            ''
-          }
+            HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"${hcCopy.askPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
             ;;
+        ''}
+          ${lib.optionalString hasHeyComputer ''
           history | tasks)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"${hcCopy.searchConversationsPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"${hcCopy.searchConversationsPlaceholder}\";}${rowIcons}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
         ''}
           ${lib.optionalString hasHeyComputerLinux ''
@@ -392,7 +380,7 @@ in {
             ${pkgs.rofi}/bin/rofi -modi obsidian:${scripts.rofi-obsidian} -show obsidian -theme-str "entry {placeholder:\"Open Obsidian Note...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
             ;;
           gitlab)
-            ${pkgs.rofi}/bin/rofi -modi gitlab:${scripts.rofi-gitlab-search} -show gitlab -theme-str "entry {placeholder:\"Search GitLab MRs...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
+            ${pkgs.rofi}/bin/rofi -modi gitlab:${scripts.rofi-gitlab-search} -show gitlab -theme-str "entry {placeholder:\"Search GitLab MRs...\";}${rowIcons}inputbar{padding: 0 0 0 42;}"
             ;;
           ocr)
             ${scripts.ocr-screenshot}
@@ -401,7 +389,7 @@ in {
             ${scripts.rofi-translate}
             ;;
           *)
-            echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|pins|pinned-tabs|obsidian|gitlab|ocr|wifi|airdrop|remarkable|translate|ask|history|tasks|schedules|projects|coding-history|coding}"
+            echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|pins|pinned-tabs|obsidian|gitlab|ocr|wifi|airdrop|remarkable|translate|${lib.optionalString (!host.isDarwin) "ask|"}history|tasks|schedules|projects|coding-history|coding}"
             exit 1
             ;;
         esac

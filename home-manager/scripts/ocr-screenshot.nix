@@ -8,9 +8,7 @@
   ...
 }: let
   hcCopy = helpers.heyComputerCopy;
-  hasHeyComputer =
-    (!host.isDarwin)
-    && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
+  hasHeyComputer = config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false;
   # Hyprland: helpers.captureRegion (freeze, slurp, grim); macOS: screencapture
   capturesRegion = !host.isDarwin && config.configured.hyprland.enable;
 in {
@@ -78,13 +76,21 @@ in {
         chmod 600 "$OCR_TXT"
         RESPONSE="$(${scripts.nixos-notify} -u low -n nix-mascot-with-clipboard -e -t 8000 --action="ask=${hcCopy.ask}" " Copied:" "$PREVIEW" || true)"
         if [[ "$RESPONSE" == "ask" ]]; then
-          # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
-          HEY_COMPUTER_ATTACH_FILE="''${OCR_TXT}"$'\n' \
-            HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about OCR text…" \
-            ${pkgs.rofi}/bin/rofi \
-            -modi ask:${scripts.rofi-ask} \
-            -show ask \
-            -theme-str 'entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
+          ${
+          if host.isDarwin
+          then ''
+            ${helpers.heyComputerViewer} --ask --attach "$OCR_TXT" --placeholder "${hcCopy.ask} about OCR text…"
+          ''
+          else ''
+            # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
+            HEY_COMPUTER_ATTACH_FILE="''${OCR_TXT}"$'\n' \
+              HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about OCR text…" \
+              ${pkgs.rofi}/bin/rofi \
+              -modi ask:${scripts.rofi-ask} \
+              -show ask \
+              -theme-str 'entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
+          ''
+        }
         fi
       ''
       else ''

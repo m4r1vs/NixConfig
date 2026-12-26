@@ -2,9 +2,13 @@
   pkgs,
   scripts,
   helpers,
+  lib,
+  host,
   ...
 }: let
   hcCopy = helpers.heyComputerCopy;
+  overview = "Overview — track, album, artist & similar listens (Enter)";
+  overviewPrompt = "Give me a concise, music-nerd rundown of the currently playing track and album from the attached context: story/background, artist and scene lineage, notable musical or production details, and 2–3 specific next listens I can play or queue on Spotify.";
 in {
   spotify-info = helpers.mkScript {
     name = "spotify-info";
@@ -61,15 +65,6 @@ in {
       } > "$ctx_file"
       chmod 600 "$ctx_file"
 
-      if [ -z "''${WAYLAND_DISPLAY:-}" ] || [ ! -S "$runtime_dir/$WAYLAND_DISPLAY" ]; then
-        for sock in "$runtime_dir"/wayland-*; do
-          if [ -S "$sock" ]; then
-            export WAYLAND_DISPLAY="''${sock##*/}"
-            break
-          fi
-        done
-      fi
-
       label="$track"
       if [ -n "$artist" ]; then
         label="$track — $artist"
@@ -78,15 +73,35 @@ in {
         label="''${label:0:45}…"
       fi
 
-      # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
-      HEY_COMPUTER_ATTACH_FILE="''${ctx_file}"$'\n' \
-        HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${label}…" \
-        HEY_COMPUTER_DEFAULT_LABEL="Overview — track, album, artist & similar listens (Enter)" \
-        HEY_COMPUTER_DEFAULT_PROMPT="Give me a concise, music-nerd rundown of the currently playing track and album from the attached context: story/background, artist and scene lineage, notable musical or production details, and 2–3 specific next listens I can play or queue on Spotify." \
-        ${pkgs.rofi}/bin/rofi \
-        -modi ask:${scripts.rofi-ask} \
-        -show ask \
-        -theme-str 'entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
+      ${
+        if host.isDarwin
+        then ''
+          exec ${helpers.heyComputerViewer} --ask --attach "$ctx_file" \
+            --placeholder "${hcCopy.ask} about ''${label}…" \
+            --hint ${lib.escapeShellArg overview} \
+            --default ${lib.escapeShellArg overviewPrompt}
+        ''
+        else ''
+          if [ -z "''${WAYLAND_DISPLAY:-}" ] || [ ! -S "$runtime_dir/$WAYLAND_DISPLAY" ]; then
+            for sock in "$runtime_dir"/wayland-*; do
+              if [ -S "$sock" ]; then
+                export WAYLAND_DISPLAY="''${sock##*/}"
+                break
+              fi
+            done
+          fi
+
+          # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
+          HEY_COMPUTER_ATTACH_FILE="''${ctx_file}"$'\n' \
+            HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${label}…" \
+            HEY_COMPUTER_DEFAULT_LABEL=${lib.escapeShellArg overview} \
+            HEY_COMPUTER_DEFAULT_PROMPT=${lib.escapeShellArg overviewPrompt} \
+            ${pkgs.rofi}/bin/rofi \
+            -modi ask:${scripts.rofi-ask} \
+            -show ask \
+            -theme-str 'entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
+        ''
+      }
     '';
   };
 }

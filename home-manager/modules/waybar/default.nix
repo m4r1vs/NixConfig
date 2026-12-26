@@ -178,7 +178,7 @@ in {
         image = "${pkgs.hey-computer-icons}/share/hey-computer/menubar.svg";
         on-click = "hey-computer-viewer --resume";
         on-click-label = "Open Hey Computer";
-        on-click-right = "${scripts.rofi-launch} ask";
+        on-click-right = "hey-computer-viewer --ask";
         on-click-right-label = "Ask Computer";
       });
       programs.configured.waybar.darwinExtraSettings."custom/caffeinate" = mkIf hasDarwinCaffeinate (mkDefault {

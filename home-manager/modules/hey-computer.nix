@@ -1983,7 +1983,10 @@ in {
             time = true;
             desktop = true;
           };
-          present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
+          present.reply_command =
+            if isDarwin
+            then [(getExe pkgs.hey-computer-viewer-darwin) "--ask" "--reply-to" "{id}" "--placeholder" "Reply to #{id}…"]
+            else ["${scripts.rofi-launch}" "ask" "{id}"];
           permissions.deny =
             if isDarwin
             then ["sudo" "su" "doas" "pkexec" "run0" "darwin-rebuild" "rebuild"]

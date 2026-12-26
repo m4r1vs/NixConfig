@@ -218,11 +218,210 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     '';
 
   /*
+  Icons of the menu rows below: a Nerd Font glyph for rofi, and the SF Symbol
+  and tile color that DarwinShims draws like an app icon. A color is one of its
+  names, or primary/secondary for the current theme.
+  */
+  rofiIcons = let
+    icon = glyph: symbol: color: {inherit glyph symbol color;};
+  in {
+    # Hey Computer
+    typed = icon "󰌌" "keyboard.fill" "primary";
+    voice = icon "󰍬" "mic.fill" "secondary";
+    schedule = icon "󰔟" "clock.fill" "primary";
+    distill = icon "󰧑" "brain" "primary";
+    failed = icon "󰅚" "xmark" "red";
+    ask = icon "󰚩" "sparkles" "primary";
+    # What can be done with an entry
+    window = icon "󰕮" "macwindow" "primary";
+    compose = icon "󰏫" "square.and.pencil" "primary";
+    reply = icon "󰑚" "arrowshape.turn.up.left.fill" "green";
+    steer = icon "󱓞" "arrow.triangle.turn.up.right.diamond.fill" "orange";
+    stop = icon "󰜺" "xmark.circle.fill" "red";
+    copy = icon "󰆏" "doc.on.doc.fill" "gray";
+    copy-id = icon "󰌷" "number" "gray";
+    open = icon "󰏌" "arrow.up.forward.square" "blue";
+    branch = icon "󰘬" "arrow.triangle.branch" "gray";
+    diagnose = icon "󰓙" "stethoscope" "red";
+    # Its built-in schedules, by name
+    morning-digest = icon "󰖨" "sun.max.fill" "primary";
+    pre-daily = icon "󰃭" "calendar" "primary";
+    pre-meeting = icon "󰃰" "calendar.badge.clock" "primary";
+    evening-wrapup = icon "󰖚" "sunset.fill" "primary";
+    tornqvist-monthly = icon "󰅶" "cup.and.saucer.fill" "primary";
+    weekly-distill = icon "󰧑" "brain" "primary";
+
+    # Lights
+    light-on = icon "󰌵" "lightbulb.fill" "yellow";
+    light-off = icon "󰌶" "lightbulb.slash.fill" "gray";
+    brighter = icon "󰃠" "sun.max.fill" "orange";
+    darker = icon "󰃞" "sun.min.fill" "orange";
+    all-day = icon "󰖨" "clock.arrow.circlepath" "teal";
+    scene = icon "󰏘" "paintpalette.fill" "purple";
+
+    # Power
+    shutdown = icon "󰐥" "power" "red";
+    reboot = icon "󰜉" "arrow.clockwise" "orange";
+    suspend = icon "󰒲" "moon.fill" "indigo";
+    hibernate = icon "󰋊" "moon.zzz.fill" "purple";
+    lockscreen = icon "󰌾" "lock.fill" "blue";
+    screensaver = icon "󰍹" "display" "teal";
+    bios = icon "󰍛" "cpu.fill" "graphite";
+    windows = icon "󰖳" "square.grid.2x2.fill" "blue";
+    hyprland = icon "󰍃" "rectangle.portrait.and.arrow.right" "graphite";
+    cancel = icon "󰅖" "xmark" "gray";
+
+    # reMarkable
+    web = icon "󰖟" "globe" "blue";
+    link = icon "󰌷" "link" "blue";
+    upload = icon "󰕒" "arrow.up.doc.fill" "green";
+    download = icon "󰇚" "square.and.arrow.down.fill" "green";
+    annotated = icon "󰏪" "pencil.and.outline" "orange";
+    screen-share = icon "󰍹" "rectangle.on.rectangle" "purple";
+    screen-share-stop = icon "󰍺" "rectangle.on.rectangle.slash" "red";
+    folder = icon "󰉋" "folder.fill" "cyan";
+    folder-new = icon "󰝰" "folder.fill.badge.plus" "cyan";
+    document = icon "󰈙" "doc.text.fill" "gray";
+    key = icon "󰌋" "key.fill" "graphite";
+
+    # Translate and GitLab
+    translate = icon "󰗊" "translate" "primary";
+    polish = icon "󰏫" "wand.and.stars" "primary";
+    exit = icon "󰈆" "rectangle.portrait.and.arrow.right" "primary";
+    assigned = icon "" "arrow.triangle.pull" "orange";
+    review = icon "" "eye.fill" "purple";
+
+    refresh = icon "󰑐" "arrow.clockwise" "gray";
+    settings = icon "󰒓" "gearshape.fill" "gray";
+    back = icon "󰌍" "chevron.backward" "gray";
+  };
+
+  /*
+  Bash functions that print the rows of a menu, for rofi and for DarwinShims:
+
+  - rofi_markup, once before the rows of a script mode (with -dmenu, pass
+    -markup-rows instead)
+  - rofi_row ICON TEXT [HINT [OPTION VALUE]…], where ICON is a name of
+    rofiIcons and OPTION one of rofi, such as info
+
+  HINT is gray and on the right in DarwinShims. rofi has one label per row, so
+  there it follows the text. The search does not find it: a menu that takes a
+  number would else choose the row that shows this number. Add it to meta where
+  it should be found. What rofi matches, and what it returns for a
+  chosen row, is the escaped TEXT. So tell rows apart by info, or by index
+  with `-format i`, if TEXT can contain anything.
+  */
+  rofiRows =
+    # bash
+    ''
+      declare -A rofi_icons=(${lib.concatStrings (lib.mapAttrsToList (name: i: " [${name}]=${lib.escapeShellArg (
+          if isDarwin
+          then "${i.symbol} ${i.color}"
+          else i.glyph
+        )}")
+        rofiIcons)})
+    ''
+    + (
+      if isDarwin
+      then ''
+        rofi_theme_colors() {
+          local palette=""
+          export ROFI_PRIMARY=blue ROFI_SECONDARY=orange
+          [ ! -r "$HOME/.theme/palette.json" ] || palette=$(<"$HOME/.theme/palette.json")
+          if [[ "$palette" =~ \"primary_hex\":[[:space:]]*\"(#[0-9a-fA-F]{6})\" ]]; then
+            ROFI_PRIMARY="''${BASH_REMATCH[1]}"
+          fi
+          if [[ "$palette" =~ \"secondary_hex\":[[:space:]]*\"(#[0-9a-fA-F]{6})\" ]]; then
+            ROFI_SECONDARY="''${BASH_REMATCH[1]}"
+          fi
+        }
+        rofi_theme_colors
+
+        rofi_markup() { :; }
+
+        rofi_row() {
+          local icon="''${rofi_icons[$1]}" text="$2" hint="''${3-}"
+          shift "$(($# < 3 ? $# : 3))"
+          local color="''${icon#* }"
+          case "$color" in
+            primary) color="$ROFI_PRIMARY" ;;
+            secondary) color="$ROFI_SECONDARY" ;;
+          esac
+          printf '%s\000icon\037%s\037color\037%s' "$text" "''${icon%% *}" "$color"
+          [ -z "$hint" ] || printf '\037hint\037%s' "$hint"
+          [ $# -eq 0 ] || printf '\037%s' "$@"
+          printf '\n'
+        }
+      ''
+      else ''
+        rofi_markup() {
+          printf '\000markup-rows\037true\n'
+        }
+
+        rofi_row() {
+          local text="$2" hint="''${3-}" icon="''${rofi_icons[$1]}"
+          shift "$(($# < 3 ? $# : 3))"
+          # Quoted, as bash puts the match in place of a bare &
+          text="''${text//&/"&amp;"}"
+          text="''${text//</"&lt;"}"
+          printf '%s\000display\037%s   %s' "$text" "$icon" "$text"
+          if [ -n "$hint" ]; then
+            hint="''${hint//&/"&amp;"}"
+            printf ' ${rofiHintSpan "%s"}' "''${hint//</"&lt;"}"
+          fi
+          [ $# -eq 0 ] || printf '\037%s' "$@"
+          printf '\n'
+        }
+      ''
+    );
+
+  # How a hint looks in the rows of rofi, as Pango markup
+  rofiHintSpan = hint: ''<span weight="regular" size="small" alpha="55%%">  ${hint}</span>'';
+
+  /*
+  rofi_row for jq, in a script that has rofiRows as well:
+  rofi_row(ICON; TEXT; HINT; META; INFO) is the line of one row. HINT and META
+  may be empty.
+  */
+  rofiRowJq =
+    # jq
+    ''
+      def rofi_row($icon; $text; $hint; $meta; $info):
+        ${builtins.toJSON rofiIcons}[$icon] as $i
+        | "\u001f" as $sep
+        | def option($name; $value): if $value == "" then "" else $sep + $name + $sep + $value end;
+    ''
+    + (
+      if isDarwin
+      then ''
+        ({primary: $ENV.ROFI_PRIMARY, secondary: $ENV.ROFI_SECONDARY}[$i.color] // $i.color) as $color
+        | $text + "\u0000icon" + $sep + $i.symbol + option("color"; $color)
+          + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
+      ''
+      else ''
+        def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;");
+        ($text | esc) as $text
+        | $text + "\u0000display" + $sep + $i.glyph + "   " + $text
+          + (if $hint == "" then "" else " ${lib.replaceStrings [''"'' "%%"] [''\"'' "%"] (rofiHintSpan "\\($hint | esc)")}" end)
+          + option("meta"; $meta) + option("info"; $info);
+      ''
+    );
+
+  /*
   Canonical branding & UI copy for Hey Computer across NixConfig scripts and
   modules. Mirrors `hey-computer/assets/copy.json` (kept in-tree rather than
   read from `inputs.hey-computer` so flake evaluation stays independent while
   `flake.lock` lags behind unpushed hey-computer commits).
   */
+  # On macOS the app's own prompt takes the place of rofi-ask: --ask, with --attach,
+  # --reply-to, --steer, --placeholder, --default and --hint. It copies what is attached
+  heyComputerViewer = let
+    package = config.home-manager.users.${systemArgs.username}.programs.hey-computer.viewer.package or null;
+  in
+    if package != null
+    then lib.getExe package
+    else "hey-computer-viewer";
+
   heyComputerCopy = {
     app = "Hey Computer";
     ai = "Computer";
@@ -336,12 +535,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         }[$name];
       def schedule_icon($name):
         {
-          "morning-digest": "󰖨",
-          "pre-daily": "󰃭",
-          "pre-meeting": "󰃰",
-          "evening-wrapup": "󰖚",
-          "tornqvist-monthly": "󰅶",
-          "weekly-distill": "󰧑"
+          ${lib.concatMapStringsSep ",\n    " (name: ''"${name}": "${rofiIcons.${name}.glyph}"'') ["morning-digest" "pre-daily" "pre-meeting" "evening-wrapup" "tornqvist-monthly" "weekly-distill"]}
         }[$name];
       # Title of the schedule `.`, given its own title as $title: a managed
       # schedule prefers the built-in title, an agent-created one its own
@@ -653,5 +847,5 @@ Lives outside scripts/ so it isn't picked up as a script itself.
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
-  inherit rofiPlaceholder heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
+  inherit rofiPlaceholder rofiIcons rofiHintSpan rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

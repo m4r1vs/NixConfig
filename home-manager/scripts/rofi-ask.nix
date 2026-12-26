@@ -1,5 +1,6 @@
 /*
-Typed Rofi `-modi` front end for hey-computer (`SUPER + a`, `rofi-launch ask`).
+Typed Rofi `-modi` front end for hey-computer (`SUPER + a`, `rofi-launch ask`) on
+Linux. macOS has the app's own prompt (`helpers.heyComputerViewer --ask`).
 Matches `rofi-calculator`'s minimalist single-bar layout (no initial rows).
 Supports composable prefixes in any order:
 - `! ` or `/new `     -> `ask --new` (fresh conversation)
@@ -18,26 +19,21 @@ Special commands:
   config,
   systemArgs,
   helpers,
-  host,
   ...
 }: let
   hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
-  wakeWatcher =
-    if host.isDarwin
-    then helpers.menubarSignal 11
-    else helpers.wakeHeyComputerWatcher;
+  wakeWatcher = helpers.wakeHeyComputerWatcher;
 in {
   rofi-ask = helpers.mkScript {
     name = "rofi-ask";
-    runtimeInputs =
-      [
-        pkgs.coreutils
-        pkgs.gnused
-        pkgs.jq
-        pkgs.procps
-      ]
-      ++ lib.optional (!host.isDarwin) pkgs.systemd;
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnused
+      pkgs.jq
+      pkgs.procps
+      pkgs.systemd
+    ];
     text =
       # bash
       ''
@@ -106,26 +102,7 @@ in {
                 else
                   "${hcCopy.askPlaceholder}"
                 end
-              ) as $base_placeholder
-              | ${
-          if host.isDarwin
-          then ''
-            (
-              if (.agent == "down" or .agent == "offline") then
-                if ($base_placeholder | endswith("…")) then
-                  ($base_placeholder | sub("…$"; " (Offline)…"))
-                elif ($base_placeholder | endswith("...")) then
-                  ($base_placeholder | sub("\\.\\.\\.$"; " (Offline)…"))
-                else
-                  "\($base_placeholder) (Offline)"
-                end
-              else
-                $base_placeholder
-              end
-            ) as $placeholder
-          ''
-          else "$base_placeholder as $placeholder"
-        }
+              ) as $placeholder
               | (
                   [
                     (if $project != "" then "Project: \($project)" else empty end),
@@ -138,17 +115,15 @@ in {
                     ),
                     (if $active_count > 0 then "\($active_count) active" else empty end),
                     (if $needs_att > 0 then "\($needs_att) ${hcCopy.needsInputBadge}" else empty end),
-                    (if (.speak // false) == true then "Spoken answers: ON" else empty end)${
-          lib.optionalString (!host.isDarwin) ''            ,
-                                (
-                                  if .agent != "down" then
-                                    if $reply_to != "" then "/steer · /deep · /fast · /carbon"
-                                    else "/deep · /fast · /carbon · !new · /speak"
-                                    end
-                                  else empty
-                                  end
-                                )''
-        }
+                    (if (.speak // false) == true then "Spoken answers: ON" else empty end),
+                    (
+                      if .agent != "down" then
+                        if $reply_to != "" then "/steer · /deep · /fast · /carbon"
+                        else "/deep · /fast · /carbon · !new · /speak"
+                        end
+                      else empty
+                      end
+                    )
                   ]
                   | join(" • ")
                 ) as $mesg
@@ -171,15 +146,6 @@ in {
             elif [ "$attach_count" -gt 1 ]; then
               placeholder="${hcCopy.ask} about ''${attach_count} attachments…"
             fi
-            ${lib.optionalString host.isDarwin ''
-          if [[ "$placeholder" == *"…" ]]; then
-            placeholder="''${placeholder%…} (Offline)…"
-          elif [[ "$placeholder" == *"..." ]]; then
-            placeholder="''${placeholder%...} (Offline)…"
-          else
-            placeholder="''${placeholder} (Offline)"
-          fi
-        ''}
             if [ -n "$project" ]; then
               mesg="Project: ''${project} • Offline"
             else
@@ -187,11 +153,7 @@ in {
             fi
           fi
           set_placeholder "$placeholder"
-          if ${
-          if host.isDarwin
-          then ''[ -n "$default_prompt" ] && [ -n "$mesg" ]''
-          else ''[ -n "$mesg" ]''
-        }; then
+          if [ -n "$mesg" ]; then
             set_message "$mesg"
           fi
           if [ -n "$default_prompt" ]; then
@@ -223,14 +185,8 @@ in {
           exit 0
           ;;
         "/memory" | "/mem")
-          ${
-          if host.isDarwin
-          then "nohup ${heyComputer} view --memory </dev/null >/dev/null 2>&1 &"
-          else ''
-            nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
-              ${heyComputer} view --memory </dev/null >/dev/null 2>&1 &
-          ''
-        }
+          nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
+            ${heyComputer} view --memory </dev/null >/dev/null 2>&1 &
           exit 0
           ;;
         esac

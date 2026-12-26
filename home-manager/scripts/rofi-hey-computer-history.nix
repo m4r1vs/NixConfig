@@ -5,8 +5,7 @@ Rofi `-modi` menu for hey-computer conversation history and active threads
 Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
 `Alt+{h,j,k,l,e,y}` navigation chords):
 - `Enter`  : open thread (live-attached for active threads) in `hey-computer-viewer`
-- `/query` : type `/<query>` + `Enter` (or unmatched text + `Enter`) for full-DB FTS5 search
-- `Alt+r`  : reply to selected thread/conversation via `rofi-launch ask <id>`
+- `Alt+r`  : reply to selected thread/conversation (on macOS in the app's prompt)
 - `Alt+c`  : copy answer (past chat) or active thread prompt
 - `Alt+x`  : cancel selected active/queued thread (`hey-computer cancel --id <cid>`) and refresh
 - `Alt+m`  : open per-item Actions Submenu
@@ -24,10 +23,21 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
 }: let
   hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
-  askThemeStr =
-    if host.isDarwin
-    then ''entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}listview { enabled: false; }''
-    else ''entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'';
+  askThemeStr = ''entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'';
+  # The icon of a thread, by its state, schedule and origin
+  rowIconJq = ''
+    ${helpers.heyComputerScheduleJq}
+    def row_icon:
+      (.origin // "typed") as $origin
+      | (.schedule_name // "") as $sched
+      | if .status == "failed" or .status == "cancelled" then "failed"
+        elif schedule_icon($sched) != null then $sched
+        elif $origin == "distill" then "distill"
+        elif $origin == "schedule" or $origin == "schedule_script" or $sched != "" then "schedule"
+        elif $origin == "voice" then "voice"
+        else "typed"
+        end;
+  '';
 in {
   rofi-hey-computer-history = helpers.mkScript {
     name = "rofi-hey-computer-history";
@@ -57,6 +67,7 @@ in {
           notify = scripts.nixos-notify;
           tag = "hey-computer-history";
         }}
+        ${helpers.rofiRows}
         ${lib.optionalString host.isDarwin ''
           wake_watcher() {
             ${helpers.menubarSignal 11}
@@ -65,30 +76,20 @@ in {
 
         # Fetch history JSON directly from `hey-computer history --json`.
         fetch_state() {
-          local query="''${1:-}"
           local raw=""
           local now_ms
           now_ms=$(($(date +%s) * 1000))
 
-          if [ -n "$query" ]; then
-            if raw=$(${heyComputer} history --limit 50 --include-failed --json -- "$query" 2>/dev/null) \
-              && printf '%s' "$raw" | jq -e 'type == "object" and (.items | type == "array")' >/dev/null 2>&1; then
-              write_state "$raw"
-              return 0
-            fi
-          else
-            if raw=$(${heyComputer} history --limit 60 --include-failed --json 2>/dev/null) \
-              && printf '%s' "$raw" | jq -e 'type == "object" and (.items | type == "array")' >/dev/null 2>&1; then
-              write_state "$raw"
-              return 0
-            fi
+          if raw=$(${heyComputer} history --limit 60 --include-failed --json 2>/dev/null) \
+            && printf '%s' "$raw" | jq -e 'type == "object" and (.items | type == "array")' >/dev/null 2>&1; then
+            write_state "$raw"
+            return 0
           fi
 
           # Empty state (e.g. history.db not initialized yet)
           local empty_json
-          empty_json=$(jq -cn --argjson now_ms "$now_ms" --arg q "$query" '{
+          empty_json=$(jq -cn --argjson now_ms "$now_ms" '{
             now_ms: $now_ms,
-            query: (if $q == "" then null else $q end),
             active_threads: [],
             items: []
           }')
@@ -111,29 +112,38 @@ in {
         }
         }
 
-        # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix derivation cycle with rofi-launch.
-        launch_rofi_ask() {
-          local reply_id="''${1:-}"
-          HEY_COMPUTER_REPLY_TO="$reply_id" \
-            HEY_COMPUTER_INTERRUPT="" \
-            HEY_COMPUTER_PROMPT_PREFIX="" \
-            nohup ${pkgs.rofi}/bin/rofi \
-            -modi ask:${scripts.rofi-ask} \
-            -show ask \
-            -theme-str '${askThemeStr}' \
-            </dev/null >/dev/null 2>&1 &
-        }
+        ${
+          if host.isDarwin
+          then ''
+            launch_ask() {
+              local reply_id="''${1:-}"
+              nohup ${helpers.heyComputerViewer} --ask \
+                ''${reply_id:+--reply-to "$reply_id" --placeholder "Reply to #$reply_id…"} \
+                </dev/null >/dev/null 2>&1 &
+            }
 
-        launch_rofi_ask_steer() {
-          local reply_id="''${1:-}"
-          HEY_COMPUTER_REPLY_TO="$reply_id" \
-            HEY_COMPUTER_INTERRUPT="1" \
-            HEY_COMPUTER_PROMPT_PREFIX="Steer #''${reply_id}…" \
-            nohup ${pkgs.rofi}/bin/rofi \
-            -modi ask:${scripts.rofi-ask} \
-            -show ask \
-            -theme-str '${askThemeStr}' \
-            </dev/null >/dev/null 2>&1 &
+            launch_steer() {
+              nohup ${helpers.heyComputerViewer} --ask --reply-to "$1" --steer --placeholder "Steer #$1…" \
+                </dev/null >/dev/null 2>&1 &
+            }
+          ''
+          else ''
+            # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix derivation cycle with rofi-launch.
+            launch_ask() {
+              HEY_COMPUTER_REPLY_TO="''${1:-}" \
+                HEY_COMPUTER_INTERRUPT="''${2:-}" \
+                HEY_COMPUTER_PROMPT_PREFIX="''${2:+Steer #$1…}" \
+                nohup ${pkgs.rofi}/bin/rofi \
+                -modi ask:${scripts.rofi-ask} \
+                -show ask \
+                -theme-str '${askThemeStr}' \
+                </dev/null >/dev/null 2>&1 &
+            }
+
+            launch_steer() {
+              launch_ask "$1" 1
+            }
+          ''
         }
 
         launch_rofi_schedules() {
@@ -220,85 +230,44 @@ in {
         render_main_menu() {
           local keep_sel="''${1:-false}"
           if [ ! -f "$state_file" ]; then
-            fetch_state ""
+            fetch_state
           fi
 
-          local active_count item_count search_query
+          local active_count item_count
           active_count=$(jq -r '(.active_threads // []) | length' "$state_file" 2>/dev/null || printf '0')
           item_count=$(jq -r '(.items // []) | length' "$state_file" 2>/dev/null || printf '0')
-          search_query=$(jq -r '.query // ""' "$state_file" 2>/dev/null || true)
 
-          if [ -n "$search_query" ]; then
-            printf '\000data\037search:%s\n' "$search_query"
-          else
-            printf '\000data\037main\n'
-          fi
-          printf '\000no-custom\037false\n'
+          printf '\000data\037main\n'
+          printf '\000no-custom\037true\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
+          rofi_markup
 
           set_placeholder "${hcCopy.searchConversationsPlaceholder}"
-          if [ -n "$search_query" ]; then
-            ${
-          if host.isDarwin
-          then ''set_message "Search: ''${search_query} (''${item_count} hits) • Enter open"''
-          else ''set_message "Search: ''${search_query} (''${item_count} hits) • Enter open • Alt+r reply • Alt+i ID • Alt+m menu"''
-        }
-            printf '󰌍  Clear search (back to recent conversations)\000info\037clear-search\037meta\037clear back reset recent chats conversations\n'
-          elif [ "$active_count" -gt 0 ]; then
-            ${
-          if host.isDarwin
-          then ''set_message "''${active_count} active • /search • Enter open live"''
-          else ''set_message "''${active_count} active • /search • Enter open live • Alt+r reply • Alt+i ID • Alt+x cancel • Alt+m menu"''
-        }
-          else
-            ${
-          if host.isDarwin
-          then ''set_message "/search • Enter open"''
-          else ''set_message "/search • Enter open • Alt+r reply • Alt+c copy • Alt+i ID • Alt+m menu"''
-        }
-          fi
+          case "''${ROFI_DATA:-}" in
+            # Instead of the submenu's. rofi ignores an empty message
+            *-menu:*) set_message " " ;;
+          esac
 
           # Pinned top section: active & queued threads in daemon order
-          if [ -z "$search_query" ] && [ "$active_count" -gt 0 ]; then
+          if [ "$active_count" -gt 0 ]; then
             jq -r '
               ${helpers.heyComputerJq}
-              def fmt_elapsed($ms):
-                ($ms / 1000 | floor) as $s |
-                if $s < 0 then "0s"
-                elif $s < 60 then "\($s)s"
-                elif $s < 3600 then "\($s / 60 | floor)m\($s % 60)s"
-                else "\($s / 3600 | floor)h\(($s % 3600) / 60 | floor)m"
-                end;
+              ${helpers.rofiRowJq}
+              ${rowIconJq}
 
-              (.now_ms // (now * 1000)) as $now_ms |
               (.active_threads // [])[]
               | ((.conversation_id // .id) | tostring) as $cid
               | ((.turn_id // .id) | tostring) as $tid
               | (.status // "running") as $st
-              | (.profile // "") as $prof
               | (.project_slug // "") as $proj
-              | (if ($prof | length) > 0 then " · \($prof)" else "" end) as $prof_tag
-              | (if ($proj | length) > 0 then "[\($proj)] " else "" end) as $proj_badge
+              | (if $proj != "" then "[\($proj)] " else "" end) as $proj_badge
               | trunc(.title // .request // "(untitled)"; 56) as $title
               | clean(.request // .title // "") as $full_req
               | trunc(.latest_status // ""; 44) as $status_tail
               | trunc(.pending_question.question // ""; 52) as $question_tail
-              | (
-                  if (.elapsed // "") != "" then .elapsed
-                  elif (.elapsed_secs // null) != null then fmt_elapsed(.elapsed_secs * 1000)
-                  elif (.started_at_ms // .created_at_ms // null) != null then fmt_elapsed($now_ms - (.started_at_ms // .created_at_ms))
-                  else ""
-                  end
-                ) as $el
-              | (if ($el | length) > 0 then " \($el)" else "" end) as $el_tag
-              | clean("active conversation thread \($st) needs input \($prof) \($proj) #\($cid) #\($tid) \($full_req) \($status_tail) \($question_tail)") as $meta
-              | if $st == "needs_attention" then
-                  "󱚠  [${hcCopy.needsInputBadge}…\($el_tag)\($prof_tag)] \($proj_badge)#\($cid): \($title)\(if ($question_tail | length) > 0 then "  —  \($question_tail)" else "" end)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
-                elif $st == "queued" then
-                  "󰔟  [queued…\($prof_tag)] \($proj_badge)#\($cid): \($title)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
-                else
-                  "󱚣  [running…\($el_tag)\($prof_tag)] \($proj_badge)#\($cid): \($title)\(if ($status_tail | length) > 0 then "  —  \($status_tail)" else "" end)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
-                end
+              | (if $st == "needs_attention" then $question_tail elif $st == "queued" then "" else $status_tail end) as $tail
+              | clean("active conversation thread \($st) needs input \(.profile // "") \($proj) #\($cid) #\($tid) \($full_req) \($status_tail) \($question_tail)") as $meta
+              | rofi_row(row_icon; "\($proj_badge)\($title)\(if $tail != "" then "  —  \($tail)" else "" end)"; "Ongoing"; $meta; "active:\($cid):\($tid)")
             ' "$state_file" 2>/dev/null || true
           fi
 
@@ -306,9 +275,9 @@ in {
           if [ "$item_count" -gt 0 ]; then
             jq -r '
               ${helpers.heyComputerJq}
-              ${helpers.heyComputerScheduleJq}
+              ${helpers.rofiRowJq}
+              ${rowIconJq}
 
-              (.now_ms // (now * 1000)) as $now_ms |
               (.items // [])[]
               | ((.latest_turn_id // .id) | tostring) as $tid
               | ((.conversation_id // .latest_turn_id // .id) | tostring) as $cid
@@ -321,38 +290,21 @@ in {
               | (if ($proj | length) > 0 then "[\($proj)] " else "" end) as $proj_badge
               | (.updated_at_ms // .finished_at_ms // .created_at_ms // 0) as $ts
               | (
-                  if (.relative_time // "") != "" then .relative_time
-                  else fmt_rel($ts; $now_ms)
-                  end
-                ) as $rel
-              | (
                   if (.local_date // "") != "" then .local_date
                   elif (.date // "") != "" then .date
                   elif $ts > 0 then (($ts / 1000) | floor | strflocaltime("%Y-%m-%d"))
                   else ""
                   end
                 ) as $date
-              | (
-                  if $status == "failed" or $status == "cancelled" then "󰅚"
-                  elif schedule_icon($sched) != null then schedule_icon($sched)
-                  elif $origin == "distill" then "󰧑"
-                  elif $origin == "schedule" or $origin == "schedule_script" or ($sched | length) > 0 then "󰔟"
-                  elif $origin == "voice" then "󰍬"
-                  else "󰌌"
-                  end
-                ) as $icon
               | trunc(.title // .request_preview // .request // "(untitled)"; 52) as $title
               | clean(.answer_preview // .snippet // "") as $raw_prev
               | trunc($raw_prev; 58) as $prev
-              | trunc(.error_message // ""; 48) as $err
               | (.turn_count // 1) as $turns
               | (.widget_count // 0) as $widgets
               | (if $turns > 1 then "  💬 \($turns)" else "" end) as $turn_badge
               | (
                   if $status == "failed" or $status == "cancelled" then
-                    if ($err | length) > 0 then "  —  [\($status)] \($err)"
-                    else "  —  [\($status)]"
-                    end
+                    ""
                   elif ($prev | length) > 0 then
                     "  —  \($prev)"
                   elif $widgets > 0 then
@@ -361,13 +313,12 @@ in {
                     ""
                   end
                 ) as $tail
-              | (if ($rel | length) > 0 then "\($rel) · " else "" end) as $time_prefix
               | clean("#\($cid) #\($tid) \($origin) \($lane) \($prof) \($status) \($sched) \($proj) \($date) \(.title // .request // "") \($raw_prev)") as $meta
-              | "\($icon)  \($time_prefix)\($proj_badge)\($title)\($tail)\($turn_badge)\u0000info\u001fchat:\($cid):\($tid)\u001fmeta\u001f\($meta)"
+              | rofi_row(row_icon; "\($proj_badge)\($title)\($tail)\($turn_badge)"; ""; $meta; "chat:\($cid):\($tid)")
             ' "$state_file" 2>/dev/null || true
-          elif [ "$active_count" -eq 0 ] && [ -z "$search_query" ]; then
-            printf '󰚩  ${hcCopy.askPlaceholder}  (no conversations yet)\000info\037open-ask\n'
-            printf '󰔟  ${hcCopy.schedules}…\000info\037open-schedules\n'
+          elif [ "$active_count" -eq 0 ]; then
+            rofi_row ask "${hcCopy.askPlaceholder}  (no conversations yet)" "" info open-ask
+            rofi_row schedule "${hcCopy.schedules}…" "" info open-schedules
           fi
         }
 
@@ -388,16 +339,17 @@ in {
           printf '\000data\037active-menu:%s:%s\n' "$cid" "$tid"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
+          rofi_markup
           set_placeholder "Conversation action…"
           set_message "Conversation #''${cid}''${title:+ • $title}"
 
-          printf '󰕮  ${hcCopy.openLiveInApp}\000info\037active-open:%s\n' "$tid"
-          printf '󰑚  Reply (Queue Follow-up)\000info\037active-reply:%s\n' "$cid"
-          printf '󱓞  Steer Now (Interrupt & Redirect)\000info\037active-steer:%s\n' "$cid"
-          printf '󰜺  Cancel Conversation #%s\000info\037active-cancel:%s\n' "$cid" "$cid"
-          printf '󰆏  Copy Prompt\000info\037active-copy-prompt:%s\n' "$tid"
-          printf '󰌷  Copy Conversation ID\000info\037active-copy-id:%s:%s\n' "$cid" "$tid"
-          printf '󰌍  Back\000info\037back\n'
+          rofi_row window "${hcCopy.openLiveInApp}" "" info "active-open:$tid"
+          rofi_row reply "Reply" "Queue Follow-up" info "active-reply:$cid"
+          rofi_row steer "Steer Now" "Interrupt & Redirect" info "active-steer:$cid"
+          rofi_row stop "Cancel Conversation" "#$cid" info "active-cancel:$cid"
+          rofi_row copy "Copy Prompt" "" info "active-copy-prompt:$tid"
+          rofi_row copy-id "Copy Conversation ID" "#$cid" info "active-copy-id:$cid:$tid"
+          rofi_row back "Back" "" info back
         }
 
         render_chat_submenu() {
@@ -421,35 +373,25 @@ in {
           printf '\000data\037chat-menu:%s:%s\n' "$cid" "$turn_id"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
+          rofi_markup
           set_placeholder "Conversation action…"
           set_message "Conversation ''${id_label}''${title:+ • $title}"
 
-          printf '󰕮  ${hcCopy.openInApp}\000info\037chat-open:%s\n' "$turn_id"
-          printf '󰏫  Open & Focus Follow-up Composer\000info\037chat-composer:%s\n' "$turn_id"
-          printf '󰑚  Quick Reply\000info\037chat-reply:%s\n' "$turn_id"
-          printf '󰆏  Copy Answer\000info\037chat-copy-answer:%s\n' "$turn_id"
-          printf '󰅍  Copy Prompt\000info\037chat-copy-prompt:%s\n' "$turn_id"
-          printf '󰌷  Copy Conversation ID (%s)\000info\037chat-copy-id:%s:%s\n' "$id_label" "$cid" "$turn_id"
-          printf '󰌍  Back\000info\037back\n'
+          rofi_row window "${hcCopy.openInApp}" "" info "chat-open:$turn_id"
+          rofi_row compose "Open & Focus Follow-up Composer" "" info "chat-composer:$turn_id"
+          rofi_row reply "Quick Reply" "" info "chat-reply:$turn_id"
+          rofi_row copy "Copy Answer" "" info "chat-copy-answer:$turn_id"
+          rofi_row copy "Copy Prompt" "" info "chat-copy-prompt:$turn_id"
+          rofi_row copy-id "Copy Conversation ID" "$id_label" info "chat-copy-id:$cid:$turn_id"
+          rofi_row back "Back" "" info back
         }
 
         retv="''${ROFI_RETV:-0}"
         info="''${ROFI_INFO:-}"
-        data="''${ROFI_DATA:-}"
 
         # Initial invocation
         if [ "$retv" -eq 0 ]; then
-          fetch_state ""
-          render_main_menu "false"
-          exit 0
-        fi
-
-        # Custom input (ROFI_RETV=2): `/query` or unmatched text runs full-DB FTS5 search
-        if [ "$retv" -eq 2 ]; then
-          typed="''${1:-}"
-          query="''${typed#/}"
-          query=$(printf '%s' "$query" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-          fetch_state "$query"
+          fetch_state
           render_main_menu "false"
           exit 0
         fi
@@ -461,13 +403,13 @@ in {
           active:*)
             rest="''${info#active:}"
             cid="''${rest%%:*}"
-            launch_rofi_ask "$cid"
+            launch_ask "$cid"
             exit 0
             ;;
           chat:*)
             rest="''${info#chat:}"
             tid="''${rest#*:}"
-            launch_rofi_ask "$tid"
+            launch_ask "$tid"
             exit 0
             ;;
           *)
@@ -508,7 +450,7 @@ in {
             ${heyComputer} cancel --id "$cid" >/dev/null 2>&1 || true
             wake_watcher
             notify_low "${hcCopy.app}" "Cancelled conversation"
-            fetch_state ""
+            fetch_state
             render_main_menu "false"
             exit 0
             ;;
@@ -581,20 +523,12 @@ in {
           open_viewer_turn "$tid"
           exit 0
           ;;
-        clear-search)
-          fetch_state ""
-          render_main_menu "false"
-          exit 0
-          ;;
         back)
-          if [[ "$data" == search:* ]]; then
-            fetch_state "''${data#search:}"
-          fi
           render_main_menu "false"
           exit 0
           ;;
         open-ask)
-          launch_rofi_ask ""
+          launch_ask ""
           exit 0
           ;;
         open-schedules)
@@ -606,11 +540,11 @@ in {
           exit 0
           ;;
         active-reply:*)
-          launch_rofi_ask "''${info#active-reply:}"
+          launch_ask "''${info#active-reply:}"
           exit 0
           ;;
         active-steer:*)
-          launch_rofi_ask_steer "''${info#active-steer:}"
+          launch_steer "''${info#active-steer:}"
           exit 0
           ;;
         active-cancel:*)
@@ -618,7 +552,7 @@ in {
           ${heyComputer} cancel --id "$cid" >/dev/null 2>&1 || true
           wake_watcher
           notify_low "${hcCopy.app}" "Cancelled conversation"
-          fetch_state ""
+          fetch_state
           render_main_menu "false"
           exit 0
           ;;
@@ -642,7 +576,7 @@ in {
           exit 0
           ;;
         chat-reply:*)
-          launch_rofi_ask "''${info#chat-reply:}"
+          launch_ask "''${info#chat-reply:}"
           exit 0
           ;;
         chat-copy-answer:*)

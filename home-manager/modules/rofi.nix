@@ -56,7 +56,7 @@ in {
             subtitle = "⌘A";
             keywords = ["hey" "computer" "ask" "assistant" "ai" "prompt"];
             icon = heyComputerIcon;
-            exec = ["${scripts.rofi-launch}" "ask"];
+            exec = ["hey-computer-viewer" "--ask"];
           }
           {
             id = "hey-computer-viewer";

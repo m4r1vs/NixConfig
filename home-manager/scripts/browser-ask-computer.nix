@@ -6,7 +6,7 @@ Reads PageContextPayload JSON from stdin, writes a 0600 Markdown context file
 under $XDG_RUNTIME_DIR/hey-computer-browser/ (or per-user $TMPDIR on macOS;
 kept on exit so `hey-computer ask -f` can read it when Rofi submits; files
 older than 10 min are pruned on the next call), and launches `rofi-launch ask`
-detached (in its own systemd user scope on Linux, or detached via nohup on
+(on macOS the prompt of the Hey Computer app) detached (in its own systemd user scope on Linux, or detached via nohup on
 macOS) with all inherited pipe FDs closed so nixos-browser-host returns right
 away.
 */
@@ -148,10 +148,9 @@ in {
           if host.isDarwin
           then ''
             # Close all inherited pipe FDs so nixos-browser-host returns immediately
-            # instead of waiting for DarwinShims to close.
-            HEY_COMPUTER_ATTACH_FILE="''${ctx_file}"$'\n' \
-              HEY_COMPUTER_PROMPT_PREFIX="$prompt_prefix" \
-              nohup ${scripts.rofi-launch} ask </dev/null >/dev/null 2>&1 &
+            # instead of waiting for the app to start.
+            nohup ${helpers.heyComputerViewer} --ask --attach "$ctx_file" --placeholder "$prompt_prefix" \
+              </dev/null >/dev/null 2>&1 &
           ''
           else ''
             if instances=$(hyprctl instances -j 2>/dev/null); then
