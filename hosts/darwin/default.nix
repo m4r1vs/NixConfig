@@ -292,7 +292,7 @@ in {
             AppleHighlightColor = "0.364179 0.513874 0.321801 Other";
             AppleIconAppearanceTintColor = "Other";
             AppleIconAppearanceCustomTintColor = "0.788100 1.000000 0.807954 0.531290";
-            NSGlassTintAmount = 0.534;
+            NSGlassTintAmount = 0.024;
             AppleActionOnDoubleClick = "None"; # double-clicking a title bar does nothing
             AppleMiniaturizeOnDoubleClick = false;
             AppleMenuBarVisibleInFullscreen = false;
