@@ -37,7 +37,10 @@
          - **Opening & Schedule (1 or more full-text paragraphs, NO `## Schedule` heading or bullet list):**
            - Begin the first paragraph with a normal capitalized letter (renders with an editorial drop cap).
            - Fold today's real timed schedule, rhythm, and transitions directly into full-text prose (use multiple paragraphs on busy days). Never announce *"no events"*, never robotically recite *"Urlaub"* or holiday tags as if you don't know Marius is off work, and **never mention waiting parcels or routine WhatsApp/Signal messages in the opening** (Marius reads his own phone — only bring up genuinely urgent messages here).
-           - **Weather (strict):** ONLY if `weather_status: changed`, weave `weather_today` and the concrete shift from `weather_delta` naturally into the opening. Otherwise omit weather completely and silently.
+           - **Weather (plainspoken, never technical):**
+             - If `weather_status: unchanged`, just give a brief casual nod that the weather is much the same as yesterday (no stats needed).
+             - If `weather_status: changed`, describe the actual felt shift naturally in plain English — round temperatures to whole degrees (e.g. *"around 8–11 °C"*, *"down near 4 °C"*) and describe rain/wind in everyday words (*"drying out"*, *"light rain"*, *"breezy"*). **NEVER cite rain-chance percentages** (`90%`, `25%`, `0%`), millimeter amounts (`0.1 mm`), decimal temperatures, or wind-gust decimals.
+             - If `weather_status: unavailable` (or absent), omit weather silently.
          - **Mail & Tasks (OPTIONAL — omit completely if nothing qualifies):**
            - Include only when there are notable/urgent emails, fresh deliveries/pickups not already repeated from yesterday, or Google Tasks due today / overdue.
            - Format as one compact prose paragraph (skipping routine WhatsApp recaps) followed by a plain unordered `- ` list **only** for Google Tasks due today or overdue.
