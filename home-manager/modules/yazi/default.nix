@@ -10,6 +10,11 @@ with lib; let
   cfg = config.programs.configured.yazi;
   inherit (host) isDarwin isDesktop;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hcCopy =
+    (import ../../scriptLib.nix {
+      inherit pkgs;
+      config = {};
+    }).heyComputerCopy;
   hasHeyComputerContext = (!isDarwin) && hasHeyComputer;
   xdgOpen = "${pkgs.xdg-utils}/bin/xdg-open";
   wlCopyFilesPlugin = pkgs.writeTextDir "main.lua" (
@@ -198,7 +203,7 @@ in {
             viewer = [
               {
                 run = "${lib.getExe config.programs.hey-computer.package} view --detach %s1";
-                desc = "Ask Computer Viewer";
+                desc = hcCopy.app;
                 orphan = true;
                 for = "unix";
               }

@@ -218,6 +218,48 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     '';
 
   /*
+  Canonical branding & UI copy for Hey Computer across NixConfig scripts and
+  modules. Mirrors `hey-computer/assets/copy.json` (kept in-tree rather than
+  read from `inputs.hey-computer` so flake evaluation stays independent while
+  `flake.lock` lags behind unpushed hey-computer commits).
+  */
+  heyComputerCopy = {
+    app = "Hey Computer";
+    ai = "Computer";
+    ask = "Ask Computer";
+    askPlaceholder = "Ask Computer…";
+    conversations = "Conversations";
+    projects = "Projects";
+    schedules = "Schedules";
+    coding = "Coding";
+    codingSessions = "Coding Sessions";
+    conversationsTitle = "Hey Computer Conversations";
+    projectsTitle = "Hey Computer Projects";
+    schedulesTitle = "Hey Computer Schedules";
+    codingTitle = "Hey Computer Coding";
+    toggleApp = "Toggle Hey Computer";
+    openInApp = "Open in Hey Computer";
+    openLiveInApp = "Open Live in Hey Computer";
+    openAllSchedulesInApp = "Open All Schedules in Hey Computer";
+    searchConversationsPlaceholder = "Search conversations…";
+    searchProjectsPlaceholder = "Search projects…";
+    searchSchedulesPlaceholder = "Search schedules…";
+    searchCodingPlaceholder = "Search coding sessions…";
+    needsInput = "Needs your input";
+    needsInputBadge = "needs input";
+    pause = "Pause";
+    paused = "Paused";
+    resume = "Resume";
+    resumed = "Resumed";
+    delete = "Delete";
+    deleted = "Deleted";
+    thinkingDeep = "Pondering hard…";
+    thinkingCarbon = "Diving deep into this rabbit hole…";
+    takeover = "Takeover from Computer";
+    handback = "Handback to Computer";
+  };
+
+  /*
   What the hey-computer rofi menus share: rofiPlaceholder, plus wake_watcher,
   notify_low SUMMARY BODY (a low-urgency toast through `notify`, replacing the
   menu's previous one) and write_state JSON (atomically, to the script's
@@ -611,5 +653,5 @@ Lives outside scripts/ so it isn't picked up as a script itself.
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
-  inherit rofiPlaceholder heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
+  inherit rofiPlaceholder heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

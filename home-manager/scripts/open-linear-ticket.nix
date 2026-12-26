@@ -7,6 +7,7 @@
   host,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   hasHeyComputer =
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
@@ -48,7 +49,7 @@ in {
         if hasHeyComputer
         then ''
           (
-            response="$(${scripts.nixos-notify} -u low -n nix-mascot-with-notebook -e -t 8000 -h string:synchronous:open-linear-ticket --action="brief=Brief in Computer" "Opening in Linear" "$ticket" || true)"
+            response="$(${scripts.nixos-notify} -u low -n nix-mascot-with-notebook -e -t 8000 -h string:synchronous:open-linear-ticket --action="brief=${hcCopy.ask} for Brief" "Opening in Linear" "$ticket" || true)"
             if [[ "$response" == "brief" ]]; then
               ${heyComputer} ask --new -- "Brief me on Linear issue $ticket: fetch the issue details, assignee, and status, any linked GitLab MRs (status, pipeline, review comments), and any recent Slack mentions of $ticket into a concise, actionable brief." >/dev/null 2>&1 || true
               ${helpers.wakeHeyComputerWatcher}

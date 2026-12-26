@@ -6,6 +6,10 @@
   ...
 }: let
   system = pkgs.stdenv.hostPlatform.system;
+  hcCopy =
+    (import ../../home-manager/scriptLib.nix {
+      inherit pkgs config;
+    }).heyComputerCopy;
   hcPkg = inputs.hey-computer.packages.${system}.server;
   bridgePkg = inputs.hey-computer.packages.${system}.messenger-bridge;
   proactiveCfg = config.configured.server.services.hey-computer-proactive;
@@ -637,12 +641,12 @@ in {
         deep = {
           model = "gemini-4-neon";
           thought_level = "high";
-          thinking_label = "Pondering Hard…";
+          thinking_label = hcCopy.thinkingDeep;
         };
         carbon = {
           model = "gemini-4-carbon";
           thought_level = "high";
-          thinking_label = "Diving deep into this rabbit hole...";
+          thinking_label = hcCopy.thinkingCarbon;
         };
       };
 
@@ -943,7 +947,7 @@ in {
 
         ## Conventions & accounts
 
-        - You run on `brainix`. Read the `multi-host` skill before you use one of Marius's computers for Philips Hue, Grafana or a desktop script: it says which one can do it.
+        - You run on `brainix`. Read the `multi-host` skill before you use one of Marius's machines for Philips Hue, Grafana or a desktop script: it says which one can do it.
         - Metric (°C, km, m, kg, L), 24-hour clock, default Hamburg, Germany (CET/CEST).
         - `google-workspace` MCP: Calendar, **personal** Gmail, Contacts, Drive, and **personal** Tasks. Always pass `user_google_email` (`marius.niveri@gmail.com` or `marius@meetovo.de`).
         - **Work email (`marius@meetovo.de` — Strato via Slack, read-only):** Never call Gmail for `marius@meetovo.de` (empty). Forwarded to Slack DM `D0BKG91AAAJ` (`USLACK`/`@slack`). Search via `conversations_search_messages(filter_in_im_or_mpim="@slack", ...)`, hydrate via `conversations_replies` + `attachment_get_data`.

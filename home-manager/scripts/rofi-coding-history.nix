@@ -1,6 +1,6 @@
 /*
 Rofi `-modi` menu for unified Claude Code & Antigravity CLI coding sessions
-(`rofi-launch coding-history`, launched via "Ask Computer Coding History").
+(`rofi-launch coding-history`, launched via "Hey Computer Coding").
 
 Pins live, orchestrated, and background sessions at the top (`● LIVE`, `⚙ ORCH`,
 `󰌾 BG`) followed by historical sessions sorted by recency. Supports `/query`
@@ -22,6 +22,7 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
   helpers,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
 in {
   rofi-coding-history = helpers.mkScript {
@@ -101,7 +102,7 @@ in {
           bg_id=$(session_field "$idx" '.bg_job_id // ""')
 
           if [ -z "$cli" ] || [ -z "$session_id" ]; then
-            notify_low "Ask Computer Coding" "Session metadata unavailable" "nix-mascot-panicked"
+            notify_low "${hcCopy.codingTitle}" "Session metadata unavailable" "nix-mascot-panicked"
             return 0
           fi
 
@@ -141,12 +142,12 @@ in {
           cli=$(session_field "$idx" '.cli // ""')
           session_id=$(session_field "$idx" '.session_id // ""')
           if [ -z "$cli" ] || [ -z "$session_id" ]; then
-            notify_low "Ask Computer Coding" "No session ID to copy" "nix-mascot-confused"
+            notify_low "${hcCopy.codingTitle}" "No session ID to copy" "nix-mascot-confused"
             return 0
           fi
           cmd="''${cli} --resume ''${session_id}"
           printf '%s' "$cmd" | ${helpers.clipboard.copy}
-          notify_low "Ask Computer Coding" "Copied: ''${cmd}" "nix-mascot-with-clipboard"
+          notify_low "${hcCopy.codingTitle}" "Copied: ''${cmd}" "nix-mascot-with-clipboard"
         }
 
         render_main_menu() {
@@ -168,7 +169,7 @@ in {
           printf '\000no-custom\037false\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
-          set_placeholder "Search coding sessions..."
+          set_placeholder "${hcCopy.searchCodingPlaceholder}"
           if [ -n "$search_query" ]; then
             set_message "Search: ''${search_query} (''${total_count} hits) • Enter jump • Alt+c copy • Alt+m menu"
             printf '󰌍  Clear search (back to all coding sessions)\000info\037clear-search\037meta\037clear back reset recent\n'
@@ -259,16 +260,16 @@ in {
           printf '\000data\037menu:%s:%s\n' "$idx" "$prev_data"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Session action..."
+          set_placeholder "Session action…"
           set_message "''${cli}: ''${title}"
 
           printf '󰌌  Jump / Open in tmux\000info\037act-jump:%s\n' "$idx"
           if [ -n "$hc_id" ] && [ "$managed_status" != "exited" ] && [ "$managed_status" != "failed" ]; then
             if [ "$owner" = "orchestrator" ]; then
-              printf '󰁔  Takeover from Computer\000info\037act-takeover:%s\n' "$idx"
+              printf '󰁔  ${hcCopy.takeover}\000info\037act-takeover:%s\n' "$idx"
             fi
             if [ "$managed_status" = "handed_off" ] || [ "$owner" = "user" ]; then
-              printf '󰁍  Handback to Computer\000info\037act-handback:%s\n' "$idx"
+              printf '󰁍  ${hcCopy.handback}\000info\037act-handback:%s\n' "$idx"
             fi
           fi
           printf '󰆏  Copy Resume Command\000info\037act-copy:%s\n' "$idx"
@@ -375,9 +376,9 @@ in {
             fi
             if ${heyComputer} "''${hb_args[@]}" >/dev/null 2>&1; then
               wake_watcher
-              notify_low "Ask Computer Coding" "Handed back session ''${hc_id}"
+              notify_low "${hcCopy.codingTitle}" "Handed back session ''${hc_id}"
             else
-              notify_low "Ask Computer Coding" "Failed to hand back session ''${hc_id}" "nix-mascot-panicked"
+              notify_low "${hcCopy.codingTitle}" "Failed to hand back session ''${hc_id}" "nix-mascot-panicked"
             fi
           fi
           fetch_state ""
@@ -394,9 +395,9 @@ in {
           if [ -n "$hc_id" ]; then
             if ${heyComputer} coding stop "$hc_id" >/dev/null 2>&1; then
               wake_watcher
-              notify_low "Ask Computer Coding" "Stopped session ''${hc_id}"
+              notify_low "${hcCopy.codingTitle}" "Stopped session ''${hc_id}"
             else
-              notify_low "Ask Computer Coding" "Failed to stop session ''${hc_id}" "nix-mascot-panicked"
+              notify_low "${hcCopy.codingTitle}" "Failed to stop session ''${hc_id}" "nix-mascot-panicked"
             fi
           fi
           fetch_state ""

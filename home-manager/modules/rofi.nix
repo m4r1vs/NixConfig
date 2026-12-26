@@ -31,6 +31,11 @@ in {
     (mkIf host.isDarwin (let
       hasNetbird = osConfig.services.netbird.enable or false;
       hasHeyComputer = config.programs.configured.hey-computer.enable or false;
+      hcCopy =
+        (import ../scriptLib.nix {
+          inherit pkgs;
+          config = osConfig;
+        }).heyComputerCopy;
       hasRemarkable = config.programs.configured.remarkable.enable;
       hasCaffeinate = osConfig.services.configured.caffeinate.enable or false;
       hasOpenhue = config.programs.configured.openhue.enable;
@@ -47,7 +52,7 @@ in {
         optionals hasHeyComputer [
           {
             id = "hey-computer-ask";
-            name = "Ask Computer";
+            name = hcCopy.ask;
             subtitle = "⌘A";
             keywords = ["hey" "computer" "ask" "assistant" "ai" "prompt"];
             icon = heyComputerIcon;
@@ -55,25 +60,25 @@ in {
           }
           {
             id = "hey-computer-viewer";
-            name = "Resume Hey Computer";
+            name = "Open ${hcCopy.app}";
             subtitle = "⌘⌃A";
-            keywords = ["hey" "computer" "viewer" "resume" "answer" "assistant" "ai"];
+            keywords = ["hey" "computer" "viewer" "open" "resume" "answer" "assistant" "ai"];
             icon = heyComputerIcon;
             exec = ["hey-computer-viewer" "--resume"];
           }
           {
             id = "hey-computer-history";
-            name = "Hey Computer History";
+            name = hcCopy.conversationsTitle;
             subtitle = "⌘⇧A";
-            keywords = ["hey" "computer" "history" "tasks" "conversations" "recall" "assistant"];
+            keywords = ["hey" "computer" "history" "chats" "tasks" "conversations" "recall" "assistant"];
             icon = "clock.arrow.circlepath";
             color = "purple";
             exec = ["${scripts.rofi-launch}" "history"];
           }
           {
             id = "hey-computer-projects";
-            name = "Hey Computer Projects";
-            subtitle = "Browse Hey Computer Projects";
+            name = hcCopy.projectsTitle;
+            subtitle = "Browse ${hcCopy.app} projects";
             keywords = ["hey" "computer" "projects" "workspace" "assistant"];
             icon = "folder.badge.gearshape";
             color = "purple";
@@ -81,8 +86,8 @@ in {
           }
           {
             id = "hey-computer-schedules";
-            name = "Hey Computer Schedules";
-            subtitle = "Manage Scheduled Actions";
+            name = hcCopy.schedulesTitle;
+            subtitle = "Inspect, run, pause, or delete schedules";
             keywords = ["hey" "computer" "schedules" "cron" "timers" "reminders" "assistant"];
             icon = "calendar.badge.clock";
             color = "purple";
@@ -90,7 +95,7 @@ in {
           }
           {
             id = "hey-computer-dashboard";
-            name = "Hey Computer Web Dashboard";
+            name = "${hcCopy.app} Web Dashboard";
             subtitle = "Connections & devices hub (hc.niveri.dev)";
             keywords = ["hey" "computer" "connections" "devices" "integrations" "dashboard" "brainix"];
             icon = "globe";
@@ -176,6 +181,7 @@ in {
           {
             id = "rofi-calc";
             name = "Wolfram|Alpha Query";
+            # `rofi-calculator` gates Computer fallback on `!host.isDarwin`, so macOS keeps ChatGPT fallback.
             subtitle = "Calculator with ChatGPT Fallback";
             keywords = ["calc" "calculator" "math" "wolfram" "alpha" "convert" "units" "question" "ask" "chatgpt"];
             icon = "function";

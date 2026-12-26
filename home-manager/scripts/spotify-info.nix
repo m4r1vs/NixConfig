@@ -3,7 +3,9 @@
   scripts,
   helpers,
   ...
-}: {
+}: let
+  hcCopy = helpers.heyComputerCopy;
+in {
   spotify-info = helpers.mkScript {
     name = "spotify-info";
     runtimeInputs = [
@@ -78,13 +80,13 @@
 
       # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
       HEY_COMPUTER_ATTACH_FILE="''${ctx_file}"$'\n' \
-        HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about ''${label}..." \
+        HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${label}…" \
         HEY_COMPUTER_DEFAULT_LABEL="Overview — track, album, artist & similar listens (Enter)" \
         HEY_COMPUTER_DEFAULT_PROMPT="Give me a concise, music-nerd rundown of the currently playing track and album from the attached context: story/background, artist and scene lineage, notable musical or production details, and 2–3 specific next listens I can play or queue on Spotify." \
         ${pkgs.rofi}/bin/rofi \
         -modi ask:${scripts.rofi-ask} \
         -show ask \
-        -theme-str 'entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
+        -theme-str 'entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
     '';
   };
 }

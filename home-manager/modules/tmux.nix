@@ -10,6 +10,11 @@ with lib; let
   cfg = config.programs.configured.tmux;
   inherit (host) isDarwin isWSL;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hcCopy =
+    (import ../scriptLib.nix {
+      inherit pkgs;
+      config = {};
+    }).heyComputerCopy;
   heyComputer = lib.getExe config.programs.hey-computer.package;
   tmuxAskPane = pkgs.writeShellScript "tmux-ask-pane" ''
     set -euo pipefail
@@ -56,7 +61,7 @@ with lib; let
     ''}
 
     HEY_COMPUTER_ATTACH_FILE="''${tmp}"$'\n' \
-      HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about tmux pane..." \
+      HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about tmux pane…" \
       ${scripts.rofi-launch} ask
   '';
   tmuxHandbackPane = pkgs.writeShellScript "tmux-handback-pane" ''
@@ -67,7 +72,7 @@ with lib; let
       pane_id=$(${pkgs.tmux}/bin/tmux display-message -p '#{pane_id}' 2>/dev/null || true)
     fi
     if [ -z "$pane_id" ]; then
-      ${pkgs.tmux}/bin/tmux display-message "hey-computer: could not determine active tmux pane" 2>/dev/null || true
+      ${pkgs.tmux}/bin/tmux display-message "${hcCopy.app}: could not determine active tmux pane" 2>/dev/null || true
       exit 0
     fi
 
@@ -87,9 +92,9 @@ with lib; let
       first_line="''${output%%$'\n'*}"
       first_line="''${first_line//$'\r'/}"
       if [ -n "$first_line" ]; then
-        ${pkgs.tmux}/bin/tmux display-message "hey-computer: handed back ($first_line)" 2>/dev/null || true
+        ${pkgs.tmux}/bin/tmux display-message "${hcCopy.app}: handed back ($first_line)" 2>/dev/null || true
       else
-        ${pkgs.tmux}/bin/tmux display-message "hey-computer: handed pane $pane_id back to orchestrator" 2>/dev/null || true
+        ${pkgs.tmux}/bin/tmux display-message "${hcCopy.app}: handed pane $pane_id back to ${hcCopy.ai}" 2>/dev/null || true
       fi
     else
       err_line=""
@@ -103,11 +108,11 @@ with lib; let
       done <<<"$output"
 
       if [[ "$output" == *"could not resolve managed coding session id"* ]]; then
-        ${pkgs.tmux}/bin/tmux display-message "hey-computer: pane $pane_id is not a handed-off coding session" 2>/dev/null || true
+        ${pkgs.tmux}/bin/tmux display-message "${hcCopy.app}: pane $pane_id is not a handed-off coding session" 2>/dev/null || true
       elif [ -n "$err_line" ]; then
-        ${pkgs.tmux}/bin/tmux display-message "hey-computer handback failed: $err_line" 2>/dev/null || true
+        ${pkgs.tmux}/bin/tmux display-message "${hcCopy.app}: handback failed: $err_line" 2>/dev/null || true
       else
-        ${pkgs.tmux}/bin/tmux display-message "hey-computer: pane $pane_id is not a handed-off coding session" 2>/dev/null || true
+        ${pkgs.tmux}/bin/tmux display-message "${hcCopy.app}: pane $pane_id is not a handed-off coding session" 2>/dev/null || true
       fi
     fi
   '';

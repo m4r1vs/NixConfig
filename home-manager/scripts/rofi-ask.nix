@@ -21,6 +21,7 @@ Special commands:
   host,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
   wakeWatcher =
     if host.isDarwin
@@ -80,7 +81,7 @@ in {
           prompt_prefix="''${HEY_COMPUTER_PROMPT_PREFIX:-}"
           default_prompt="''${HEY_COMPUTER_DEFAULT_PROMPT:-}"
           default_label="''${HEY_COMPUTER_DEFAULT_LABEL:-Overview (press Enter)}"
-          placeholder="Ask Computer..."
+          placeholder="${hcCopy.askPlaceholder}"
           mesg=""
           if status_json=$(${heyComputer} status --json 2>/dev/null); then
             if mapfile -t parsed_lines < <(jq -r \
@@ -95,15 +96,15 @@ in {
                 if $prompt_prefix != "" then
                   $prompt_prefix
                 elif $reply_to != "" then
-                  if $interrupt_env == "1" then "Steer #\($reply_to)..."
-                  else "Reply to #\($reply_to)..."
+                  if $interrupt_env == "1" then "Steer #\($reply_to)…"
+                  else "Reply to #\($reply_to)…"
                   end
                 elif $attach_count == 1 then
-                  "Ask Computer about 1 attachment..."
+                  "${hcCopy.ask} about 1 attachment…"
                 elif $attach_count > 1 then
-                  "Ask Computer about \($attach_count) attachments..."
+                  "${hcCopy.ask} about \($attach_count) attachments…"
                 else
-                  "Ask Computer..."
+                  "${hcCopy.askPlaceholder}"
                 end
               ) as $base_placeholder
               | ${
@@ -111,8 +112,10 @@ in {
           then ''
             (
               if (.agent == "down" or .agent == "offline") then
-                if ($base_placeholder | endswith("...")) then
-                  ($base_placeholder | sub("\\.\\.\\.$"; " (Offline)..."))
+                if ($base_placeholder | endswith("…")) then
+                  ($base_placeholder | sub("…$"; " (Offline)…"))
+                elif ($base_placeholder | endswith("...")) then
+                  ($base_placeholder | sub("\\.\\.\\.$"; " (Offline)…"))
                 else
                   "\($base_placeholder) (Offline)"
                 end
@@ -134,8 +137,8 @@ in {
                       end
                     ),
                     (if $active_count > 0 then "\($active_count) active" else empty end),
-                    (if $needs_att > 0 then "\($needs_att) awaiting reply" else empty end),
-                    (if (.speak // false) == true then "Speak: ON" else empty end)${
+                    (if $needs_att > 0 then "\($needs_att) ${hcCopy.needsInputBadge}" else empty end),
+                    (if (.speak // false) == true then "Spoken answers: ON" else empty end)${
           lib.optionalString (!host.isDarwin) ''            ,
                                 (
                                   if .agent != "down" then
@@ -159,18 +162,20 @@ in {
               placeholder="$prompt_prefix"
             elif [ -n "$reply_to" ]; then
               if [ "$interrupt_env" = "1" ]; then
-                placeholder="Steer #''${reply_to}..."
+                placeholder="Steer #''${reply_to}…"
               else
-                placeholder="Reply to #''${reply_to}..."
+                placeholder="Reply to #''${reply_to}…"
               fi
             elif [ "$attach_count" -eq 1 ]; then
-              placeholder="Ask Computer about 1 attachment..."
+              placeholder="${hcCopy.ask} about 1 attachment…"
             elif [ "$attach_count" -gt 1 ]; then
-              placeholder="Ask Computer about ''${attach_count} attachments..."
+              placeholder="${hcCopy.ask} about ''${attach_count} attachments…"
             fi
             ${lib.optionalString host.isDarwin ''
-          if [[ "$placeholder" == *"..." ]]; then
-            placeholder="''${placeholder%...} (Offline)..."
+          if [[ "$placeholder" == *"…" ]]; then
+            placeholder="''${placeholder%…} (Offline)…"
+          elif [[ "$placeholder" == *"..." ]]; then
+            placeholder="''${placeholder%...} (Offline)…"
           else
             placeholder="''${placeholder} (Offline)"
           fi

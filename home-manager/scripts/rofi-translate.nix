@@ -8,17 +8,18 @@
   host,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   hasHeyComputer =
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
   placeholder =
     if hasHeyComputer
-    then "󰗊 Translate or rewrite text..."
-    else "󰗊 Translate text...";
+    then "󰗊 Translate or rewrite text…"
+    else "󰗊 Translate text…";
   mesg =
     if hasHeyComputer
-    then "lang: • lang!: (LLM) • polish: • slack: • formal: • casual: • short: • bullets:"
+    then "lang: • lang!: (${hcCopy.ai}) • polish: • slack: • formal: • casual: • short: • bullets:"
     else "en (default) • lang:text for target language";
 in {
   rofi-translate = helpers.mkScript {
@@ -182,37 +183,37 @@ in {
               polish | slack | formal | casual | short | bullets)
                 case "$mode" in
                   polish)
-                    progress_msg="Polishing..."
+                    progress_msg="Polishing…"
                     done_title=" Copied Polished Text:"
                     instruction="Polish the following text by fixing grammar, spelling, punctuation, and clarity while preserving the original language, meaning, and tone."
                     ;;
                   slack)
-                    progress_msg="Rewriting for Slack..."
+                    progress_msg="Rewriting for Slack…"
                     done_title=" Copied Slack Message:"
                     instruction="Rewrite the following text as a concise, friendly, natural Slack message for coworkers. Keep the same language unless the text clearly asks otherwise."
                     ;;
                   formal)
-                    progress_msg="Rewriting (formal)..."
+                    progress_msg="Rewriting (formal)…"
                     done_title=" Copied Formal Text:"
                     instruction="Rewrite the following text in polished, professional, formal prose suitable for emails, documentation, or external communication. Preserve the original language and meaning."
                     ;;
                   casual)
-                    progress_msg="Rewriting (casual)..."
+                    progress_msg="Rewriting (casual)…"
                     done_title=" Copied Casual Text:"
                     instruction="Rewrite the following text in relaxed, conversational, natural prose. Preserve the original language and meaning."
                     ;;
                   short)
-                    progress_msg="Shortening..."
+                    progress_msg="Shortening…"
                     done_title=" Copied Shortened Text:"
                     instruction="Tighten and shorten the following text as much as possible without losing key information. Preserve the original language."
                     ;;
                   bullets)
-                    progress_msg="Formatting bullets..."
+                    progress_msg="Formatting bullets…"
                     done_title=" Copied Bullet Points:"
                     instruction="Convert the following text into clean, concise bullet points (using '- '). Preserve the original language and key details."
                     ;;
                 esac
-                ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "$progress_msg" "Please wait..." || true
+                ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "$progress_msg" "Please wait…" || true
                 result=$(run_llm_prompt "$instruction" "$body" || true)
                 if [ -z "$result" ]; then
                   ${scripts.nixos-notify} -u low -n nix-mascot-panicked -e -t 3000 -h string:synchronous:translation "Rewrite Failed :/" "Could not rewrite text." || true
@@ -220,7 +221,7 @@ in {
                 fi
                 ;;
               llm-translate)
-                ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating (Computer)..." "Please wait..." || true
+                ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating (${hcCopy.ai})…" "Please wait…" || true
                 instruction="Translate the following text naturally and idiomatically into language code '$target_lang' (for example: en=English, de=German, fr=French, es=Spanish, pt-br=Brazilian Portuguese). Preserve technical terms, tone, and formatting."
                 result=$(run_llm_prompt "$instruction" "$body" || true)
                 if [ -z "$result" ]; then
@@ -236,7 +237,7 @@ in {
                 ;;
               translate)
                 if is_multi_sentence "$body"; then
-                  ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating (Computer)..." "Please wait..." || true
+                  ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating (${hcCopy.ai})…" "Please wait…" || true
                   llm_lang="''${target_lang:-en}"
                   instruction="Translate the following text naturally and idiomatically into language code '$llm_lang' (for example: en=English, de=German, fr=French, es=Spanish, pt-br=Brazilian Portuguese). Preserve technical terms, tone, and formatting."
                   result=$(run_llm_prompt "$instruction" "$body" || true)
@@ -247,7 +248,7 @@ in {
                     fi
                   fi
                 else
-                  ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating..." "Please wait..." || true
+                  ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating…" "Please wait…" || true
                   result=$(run_trans_shell "$target_lang" "$body")
                 fi
                 if [ -z "$result" ]; then
@@ -269,7 +270,7 @@ in {
             fi
 
             if [ -n "$text_to_translate" ]; then
-              ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating..." "Please wait..." || true
+              ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 100000 -h string:synchronous:translation "Translating…" "Please wait…" || true
 
               # Check if user provided target language like "de:hello world"
               if [[ "$text_to_translate" =~ ^([a-zA-Z]{2,3}):(.*)$ ]]; then

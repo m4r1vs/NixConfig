@@ -8,6 +8,7 @@
   host,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   hasHeyComputer =
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
@@ -76,7 +77,7 @@ in {
           printf ' %s\000info\037type-keep\n' "$preview"
           printf ' %s\000info\037type-exit\n' "$preview"
           if [ "$is_llm" -eq 1 ]; then
-            printf '󰍉 Open in Viewer\000info\037open-viewer\n'
+            printf '󰍉 ${hcCopy.openInApp}\000info\037open-viewer\n'
           fi
 
           if [ "$line_count" -gt 1 ] || [ "''${#collapsed}" -gt "$max_len" ]; then
@@ -96,7 +97,7 @@ in {
             done <<<"$wrapped"
             if [ "$total_wrapped" -gt 8 ]; then
               if [ "$is_llm" -eq 1 ]; then
-                printf '  … (Open in Viewer for full answer)\000nonselectable\037true\n'
+                printf '  … (${hcCopy.openInApp} for full answer)\000nonselectable\037true\n'
               else
                 printf '  … (Select Copy for full answer)\000nonselectable\037true\n'
               fi
@@ -229,7 +230,7 @@ in {
             fi
             [ -n "$llm_query" ] || exit 0
 
-            ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 2500 -h string:synchronous:rofi-calc "Asking Computer..." "$llm_query" || true
+            ${scripts.nixos-notify} -u low -n nix-mascot-thinking -e -t 2500 -h string:synchronous:rofi-calc "Asking ${hcCopy.ai}…" "$llm_query" || true
 
             prompt=$(printf '%s\n\nQuestion: %s' \
               "Answer concisely in plain text with no markdown formatting, no code fences, and no preamble, so the result can be copied or typed directly. If the answer is a value, command, formula, or short phrase, output only that. Do not run commands with side effects." \
@@ -244,7 +245,7 @@ in {
               exit 0
             else
               write_cache_file "$cache_dir/last_query" "$llm_query"
-              printf '󰖟 Computer unavailable — Open in ChatGPT\000info\037open-chatgpt\n'
+              printf '󰖟 ${hcCopy.ai} unavailable — Open in ChatGPT\000info\037open-chatgpt\n'
               printf '󰈆 Exit\000info\037exit\n'
               exit 0
             fi

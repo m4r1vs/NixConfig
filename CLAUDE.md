@@ -93,9 +93,18 @@ Every push to `main` runs `.github/workflows/build.yml`, which builds brainix, n
 
 What every graphical machine gets lives in `nixos-modules/desktop.nix` (firmware updates, SSD health, earlyoom, NVMe scheduler, btrfs scrub defaults, BBR). What only a battery-powered machine wants lives in `nixos-modules/laptop.nix` behind `configured.laptop.enable` (power-profiles-daemon with UPower, zswap, optional `chargeLimit`). A host file keeps only what is specific to that model (drivers, kernel quirks, face unlock), so a new improvement that is not tied to one model goes into one of the two modules.
 
-### Wakeword detection (`npu-dictate`)
+### Wake word detection (`npu-dictate`)
 
-`home-manager/modules/npu-dictate.nix` and `nixos-modules/wakeword-secrets.nix` wire always-on `Hey 'Puter` wakeword detection (`HybridWakeHead` with 240 ms pre-overlay verification, agenix-encrypted multi-mic ONNX head, and dual per-host speaker voiceprints). See [WAKEWORD.md](./WAKEWORD.md) for false-positive recovery (`wakeword-finetune-fp`), further fine-tuning, multi-host dataset merging, and onboarding new hosts.
+`home-manager/modules/npu-dictate.nix` and `nixos-modules/wakeword-secrets.nix` wire always-on `Hey 'Puter` wake word detection (`HybridWakeHead` with 240 ms pre-overlay verification, agenix-encrypted multi-mic ONNX head, and dual per-host speaker voiceprints). See [WAKEWORD.md](./WAKEWORD.md) for false-positive recovery (`wakeword-finetune-fp`), further fine-tuning, multi-host dataset merging, and onboarding new hosts.
+
+### Hey Computer branding
+
+User-facing copy and agent rules follow a single shared vocabulary (defined in `helpers.heyComputerCopy` inside `home-manager/scriptLib.nix`, mirroring `hey-computer/assets/copy.json`):
+
+- **App name:** `Hey Computer` (desktop entries, macOS launcher, Waybar/menu bar tooltips, Rofi toast titles, Yazi opener, Hyprland toggle bind, Tmux status messages; never `Ask Computer` as an app name and never `Viewer`).
+- **AI name:** `Computer` (never `the assistant`, `voice assistant`, `orchestrator`, or `(LLM)`).
+- **Prompt action & placeholder:** `Ask Computer` / `Ask Computer…` (always Unicode ellipsis `…`, never ASCII `...`).
+- **Canonical labels:** `Conversations` (for chat history), `Projects`, `Schedules`, `Coding`, `Needs your input` / `[needs input]`, and `Pause` / `Resume` / `Delete` for schedules.
 
 ### Disk unlock
 

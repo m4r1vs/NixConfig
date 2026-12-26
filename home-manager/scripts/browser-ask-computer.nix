@@ -1,5 +1,5 @@
 /*
-Invoked by nixos-browser-host when the user clicks "Ask Computer..." in a
+Invoked by nixos-browser-host when the user clicks "Ask Computer…" in a
 browser right-click context menu (page / selection / link).
 
 Reads PageContextPayload JSON from stdin, writes a 0600 Markdown context file
@@ -17,7 +17,9 @@ away.
   helpers,
   host,
   ...
-}: {
+}: let
+  hcCopy = helpers.heyComputerCopy;
+in {
   browser-ask-computer = helpers.mkScript {
     name = "browser-ask-computer";
     runtimeInputs =
@@ -130,15 +132,15 @@ away.
           | clean(.title) as $title
           | short_url(.url) as $url
           | if $kind == "selection" and $sel != "" then
-              "Ask Computer about \"\(trunc($sel; 40))\"..."
+              "${hcCopy.ask} about \"\(trunc($sel; 40))\"…"
             elif $kind == "link" and $link != "" then
-              "Ask Computer about \(trunc($link; 48))..."
+              "${hcCopy.ask} about \(trunc($link; 48))…"
             elif $title != "" then
-              "Ask Computer about \(trunc($title; 48))..."
+              "${hcCopy.ask} about \(trunc($title; 48))…"
             elif $url != "" then
-              "Ask Computer about \(trunc($url; 48))..."
+              "${hcCopy.ask} about \(trunc($url; 48))…"
             else
-              "Ask Computer about browser page..."
+              "${hcCopy.ask} about browser page…"
             end
         ' <<<"$payload")
 
@@ -173,7 +175,7 @@ away.
           ''
         }
 
-        printf '{"ok":true,"message":"Opened Ask Computer"}\n'
+        printf '{"ok":true,"message":"Opened ${hcCopy.ask}"}\n'
       '';
   };
 }

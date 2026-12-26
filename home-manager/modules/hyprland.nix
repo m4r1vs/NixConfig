@@ -22,6 +22,12 @@ with lib; let
     cfg.startupApps;
   pinSecondaryBrowser = browsersCfg.secondaryProfile && browser.supportsProfiles && secondaryWorkspace != null && defaultBrowserApp != null;
   npuDictate = lib.getExe config.programs.npu-dictate.package;
+  hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hcCopy =
+    (import ../scriptLib.nix {
+      inherit pkgs;
+      config = osConfig;
+    }).heyComputerCopy;
   heyComputer = lib.getExe config.programs.hey-computer.package;
   toggleWakeword = pkgs.writeShellScript "toggle-wakeword" ''
     set -euo pipefail
@@ -917,7 +923,11 @@ in {
               grep = "ghostty.yazi_scratchpad";
             }}"))
             (bindd "SUPER + m" "Emoji Picker" (exec "${scripts.rofi-launch} emoji"))
-            (bindd "SUPER + c" "Query Wolfram|Alpha with ChatGPT fallback" (exec "${scripts.rofi-launch} calc"))
+            (bindd "SUPER + c" (
+              if hasHeyComputer
+              then "Wolfram|Alpha & ${hcCopy.ai} Calculator"
+              else "Query Wolfram|Alpha with ChatGPT fallback"
+            ) (exec "${scripts.rofi-launch} calc"))
 
             (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')
             (bindd "F8" "Launch Spotify if not running" (exec "${scripts.spotify-player-launch}"))
@@ -987,19 +997,19 @@ in {
             # a mouse click) shadows an ordinary release bind, and the stop is never sent.
             (binddrint "v" "Dictate (transcribe)" (exec "${npuDictate} stop"))
           ]
-          ++ lib.optionals (config.programs.configured.npu-dictate.enable && config.programs.configured.hey-computer.enable) [
+          ++ lib.optionals (config.programs.configured.npu-dictate.enable && hasHeyComputer) [
             # Reuses the `binddrint "v"` release bind above so no second letter spawns `stop` on release;
             # `quiet-speech` stops any ongoing TTS playback immediately on key press.
-            (bindd "SUPER + ALT + v" "Ask Computer (hold to talk)" (exec "${scripts.waybar-hey-computer} quiet-speech; ${npuDictate} start --to assistant"))
+            (bindd "SUPER + ALT + v" "${hcCopy.ask} (hold to talk)" (exec "${scripts.waybar-hey-computer} quiet-speech; ${npuDictate} start --to assistant"))
           ]
           ++ lib.optionals config.programs.configured.npu-dictate.wake.enable [
-            (bindd "SUPER + CTRL + v" "Toggle Ask Computer wakeword" (exec "${toggleWakeword}"))
+            (bindd "SUPER + CTRL + v" "Toggle ${hcCopy.app} wake word" (exec "${toggleWakeword}"))
           ]
-          ++ lib.optionals config.programs.configured.hey-computer.enable [
-            (bindd "SUPER + a" "Ask Computer" (exec "${scripts.rofi-launch} ask"))
-            (bindd "SUPER + SHIFT + a" "Ask Computer History" (exec "${scripts.rofi-launch} history"))
-            (bindd "SUPER + CTRL + a" "Ask Computer (Toggle Viewer)" toggleHeyComputerViewer)
-            (bindd "SUPER + SHIFT + F8" "Ask Computer about current Spotify track" (exec "${scripts.spotify-info}"))
+          ++ lib.optionals hasHeyComputer [
+            (bindd "SUPER + a" hcCopy.ask (exec "${scripts.rofi-launch} ask"))
+            (bindd "SUPER + SHIFT + a" hcCopy.conversationsTitle (exec "${scripts.rofi-launch} history"))
+            (bindd "SUPER + CTRL + a" hcCopy.toggleApp toggleHeyComputerViewer)
+            (bindd "SUPER + SHIFT + F8" "${hcCopy.ask} about current Spotify track" (exec "${scripts.spotify-info}"))
           ]
           ++ [
             # Allow on lockscreen (locked) and allow repeat (repeating)

@@ -13,6 +13,12 @@ with lib; let
   inherit (host) hasPowerProfiles;
   hasFwupd = osConfig.services.fwupd.enable or false;
   hasNetbird = osConfig.services.netbird.enable or false;
+  hasHeyComputer = config.programs.configured.hey-computer.enable;
+  hcCopy =
+    (import ../scriptLib.nix {
+      inherit pkgs;
+      config = osConfig;
+    }).heyComputerCopy;
   browsers = config.programs.configured.browser;
   # Without a second profile the browser's own desktop entry is used as it is
   browser = browsers.resolved.default;
@@ -513,9 +519,15 @@ in {
             categories = ["Utility"];
           };
           rofi-calc = {
-            name = "Wolfram|Alpha Query with ChatGPT Fallback";
+            name =
+              if hasHeyComputer
+              then "Wolfram|Alpha & ${hcCopy.ai} Calculator"
+              else "Wolfram|Alpha Query with ChatGPT Fallback";
             genericName = "SUPER+C";
-            comment = "Rofi based calculator";
+            comment =
+              if hasHeyComputer
+              then "Calculator with ${hcCopy.ai} fallback"
+              else "Rofi based calculator";
             icon = "wolfram-language";
             exec = "${scripts.rofi-launch} calc";
             type = "Application";
@@ -578,10 +590,10 @@ in {
             type = "Application";
             categories = ["Music" "X-Spotify"];
           };
-          spotify-info = mkIf config.programs.configured.hey-computer.enable {
-            name = "Ask Computer: Spotify Info";
+          spotify-info = mkIf hasHeyComputer {
+            name = "${hcCopy.ask}: Spotify Info";
             genericName = "SUPER+Shift+F8";
-            comment = "Ask Computer about the currently playing Spotify track, album, or artist";
+            comment = "${hcCopy.ask} about the currently playing Spotify track, album, or artist";
             icon = "spotify-client";
             exec = "${scripts.spotify-info}";
             type = "Application";
@@ -733,10 +745,10 @@ in {
             type = "Application";
             categories = ["Utility"];
           };
-          rofi-ask = mkIf config.programs.configured.hey-computer.enable {
-            name = "Ask Computer";
+          rofi-ask = mkIf hasHeyComputer {
+            name = hcCopy.ask;
             genericName = "SUPER+A";
-            comment = "Ask Computer via Rofi";
+            comment = hcCopy.ask;
             icon = "hey-computer";
             exec = "${scripts.rofi-launch} ask";
             type = "Application";
@@ -745,10 +757,10 @@ in {
               Keywords = "ai;assistant;ask;computer;hey-computer;gemini;prompt;";
             };
           };
-          rofi-ask-history = mkIf config.programs.configured.hey-computer.enable {
-            name = "Ask Computer History";
+          rofi-ask-history = mkIf hasHeyComputer {
+            name = hcCopy.conversationsTitle;
             genericName = "SUPER+Shift+A";
-            comment = "Browse Ask Computer conversations and manage active background tasks";
+            comment = "Browse ${hcCopy.app} conversations and manage active background tasks";
             icon = "gnome-activity-journal";
             exec = "${scripts.rofi-launch} history";
             type = "Application";
@@ -757,10 +769,10 @@ in {
               Keywords = "ai;assistant;ask;computer;hey-computer;history;chats;conversations;tasks;recall;";
             };
           };
-          rofi-ask-schedules = mkIf config.programs.configured.hey-computer.enable {
-            name = "Ask Computer Schedules";
-            genericName = "Morning Brief & Scheduled Actions";
-            comment = "Inspect, run, pause, or remove Ask Computer scheduled actions";
+          rofi-ask-schedules = mkIf hasHeyComputer {
+            name = hcCopy.schedulesTitle;
+            genericName = "Morning Brief & ${hcCopy.schedules}";
+            comment = "Inspect, run, pause, or delete ${hcCopy.app} schedules";
             icon = "gnome-schedule";
             exec = "${scripts.rofi-launch} schedules";
             type = "Application";
@@ -769,10 +781,10 @@ in {
               Keywords = "ai;assistant;ask;computer;hey-computer;schedule;schedules;morning;brief;digest;cron;reminders;";
             };
           };
-          rofi-ask-projects = mkIf config.programs.configured.hey-computer.enable {
-            name = "Ask Computer Projects";
-            genericName = "Scoped Projects & Memory";
-            comment = "Browse Ask Computer projects, open project workspace, or ask in project scope";
+          rofi-ask-projects = mkIf hasHeyComputer {
+            name = hcCopy.projectsTitle;
+            genericName = "Scoped ${hcCopy.projects} & Memory";
+            comment = "Browse ${hcCopy.app} projects, open project workspace, or ask in project scope";
             icon = "folder-bookmark";
             exec = "${scripts.rofi-launch} projects";
             type = "Application";
@@ -781,8 +793,8 @@ in {
               Keywords = "ai;assistant;ask;computer;hey-computer;projects;repos;workspace;memory;";
             };
           };
-          rofi-ask-coding-history = mkIf config.programs.configured.hey-computer.enable {
-            name = "Ask Computer Coding History";
+          rofi-ask-coding-history = mkIf hasHeyComputer {
+            name = hcCopy.codingTitle;
             genericName = "Claude Code & Antigravity Sessions";
             comment = "Jump into live or recent Claude Code and Antigravity CLI sessions";
             icon = "utilities-terminal";

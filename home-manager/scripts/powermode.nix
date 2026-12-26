@@ -8,6 +8,7 @@
   host,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   hmCfg = config.home-manager.users.${systemArgs.username} or {};
   hasCpufreqHelper = config.configured.laptop.enable or false;
   hasHeyComputer =
@@ -44,13 +45,13 @@
   veryLightDetails = lib.concatStringsSep ", " (
     lib.optional hasCpufreqHelper "${veryLightFreqGHz} cap"
     ++ ["60 Hz" "visuals off"]
-    ++ lib.optional hasHeyComputer "assistant paused"
+    ++ lib.optional hasHeyComputer "${hcCopy.ai} paused"
   );
   veryLightTooltip = lib.concatStringsSep " · " (
     ["Power saver"]
     ++ lib.optional hasCpufreqHelper "${veryLightFreqGHz} cap"
     ++ ["60 Hz" "visuals off"]
-    ++ lib.optional hasHeyComputer "assistant paused"
+    ++ lib.optional hasHeyComputer "${hcCopy.ai} paused"
   );
 in {
   powermode = helpers.mkScript {

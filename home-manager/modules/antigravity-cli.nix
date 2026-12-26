@@ -33,7 +33,7 @@ in {
 
             # Hey Computer Integration
 
-            `hey-computer` is Marius's personal assistant, reached on this machine through a local Unix socket: a local daemon, or on Host Node machines a compat socket that proxies to the central server. Invoke it via shell with a single-quoted heredoc to avoid quoting/escaping issues:
+            **Hey Computer** (`hey-computer`, AI name: **Computer**) is Marius's local AI app, reached on this machine through a local Unix socket: a local daemon, or on Host Node machines a compat socket that proxies to the central server. Invoke it via shell with a single-quoted heredoc to avoid quoting/escaping issues:
 
             ```bash
             hey-computer ask --print --caller agy <<'EOF'

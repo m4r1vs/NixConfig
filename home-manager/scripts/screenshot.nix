@@ -8,6 +8,7 @@
   systemArgs,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   hasHeyComputer =
     (!host.isDarwin)
     && (config.home-manager.users.${systemArgs.username}.programs.configured.hey-computer.enable or false);
@@ -57,12 +58,12 @@ in {
 
       [ -s "$OUTPUT" ] || exit 0
 
-      RESPONSE="$(${scripts.nixos-notify} -u low -e -t 8000 -i "$OUTPUT" ${lib.optionalString hasHeyComputer ''--action="ask=Ask Computer" ''}--action="gimp=Open in Gimp" --action="path=Copy Path" "Copied and saved to $FINAL_DESTINATION" || true)"
+      RESPONSE="$(${scripts.nixos-notify} -u low -e -t 8000 -i "$OUTPUT" ${lib.optionalString hasHeyComputer ''--action="ask=${hcCopy.ask}" ''}--action="gimp=Open in Gimp" --action="path=Copy Path" "Copied and saved to $FINAL_DESTINATION" || true)"
 
       ${lib.optionalString hasHeyComputer ''
         if [[ "$RESPONSE" == "ask" ]]; then
           HEY_COMPUTER_ATTACH_IMAGE="''${OUTPUT}"$'\n' \
-            HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about screenshot..." \
+            HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about screenshot…" \
             ${scripts.rofi-launch} ask &
         fi
       ''}

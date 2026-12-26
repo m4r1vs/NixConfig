@@ -1,9 +1,19 @@
 {
   lib,
   pkgs,
+  host ? {isDarwin = false;},
   hasHeyComputer ? false,
   heyComputer ? null,
 }: let
+  hcCopy =
+    (import ../../scriptLib.nix {
+      inherit pkgs;
+      config = {};
+    }).heyComputerCopy;
+  platformLabel =
+    if host.isDarwin
+    then "macOS"
+    else "Linux/NixOS";
   # Generated at build time instead of running `fzf --zsh` in every shell
   fzfInit = pkgs.runCommand "fzf-init.zsh" {} "${lib.getExe pkgs.fzf} --zsh > $out";
 in
@@ -34,7 +44,7 @@ in
   ''
   + lib.optionalString hasHeyComputer ''
 
-    # Ask Computer shell helpers (ask / ?? / wtf / @) & Alt+a command generator
+    # Hey Computer shell helpers (ask / ?? / wtf / @) & Alt+a command generator
     : ''${_HC_BIN:=${heyComputer}}
 
     _hc_runtime_dir() {
@@ -65,7 +75,7 @@ in
             printf '\n... [truncated %d bytes of %d-byte piped stdin] ...\n' "$dropped" "$size"
             ${pkgs.coreutils}/bin/tail -c "$tail_bytes" -- "$raw"
           } > "$dest"
-          print -u2 -- "hey-computer: piped stdin ($size bytes) truncated to ~500 KiB (kept head + tail)"
+          print -u2 -- "${hcCopy.app}: piped stdin ($size bytes) truncated to ~500 KiB (kept head + tail)"
         else
           ${pkgs.coreutils}/bin/mv -f -- "$raw" "$dest"
           raw=""
@@ -123,7 +133,7 @@ in
         request="''${request#\#}"
         request="''${request#"''${request%%[![:space:]]*}"}"
       fi
-      prompt="Convert the following request into a single runnable zsh command for directory ''${PWD} (Linux/NixOS).
+      prompt="Convert the following request into a single runnable zsh command for directory ''${PWD} (${platformLabel}).
     Output ONLY the raw runnable zsh command — no explanation, no prose, no markdown code fences, and no leading '\$ ' prompt.
     Do NOT execute the command, run tools, or modify any files; only return the exact command text for the user to review.
 
@@ -411,11 +421,11 @@ in
       query="''${query#"''${query%%[![:space:]]*}"}"
       query="''${query%"''${query##*[![:space:]]}"}"
       if [[ -z "$query" ]]; then
-        zle -M "Ask Computer: type a description first, then press Alt+a"
+        zle -M "${hcCopy.ask}: type a description first, then press Alt+a"
         return 0
       fi
 
-      zle -M "Ask Computer: generating command…"
+      zle -M "${hcCopy.ask}: generating command…"
       zle -R
 
       if _hc_gen_cmd "$query"; then
@@ -424,7 +434,7 @@ in
         CURSOR=''${#BUFFER}
         zle -M ""
       else
-        zle -M "Ask Computer failed: ''${_HC_GEN_ERR:-unknown error}"
+        zle -M "${hcCopy.ask} failed: ''${_HC_GEN_ERR:-unknown error}"
       fi
       zle -R
     }

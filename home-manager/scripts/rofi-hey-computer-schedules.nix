@@ -1,6 +1,6 @@
 /*
-Rofi `-modi` menu for hey-computer scheduled actions (`rofi-launch schedules`,
-launched via "Ask Computer Schedules" desktop entry).
+Rofi `-modi` menu for hey-computer schedules (`rofi-launch schedules`,
+launched via "Hey Computer Schedules" desktop entry).
 
 Lists declarative schedules (Morning Brief, Pre-Daily Brief, Weekly Distill)
 and agent-created schedules/reminders, with in-place controls and direct
@@ -23,6 +23,7 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
   helpers,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
 in {
   rofi-hey-computer-schedules = helpers.mkScript {
@@ -99,9 +100,9 @@ in {
           title=$(schedule_title "$name")
           if ${heyComputer} schedule run "$name" >/dev/null 2>&1; then
             wake_watcher
-            notify_low "Ask Computer Schedules" "Triggered: ''${title}" "nix-mascot-with-clock"
+            notify_low "${hcCopy.schedulesTitle}" "Triggered: ''${title}" "nix-mascot-with-clock"
           else
-            notify_low "Ask Computer Schedules" "Could not trigger ''${title} (is daemon running?)" "nix-mascot-panicked"
+            notify_low "${hcCopy.schedulesTitle}" "Could not trigger ''${title} (is ${hcCopy.app} running?)" "nix-mascot-panicked"
           fi
         }
 
@@ -113,16 +114,16 @@ in {
           if [ "$enabled" = "true" ]; then
             if ${heyComputer} schedule pause "$name" >/dev/null 2>&1; then
               wake_watcher
-              notify_low "Ask Computer Schedules" "Paused: ''${title}" "nix-mascot-with-clock"
+              notify_low "${hcCopy.schedulesTitle}" "${hcCopy.paused}: ''${title}" "nix-mascot-with-clock"
             else
-              notify_low "Ask Computer Schedules" "Failed to pause ''${title}" "nix-mascot-panicked"
+              notify_low "${hcCopy.schedulesTitle}" "Failed to pause ''${title}" "nix-mascot-panicked"
             fi
           else
             if ${heyComputer} schedule resume "$name" >/dev/null 2>&1; then
               wake_watcher
-              notify_low "Ask Computer Schedules" "Resumed: ''${title}" "nix-mascot-with-clock"
+              notify_low "${hcCopy.schedulesTitle}" "${hcCopy.resumed}: ''${title}" "nix-mascot-with-clock"
             else
-              notify_low "Ask Computer Schedules" "Failed to resume ''${title}" "nix-mascot-panicked"
+              notify_low "${hcCopy.schedulesTitle}" "Failed to resume ''${title}" "nix-mascot-panicked"
             fi
           fi
         }
@@ -133,15 +134,15 @@ in {
           title=$(schedule_title "$name")
           managed=$(schedule_field "$name" '(.managed // false) | tostring')
           if [ "$managed" = "true" ]; then
-            notify_low "Ask Computer Schedules" "Managed in NixConfig — use Alt+p to pause" "nix-mascot-with-clock"
+            notify_low "${hcCopy.schedulesTitle}" "Managed in NixConfig — use Alt+p to pause" "nix-mascot-with-clock"
             return 1
           fi
           if ${heyComputer} schedule remove "$name" >/dev/null 2>&1; then
             wake_watcher
-            notify_low "Ask Computer Schedules" "Removed: ''${title}" "nix-mascot-with-clock"
+            notify_low "${hcCopy.schedulesTitle}" "${hcCopy.deleted}: ''${title}" "nix-mascot-with-clock"
             return 0
           fi
-          notify_low "Ask Computer Schedules" "Failed to remove ''${title}" "nix-mascot-panicked"
+          notify_low "${hcCopy.schedulesTitle}" "Failed to delete ''${title}" "nix-mascot-panicked"
           return 1
         }
 
@@ -159,7 +160,7 @@ in {
           fi
 
           if [ "$count" -gt 0 ]; then
-            set_placeholder "Search schedules..."
+            set_placeholder "${hcCopy.searchSchedulesPlaceholder}"
             local summary="''${enabled_count} active"
             if [ "$paused_count" -gt 0 ]; then
               summary="''${summary}, ''${paused_count} paused"
@@ -232,11 +233,11 @@ in {
               | "\($icon)  \($badge) \($title)\($tail)\u0000info\u001fsched:\($name)\u001fmeta\u001f\($meta)"
             ' "$state_file" 2>/dev/null || true
           else
-            set_placeholder "Scheduled Actions..."
-            set_message "No scheduled actions found"
+            set_placeholder "${hcCopy.searchSchedulesPlaceholder}"
+            set_message "No schedules found"
           fi
 
-          printf '󰕮  Open All Schedules Overview in Viewer\000info\037overview\037meta\037all schedules overview viewer\n'
+          printf '󰕮  ${hcCopy.openAllSchedulesInApp}\000info\037overview\037meta\037all schedules overview hey computer\n'
         }
 
         render_schedule_submenu() {
@@ -250,25 +251,25 @@ in {
           printf '\000data\037sched-menu:%s\n' "$name"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Schedule action..."
-          local status_label="Paused"
+          set_placeholder "Schedule action…"
+          local status_label="${hcCopy.paused}"
           if [ "$enabled" = "true" ]; then
             status_label="Active"
           fi
           set_message "''${title} (''${name}) • ''${status_label}"
 
-          printf '󰕮  Open in Viewer (details & latest output)\000info\037act-open:%s\n' "$name"
+          printf '󰕮  ${hcCopy.openInApp} (details & latest output)\000info\037act-open:%s\n' "$name"
           printf '󰐊  Run now\000info\037act-run:%s\n' "$name"
           if [ "$enabled" = "true" ]; then
-            printf '󰏤  Pause schedule\000info\037act-toggle:%s\n' "$name"
+            printf '󰏤  ${hcCopy.pause} schedule\000info\037act-toggle:%s\n' "$name"
           else
-            printf '󰐊  Resume schedule\000info\037act-toggle:%s\n' "$name"
+            printf '󰐊  ${hcCopy.resume} schedule\000info\037act-toggle:%s\n' "$name"
           fi
           if [ -n "$latest_turn_id" ] && [ "$latest_turn_id" != "null" ]; then
             printf '󰍡  Open latest turn #%s only\000info\037act-latest:%s\n' "$latest_turn_id" "$latest_turn_id"
           fi
           if [ "$managed" != "true" ]; then
-            printf '󰆴  Remove schedule\000info\037act-remove:%s\n' "$name"
+            printf '󰆴  ${hcCopy.delete} schedule\000info\037act-remove:%s\n' "$name"
           fi
           printf '󰌍  Back\000info\037back\n'
         }

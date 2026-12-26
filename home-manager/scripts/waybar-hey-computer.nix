@@ -27,6 +27,7 @@ Subcommands:
   host,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   hmCfg = config.home-manager.users.${systemArgs.username};
   heyComputer = lib.getExe hmCfg.programs.hey-computer.package;
   wakeEnabled = hmCfg.programs.configured.npu-dictate.wake.enable or false;
@@ -100,7 +101,7 @@ in {
               | clean(.latest_status // "") as $st
               | clean(.pending_question.question // "") as $q
               | if .status == "needs_attention" then
-                  "#\($cid) [needs reply]: \(if ($q | length) > 0 then $q else $title end)"
+                  "#\($cid) [${hcCopy.needsInputBadge}]: \(if ($q | length) > 0 then $q else $title end)"
                 else
                   "#\($cid) [\($meta)] \($title)\(if ($st | length) > 0 then " — \($st)" else "" end)"
                 end;
@@ -120,7 +121,7 @@ in {
               ) as $thread_lines
             | (
                 [
-                  (if $speak then "spoken answers ON" else empty end),
+                  (if $speak then "spoken answers on" else empty end),
                   (if ($wake | length) > 0 then $wake else empty end)
                 ] | join(" · ")
               ) as $footer
@@ -132,7 +133,7 @@ in {
                   alt: "needs-attention",
                   tooltip: (
                     [
-                      "Ask Computer: \($needs_att) awaiting reply",
+                      "${hcCopy.app}: \($needs_att) ${hcCopy.needsInputBadge}",
                       $thread_lines,
                       (if ($footer | length) > 0 then $footer else empty end)
                     ] | map(select(length > 0)) | join("\n")
@@ -146,7 +147,7 @@ in {
                   alt: "speaking",
                   tooltip: (
                     [
-                      "Ask Computer: speaking",
+                      "${hcCopy.app}: speaking",
                       $thread_lines,
                       (if ($footer | length) > 0 then $footer else empty end)
                     ] | map(select(length > 0)) | join("\n")
@@ -179,15 +180,15 @@ in {
                   ),
                   tooltip: (
                     if $agent == "locked" then
-                      "Ask Computer: keyring locked\(if ($footer | length) > 0 then " · \($footer)" else "" end)"
+                      "${hcCopy.app}: keyring locked…\(if ($footer | length) > 0 then " · \($footer)" else "" end)"
                     elif $agent == "starting" then
-                      "Ask Computer: starting…"
+                      "${hcCopy.app}: starting…"
                     elif ($agent == "offline" or $agent == "down") then
-                      "Ask Computer: offline"
+                      "${hcCopy.app}: offline"
                     elif ($footer | length) > 0 then
-                      "Ask Computer: \($footer)"
+                      "${hcCopy.app}: \($footer)"
                     elif $one_shot == "1" then
-                      "<b>Hey Computer</b>\nReady"
+                      "<b>${hcCopy.app}</b>\nReady"
                     else
                       ""
                     end

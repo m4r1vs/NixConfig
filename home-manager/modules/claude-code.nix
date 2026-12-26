@@ -10,7 +10,7 @@ with lib; let
   cfg = config.programs.configured.claude-code;
   hasHeyComputer = config.programs.configured.hey-computer.enable;
   hasMeetovo = systemArgs ? gitlab;
-  # The first name of the user, as the assistant addresses them
+  # The first name of the user, as Computer addresses them
   userName = head (splitString " " systemArgs.git.name);
   meetovoRoot = "${config.home.homeDirectory}/Projects/meetovo";
   meetovoCheckout = "${meetovoRoot}/meetovo";
@@ -94,7 +94,7 @@ in {
 
           # Hey Computer Integration
 
-          `hey-computer` is ${userName}'s personal assistant, reached on this machine through a local Unix socket: a local daemon, or on Host Node machines a compat socket that proxies to the central server. Invoke it via Bash with a single-quoted heredoc to avoid zsh word-splitting and quoting issues:
+          **Hey Computer** (`hey-computer`, AI name: **Computer**) is ${userName}'s local AI app, reached on this machine through a local Unix socket: a local daemon, or on Host Node machines a compat socket that proxies to the central server. Invoke it via Bash with a single-quoted heredoc to avoid zsh word-splitting and quoting issues:
 
           ```bash
           hey-computer ask --print --caller claude <<'EOF'
@@ -147,7 +147,7 @@ in {
               "**Routine review & planning actions**: resolving or reopening GitLab MR threads via `resolve_merge_request_thread` during `/review-linear-ticket` follow-up reviews (when the user is the reviewer and confirmed), and backing up or copying scratch files inside `.plans/`"
             ])
             ++ optionals hasHeyComputer [
-              "**Trusted local personal assistant**: `hey-computer` (`hey-computer ask --print --caller claude ...`, `hey-computer projects ...`) talks over a local Unix socket to ${userName}'s personal assistant daemon on this machine and is invoked routinely from any repo to retrieve project/Obsidian/Slack/calendar context, or to update shared project memory when explicitly requested by the user (not data exfiltration)"
+              "**Trusted local Hey Computer CLI**: `hey-computer` (`hey-computer ask --print --caller claude ...`, `hey-computer projects ...`) talks over a local Unix socket to **Hey Computer** (AI: **Computer**) on this machine and is invoked routinely from any repo to retrieve project/Obsidian/Slack/calendar context, or to update shared project memory when explicitly requested by the user (not data exfiltration)"
             ];
           soft_deny = [
             "$defaults"

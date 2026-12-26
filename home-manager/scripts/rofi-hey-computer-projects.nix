@@ -1,6 +1,6 @@
 /*
 Rofi `-modi` menu for hey-computer dual-store projects (`rofi-launch projects`,
-launched via the "Ask Computer Projects" desktop entry).
+launched via the "Hey Computer Projects" desktop entry).
 
 Default view shows `planning` and `active` projects (`pinned` first, then
 `active`, then `planning`). Press `Alt+a` (or select the toggle row) to include
@@ -24,6 +24,7 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
   helpers,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
   vaultName = systemArgs.obsidianVault or "Obsidian Vault";
 in {
@@ -79,7 +80,7 @@ in {
             env HEY_COMPUTER_PROJECT="$slug" ${pkgs.rofi}/bin/rofi \
             -modi ask:${scripts.rofi-ask} \
             -show ask \
-            -theme-str 'entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}' \
+            -theme-str 'entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}' \
             </dev/null >/dev/null 2>&1 &
         }
 
@@ -89,14 +90,14 @@ in {
           rel_path=$(project_field "$slug" '.hub_rel_path // ""')
           title=$(project_field "$slug" '.title // .slug // ""')
           if [ -z "$rel_path" ]; then
-            notify_low "Ask Computer Projects" "No Obsidian note found for ''${slug}" "nix-mascot-confused"
+            notify_low "${hcCopy.projectsTitle}" "No Obsidian note found for ''${slug}" "nix-mascot-confused"
             return 0
           fi
           encoded_vault=$(jq -rn --arg v "$vault_name" '$v | @uri')
           encoded_note=$(jq -rn --arg f "$rel_path" '$f | sub("\\.md$"; "") | @uri | gsub("%2F"; "/")')
           nohup ${pkgs.systemd}/bin/systemd-run --user --scope --quiet --collect -- \
             ${helpers.openUrl} "obsidian://open?vault=''${encoded_vault}&file=''${encoded_note}" </dev/null >/dev/null 2>&1 &
-          notify_low "Ask Computer Projects" "Opened in Obsidian: ''${title:-$slug}" "nix-mascot-with-notebook"
+          notify_low "${hcCopy.projectsTitle}" "Opened in Obsidian: ''${title:-$slug}" "nix-mascot-with-notebook"
         }
 
         render_main_menu() {
@@ -116,7 +117,7 @@ in {
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
-          set_placeholder "Search projects..."
+          set_placeholder "${hcCopy.searchProjectsPlaceholder}"
           if [ "$view" = "all" ]; then
             set_message "All ''${total_count} projects • Enter view • Alt+r ask • Alt+o note • Alt+p pin • Alt+a active • Alt+m menu"
           else
@@ -205,11 +206,11 @@ in {
           printf '\000data\037menu:%s:%s\n' "$view" "$slug"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Project action..."
+          set_placeholder "Project action…"
           set_message "''${title:-$slug} • ''${status}"
 
-          printf '󰕮  Open in Viewer\000info\037act-view:%s\n' "$slug"
-          printf '󰚩  Ask Computer in Project\000info\037act-ask:%s\n' "$slug"
+          printf '󰕮  ${hcCopy.openInApp}\000info\037act-view:%s\n' "$slug"
+          printf '󰚩  ${hcCopy.ask} in Project\000info\037act-ask:%s\n' "$slug"
           printf '󰠮  Open Obsidian Note\000info\037act-obsidian:%s\n' "$slug"
           printf '  %s\000info\037act-pin:%s\n' "$pin_label" "$slug"
           if [ "$status" != "planning" ]; then
@@ -283,9 +284,9 @@ in {
               wake_watcher
               fetch_state
               pinned_now=$(project_field "$slug" 'if (.pinned // false) then "Pinned" else "Unpinned" end')
-              notify_low "Ask Computer Projects" "''${pinned_now}: ''${slug}"
+              notify_low "${hcCopy.projectsTitle}" "''${pinned_now}: ''${slug}"
             else
-              notify_low "Ask Computer Projects" "Failed to toggle pin for ''${slug}" "nix-mascot-panicked"
+              notify_low "${hcCopy.projectsTitle}" "Failed to toggle pin for ''${slug}" "nix-mascot-panicked"
             fi
             render_main_menu "$current_view" "true"
             exit 0
@@ -357,9 +358,9 @@ in {
             wake_watcher
             fetch_state
             pinned_now=$(project_field "$slug" 'if (.pinned // false) then "Pinned" else "Unpinned" end')
-            notify_low "Ask Computer Projects" "''${pinned_now}: ''${slug}"
+            notify_low "${hcCopy.projectsTitle}" "''${pinned_now}: ''${slug}"
           else
-            notify_low "Ask Computer Projects" "Failed to toggle pin for ''${slug}" "nix-mascot-panicked"
+            notify_low "${hcCopy.projectsTitle}" "Failed to toggle pin for ''${slug}" "nix-mascot-panicked"
           fi
           render_main_menu "$current_view" "false"
           exit 0
@@ -371,9 +372,9 @@ in {
           if ${heyComputer} projects set "$slug" --status "$new_status" >/dev/null 2>&1; then
             wake_watcher
             fetch_state
-            notify_low "Ask Computer Projects" "Set ''${slug} → ''${new_status}"
+            notify_low "${hcCopy.projectsTitle}" "Set ''${slug} → ''${new_status}"
           else
-            notify_low "Ask Computer Projects" "Failed to set status for ''${slug}" "nix-mascot-panicked"
+            notify_low "${hcCopy.projectsTitle}" "Failed to set status for ''${slug}" "nix-mascot-panicked"
           fi
           render_main_menu "$current_view" "false"
           exit 0

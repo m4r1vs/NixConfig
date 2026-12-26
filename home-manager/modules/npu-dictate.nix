@@ -125,9 +125,9 @@ in {
     home.packages = optional cfg.wake.enable publishWakewordSecretsBin;
 
     xdg.desktopEntries.wakeword-finetune-fp = mkIf cfg.wake.enable {
-      name = "Finetune Wakeword Model after false-positive";
+      name = "Finetune Wake Word Model after false positive";
       genericName = "npu-dictate";
-      comment = "Add the latest false-positive wakeword clip as a hard negative, retrain, and commit to NixConfig";
+      comment = "Add the latest false-positive wake word clip as a hard negative, retrain, and commit to NixConfig";
       icon = "audio-input-microphone";
       exec = "${scripts.wakeword-finetune-fp}";
       type = "Application";

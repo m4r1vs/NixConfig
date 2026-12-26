@@ -73,7 +73,7 @@ in {
           export INFOPATH="/opt/homebrew/share/info:''${INFOPATH:-}"
         ''))
         (mkOrder 800 (import ./oh-my-zsh.nix {inherit pkgs isDarwin;}))
-        (import ./init.nix {inherit lib pkgs hasHeyComputer heyComputer;})
+        (import ./init.nix {inherit lib pkgs host hasHeyComputer heyComputer;})
       ];
       plugins = [
         {

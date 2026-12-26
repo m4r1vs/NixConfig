@@ -62,6 +62,7 @@
   helpers,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   hmCfg = config.home-manager.users.${systemArgs.username};
   hcCfg = hmCfg.programs.configured.hey-computer;
   heyComputer = lib.getExe hmCfg.programs.hey-computer.package;
@@ -368,7 +369,7 @@ in {
 
                   if ! task_id=$(${heyComputer} ask --print-id --profile deep --suppress-token HEARTBEAT_OK "$prompt" 2>/dev/null) \
                     || ! [[ "$task_id" =~ ^[0-9]+$ ]]; then
-                    log_failure "$check" "failed to submit $check task to hey-computer."
+                    log_failure "$check" "failed to submit $check task to ${hcCopy.ai}."
                     return 1
                   fi
 
@@ -676,7 +677,7 @@ in {
                   fi
 
                   if ! daemon_ready; then
-                    log_failure "morning-digest" "hey-computer daemon is not ready; will retry on next tick."
+                    log_failure "morning-digest" "${hcCopy.ai} is not ready; will retry on next tick."
                     exit 1
                   fi
 
@@ -721,7 +722,7 @@ in {
                   fi
 
                   if ! daemon_ready; then
-                    log_failure "pre-daily" "hey-computer daemon is not ready before the 10:00 daily."
+                    log_failure "pre-daily" "${hcCopy.ai} is not ready before the 10:00 daily."
                     exit 1
                   fi
 
@@ -1559,7 +1560,7 @@ in {
                     exit 0
                   fi
                   if ! daemon_ready; then
-                    log_failure "tornqvist-monthly" "hey-computer daemon is not ready."
+                    log_failure "tornqvist-monthly" "${hcCopy.ai} is not ready."
                     exit 1
                   fi
                   base_prompt=$(cat ${tornqvistMonthlyPromptFile})
@@ -1634,7 +1635,7 @@ in {
                     exit 0
                   fi
                   if ! daemon_ready; then
-                    log_failure "pre-meeting" "hey-computer daemon is not ready."
+                    log_failure "pre-meeting" "${hcCopy.ai} is not ready."
                     exit 1
                   fi
                   base_prompt=$(cat ${preMeetingPromptFile})
@@ -1825,7 +1826,7 @@ in {
                   today=$(date +%Y-%m-%d)
                   payload=$(gather_evening_wrapup --date "$today" --trigger "manual")
                   if ! daemon_ready; then
-                    log_failure "evening-wrapup" "hey-computer daemon is not ready."
+                    log_failure "evening-wrapup" "${hcCopy.ai} is not ready."
                     exit 1
                   fi
                   base_prompt=$(cat ${eveningWrapupPromptFile})

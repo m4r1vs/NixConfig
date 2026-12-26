@@ -22,11 +22,12 @@ Keybindings (configured in `rofi-launch.nix`, avoiding `rofi.nix`'s global
   host,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   heyComputer = lib.getExe config.home-manager.users.${systemArgs.username}.programs.hey-computer.package;
   askThemeStr =
     if host.isDarwin
-    then ''entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}listview { enabled: false; }''
-    else ''entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'';
+    then ''entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}listview { enabled: false; }''
+    else ''entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'';
 in {
   rofi-hey-computer-history = helpers.mkScript {
     name = "rofi-hey-computer-history";
@@ -127,7 +128,7 @@ in {
           local reply_id="''${1:-}"
           HEY_COMPUTER_REPLY_TO="$reply_id" \
             HEY_COMPUTER_INTERRUPT="1" \
-            HEY_COMPUTER_PROMPT_PREFIX="Steer #''${reply_id}..." \
+            HEY_COMPUTER_PROMPT_PREFIX="Steer #''${reply_id}…" \
             nohup ${pkgs.rofi}/bin/rofi \
             -modi ask:${scripts.rofi-ask} \
             -show ask \
@@ -149,7 +150,7 @@ in {
               -kb-custom-4 "Alt+m" \
               -modi schedules:${scripts.rofi-hey-computer-schedules} \
               -show schedules \
-              -theme-str 'entry {placeholder:"Scheduled Actions...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}' \
+              -theme-str 'entry {placeholder:"${hcCopy.searchSchedulesPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}' \
               </dev/null >/dev/null 2>&1 &
           ''
         }
@@ -181,9 +182,9 @@ in {
 
           if [ -n "$prompt_text" ]; then
             printf '%s' "$prompt_text" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied prompt" "nix-mascot-with-clipboard"
+            notify_low "${hcCopy.app}" "Copied prompt" "nix-mascot-with-clipboard"
           else
-            notify_low "Ask Computer" "No prompt found" "nix-mascot-confused"
+            notify_low "${hcCopy.app}" "No prompt found" "nix-mascot-confused"
           fi
         }
 
@@ -193,9 +194,9 @@ in {
           if ans=$(${heyComputer} recall --id "$turn_id" --json 2>/dev/null | jq -r '.answer // ""' 2>/dev/null) \
             && [ -n "$ans" ]; then
             printf '%s' "$ans" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied answer" "nix-mascot-with-clipboard"
+            notify_low "${hcCopy.app}" "Copied answer" "nix-mascot-with-clipboard"
           else
-            notify_low "Ask Computer" "No answer to copy" "nix-mascot-confused"
+            notify_low "${hcCopy.app}" "No answer to copy" "nix-mascot-confused"
           fi
         }
 
@@ -212,7 +213,7 @@ in {
           fi
           if [ -n "$ref" ]; then
             printf '%s' "$ref" | ${helpers.clipboard.copy}
-            notify_low "Ask Computer" "Copied thread ID" "nix-mascot-with-clipboard"
+            notify_low "${hcCopy.app}" "Copied conversation ID" "nix-mascot-with-clipboard"
           fi
         }
 
@@ -235,14 +236,14 @@ in {
           printf '\000no-custom\037false\n'
           printf '\000keep-selection\037%s\n' "$keep_sel"
 
-          set_placeholder "Search history..."
+          set_placeholder "${hcCopy.searchConversationsPlaceholder}"
           if [ -n "$search_query" ]; then
             ${
           if host.isDarwin
           then ''set_message "Search: ''${search_query} (''${item_count} hits) • Enter open"''
           else ''set_message "Search: ''${search_query} (''${item_count} hits) • Enter open • Alt+r reply • Alt+i ID • Alt+m menu"''
         }
-            printf '󰌍  Clear search (back to recent chats)\000info\037clear-search\037meta\037clear back reset recent\n'
+            printf '󰌍  Clear search (back to recent conversations)\000info\037clear-search\037meta\037clear back reset recent chats conversations\n'
           elif [ "$active_count" -gt 0 ]; then
             ${
           if host.isDarwin
@@ -290,13 +291,13 @@ in {
                   end
                 ) as $el
               | (if ($el | length) > 0 then " \($el)" else "" end) as $el_tag
-              | clean("active thread \($st) \($prof) \($proj) #\($cid) #\($tid) \($full_req) \($status_tail) \($question_tail)") as $meta
+              | clean("active conversation thread \($st) needs input \($prof) \($proj) #\($cid) #\($tid) \($full_req) \($status_tail) \($question_tail)") as $meta
               | if $st == "needs_attention" then
-                  "󱚠  [needs reply\($el_tag)\($prof_tag)] \($proj_badge)#\($cid): \($title)\(if ($question_tail | length) > 0 then "  —  \($question_tail)" else "" end)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
+                  "󱚠  [${hcCopy.needsInputBadge}…\($el_tag)\($prof_tag)] \($proj_badge)#\($cid): \($title)\(if ($question_tail | length) > 0 then "  —  \($question_tail)" else "" end)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
                 elif $st == "queued" then
-                  "󰔟  [queued\($prof_tag)] \($proj_badge)#\($cid): \($title)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
+                  "󰔟  [queued…\($prof_tag)] \($proj_badge)#\($cid): \($title)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
                 else
-                  "󱚣  [running\($el_tag)\($prof_tag)] \($proj_badge)#\($cid): \($title)\(if ($status_tail | length) > 0 then "  —  \($status_tail)" else "" end)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
+                  "󱚣  [running…\($el_tag)\($prof_tag)] \($proj_badge)#\($cid): \($title)\(if ($status_tail | length) > 0 then "  —  \($status_tail)" else "" end)\u0000info\u001factive:\($cid):\($tid)\u001fmeta\u001f\($meta)"
                 end
             ' "$state_file" 2>/dev/null || true
           fi
@@ -365,8 +366,8 @@ in {
               | "\($icon)  \($time_prefix)\($proj_badge)\($title)\($tail)\($turn_badge)\u0000info\u001fchat:\($cid):\($tid)\u001fmeta\u001f\($meta)"
             ' "$state_file" 2>/dev/null || true
           elif [ "$active_count" -eq 0 ] && [ -z "$search_query" ]; then
-            printf '󰚩  Ask Computer…  (no conversations yet)\000info\037open-ask\n'
-            printf '󰔟  Scheduled Actions…\000info\037open-schedules\n'
+            printf '󰚩  ${hcCopy.askPlaceholder}  (no conversations yet)\000info\037open-ask\n'
+            printf '󰔟  ${hcCopy.schedules}…\000info\037open-schedules\n'
           fi
         }
 
@@ -387,15 +388,15 @@ in {
           printf '\000data\037active-menu:%s:%s\n' "$cid" "$tid"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Thread action..."
-          set_message "Thread #''${cid}''${title:+ • $title}"
+          set_placeholder "Conversation action…"
+          set_message "Conversation #''${cid}''${title:+ • $title}"
 
-          printf '󰕮  Open Live in Viewer\000info\037active-open:%s\n' "$tid"
+          printf '󰕮  ${hcCopy.openLiveInApp}\000info\037active-open:%s\n' "$tid"
           printf '󰑚  Reply (Queue Follow-up)\000info\037active-reply:%s\n' "$cid"
           printf '󱓞  Steer Now (Interrupt & Redirect)\000info\037active-steer:%s\n' "$cid"
-          printf '󰜺  Cancel Thread #%s\000info\037active-cancel:%s\n' "$cid" "$cid"
+          printf '󰜺  Cancel Conversation #%s\000info\037active-cancel:%s\n' "$cid" "$cid"
           printf '󰆏  Copy Prompt\000info\037active-copy-prompt:%s\n' "$tid"
-          printf '󰌷  Copy Thread ID\000info\037active-copy-id:%s:%s\n' "$cid" "$tid"
+          printf '󰌷  Copy Conversation ID\000info\037active-copy-id:%s:%s\n' "$cid" "$tid"
           printf '󰌍  Back\000info\037back\n'
         }
 
@@ -420,15 +421,15 @@ in {
           printf '\000data\037chat-menu:%s:%s\n' "$cid" "$turn_id"
           printf '\000no-custom\037true\n'
           printf '\000keep-selection\037false\n'
-          set_placeholder "Chat action..."
-          set_message "Chat ''${id_label}''${title:+ • $title}"
+          set_placeholder "Conversation action…"
+          set_message "Conversation ''${id_label}''${title:+ • $title}"
 
-          printf '󰕮  Open in Viewer\000info\037chat-open:%s\n' "$turn_id"
+          printf '󰕮  ${hcCopy.openInApp}\000info\037chat-open:%s\n' "$turn_id"
           printf '󰏫  Open & Focus Follow-up Composer\000info\037chat-composer:%s\n' "$turn_id"
-          printf '󰑚  Reply via Rofi Ask\000info\037chat-reply:%s\n' "$turn_id"
+          printf '󰑚  Quick Reply\000info\037chat-reply:%s\n' "$turn_id"
           printf '󰆏  Copy Answer\000info\037chat-copy-answer:%s\n' "$turn_id"
           printf '󰅍  Copy Prompt\000info\037chat-copy-prompt:%s\n' "$turn_id"
-          printf '󰌷  Copy Thread ID (%s)\000info\037chat-copy-id:%s:%s\n' "$id_label" "$cid" "$turn_id"
+          printf '󰌷  Copy Conversation ID (%s)\000info\037chat-copy-id:%s:%s\n' "$id_label" "$cid" "$turn_id"
           printf '󰌍  Back\000info\037back\n'
         }
 
@@ -506,7 +507,7 @@ in {
             cid="''${rest%%:*}"
             ${heyComputer} cancel --id "$cid" >/dev/null 2>&1 || true
             wake_watcher
-            notify_low "Ask Computer" "Cancelled thread"
+            notify_low "${hcCopy.app}" "Cancelled conversation"
             fetch_state ""
             render_main_menu "false"
             exit 0
@@ -616,7 +617,7 @@ in {
           cid="''${info#active-cancel:}"
           ${heyComputer} cancel --id "$cid" >/dev/null 2>&1 || true
           wake_watcher
-          notify_low "Ask Computer" "Cancelled thread"
+          notify_low "${hcCopy.app}" "Cancelled conversation"
           fetch_state ""
           render_main_menu "false"
           exit 0

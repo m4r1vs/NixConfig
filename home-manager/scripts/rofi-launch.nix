@@ -8,6 +8,7 @@
   systemArgs,
   ...
 }: let
+  hcCopy = helpers.heyComputerCopy;
   hmCfg = config.home-manager.users.${systemArgs.username};
   hasHeyComputer = hmCfg.programs.configured.hey-computer.enable or false;
   hasHeyComputerLinux = (!host.isDarwin) && hasHeyComputer;
@@ -326,17 +327,17 @@ in {
                         single_name=$(${pkgs.coreutils}/bin/basename -- "''${targets[0]}")
                         if [ -d "''${targets[0]}" ]; then
                           if [ "$single_name" = "/" ]; then
-                            export HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about /..."
+                            export HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about /…"
                           else
-                            export HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about ''${single_name}/..."
+                            export HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${single_name}/…"
                           fi
                         else
-                          export HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about ''${single_name}..."
+                          export HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${single_name}…"
                         fi
                       elif [ "$need_manifest" -eq 0 ]; then
-                        export HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about ''${#targets[@]} files..."
+                        export HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${#targets[@]} files…"
                       else
-                        export HEY_COMPUTER_PROMPT_PREFIX="Ask Computer about ''${#targets[@]} selected items..."
+                        export HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${#targets[@]} selected items…"
                       fi
                     fi
                   fi
@@ -348,30 +349,30 @@ in {
             ${
             if host.isDarwin
             then ''
-              ask_theme='entry {placeholder:"Ask Computer...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
+              ask_theme='entry {placeholder:"${hcCopy.askPlaceholder}";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}'
               if [ -z "''${HEY_COMPUTER_DEFAULT_PROMPT:-}" ]; then
                 ask_theme="$ask_theme listview { enabled: false; }"
               fi
               HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "$ask_theme"
             ''
             else ''
-              HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"Ask Computer...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
+              HEY_COMPUTER_REPLY_TO="$reply_to" ${pkgs.rofi}/bin/rofi -modi ask:${scripts.rofi-ask} -show ask -theme-str "entry {placeholder:\"${hcCopy.askPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
             ''
           }
             ;;
           history | tasks)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"Ask Computer History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history -theme-str "entry {placeholder:\"${hcCopy.searchConversationsPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
         ''}
           ${lib.optionalString hasHeyComputerLinux ''
           schedules)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+p" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi schedules:${scripts.rofi-hey-computer-schedules} -show schedules -theme-str "entry {placeholder:\"Scheduled Actions...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+p" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -modi schedules:${scripts.rofi-hey-computer-schedules} -show schedules -theme-str "entry {placeholder:\"${hcCopy.searchSchedulesPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
           projects)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+o" -kb-custom-3 "Alt+p" -kb-custom-4 "Alt+a" -kb-custom-5 "Alt+m" -modi projects:${scripts.rofi-hey-computer-projects} -show projects -theme-str "entry {placeholder:\"Ask Computer Projects...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+o" -kb-custom-3 "Alt+p" -kb-custom-4 "Alt+a" -kb-custom-5 "Alt+m" -modi projects:${scripts.rofi-hey-computer-projects} -show projects -theme-str "entry {placeholder:\"${hcCopy.searchProjectsPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
           coding-history | coding)
-            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+c" -kb-custom-2 "Alt+m" -modi coding:${scripts.rofi-coding-history} -show coding -theme-str "entry {placeholder:\"Ask Computer Coding History...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
+            ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+c" -kb-custom-2 "Alt+m" -modi coding:${scripts.rofi-coding-history} -show coding -theme-str "entry {placeholder:\"${hcCopy.searchCodingPlaceholder}\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"
             ;;
         ''}
           ${lib.optionalString hasHeyComputerDarwin ''

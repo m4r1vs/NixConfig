@@ -1,6 +1,6 @@
 /*
-One-click false-positive recovery for npu-dictate "Hey Puter" wakeword detection
-(launched from Rofi drun via the "Finetune Wakeword Model after false-positive"
+One-click false-positive recovery for npu-dictate "Hey Puter" wake word detection
+(launched from Rofi drun via the "Finetune Wake Word Model after false positive"
 XDG desktop entry).
 
 Automatically ingests all unconsumed dropped/cancelled trigger clips from
@@ -55,8 +55,8 @@ in {
             -h string:synchronous:wakeword-finetune \
             --urgency=low \
             --expire-time=0 \
-            "Wakeword Finetune" \
-            "Training...
+            "Wake Word Finetune" \
+            "Training…
         $1" || true
         }
 
@@ -67,7 +67,7 @@ in {
             -h string:synchronous:wakeword-finetune \
             --urgency=normal \
             --expire-time=8000 \
-            "Wakeword Model Updated" \
+            "Wake Word Model Updated" \
             "$1" || true
           ${helpers.playSound "clipboard"}
         }
@@ -79,13 +79,13 @@ in {
             -h string:synchronous:wakeword-finetune \
             --urgency=critical \
             --expire-time=10000 \
-            "Wakeword Finetune Failed" \
+            "Wake Word Finetune Failed" \
             "$1" || true
         }
 
         exec 9>"$lock_file"
         if ! flock -n 9; then
-          notify_error "Another wakeword fine-tune is already running."
+          notify_error "Another wake word fine-tune is already running."
           exit 1
         fi
 
@@ -160,7 +160,7 @@ in {
             exit 1
           fi
         else
-          notify_error "No recent wakeword trigger clip found in $recent_dir."
+          notify_error "No recent wake word trigger clip found in $recent_dir."
           exit 1
         fi
 
@@ -193,16 +193,16 @@ in {
         PYTHONUNBUFFERED=1 ${npuDictate} wake enroll --finetune-only --heads-only --mode auto 2>&1 | tee "$log_file" | while IFS= read -r line; do
           case "$line" in
             Loaded*user-neg\ windows*)
-              notify_progress "Extracted negative features..."
+              notify_progress "Extracted negative features…"
               ;;
             *\[hey_puter\]*)
-              notify_progress "Training hey_puter HybridWakeHead..."
+              notify_progress "Training hey_puter HybridWakeHead…"
               ;;
             *Trained\ hey_puter.onnx*)
-              notify_progress "Finished hey_puter; reloading daemon..."
+              notify_progress "Finished hey_puter; reloading daemon…"
               ;;
             Daemon\ reload\ response:*)
-              notify_progress "Daemon reloaded; encrypting model..."
+              notify_progress "Daemon reloaded; encrypting model…"
               ;;
           esac
         done
@@ -215,14 +215,14 @@ in {
           exit "$train_rc"
         fi
 
-        notify_progress "Encrypting hey_puter model into NixConfig..."
+        notify_progress "Encrypting hey_puter model into NixConfig…"
         if ! ${scripts.publish-wakeword-secrets} --models >>"$log_file" 2>&1; then
           err_tail="$(tail -n 3 "$log_file" | tr '\n' ' ')"
           notify_error "Failed to encrypt model: $err_tail"
           exit 1
         fi
 
-        notify_progress "Committing updated model to NixConfig..."
+        notify_progress "Committing updated model to NixConfig…"
         git -C "$flake_path" add -- secrets/npu-dictate-hey-puter.onnx.age >>"$log_file" 2>&1 || true
         if ! git -C "$flake_path" commit --only \
           -m "npu-dictate: update hey_puter wakeword model after false positive" \
