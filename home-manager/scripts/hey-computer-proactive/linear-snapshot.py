@@ -353,7 +353,9 @@ def format_kv(diff: dict) -> str:
 
     def _fmt_id(it: dict) -> str:
         url = (it.get("url") or "").strip()
-        return f"[{it['id']}]({url})" if url else it["id"]
+        if url.startswith(("http://", "https://")) and not any(c.isspace() or c in "()<>" for c in url):
+            return f"[{it['id']}]({url})"
+        return it["id"]
 
     lines.append("linear_changes:")
     any_change = False
@@ -425,6 +427,13 @@ def main() -> int:
         return 2
 
     raw_issues = parsed.get("issues") if isinstance(parsed, dict) else parsed
+    if isinstance(parsed, dict):
+        complete_val = parsed.get("complete")
+        if (complete_val is not None and complete_val is not True) or parsed.get("error"):
+            reason = str(parsed.get("error") or "incomplete fetch")
+            print("linear_diff_status: partial_input")
+            print(f"linear_diff_reason: {reason}")
+            return 2
     if not isinstance(raw_issues, list):
         print("linear_diff_status: invalid_schema", file=sys.stderr)
         return 2
@@ -434,6 +443,25 @@ def main() -> int:
         norm = _normalize_issue(item)
         if norm:
             today_issues.append(norm)
+
+    if isinstance(parsed, dict):
+        expected = parsed.get("expected_count")
+        if isinstance(expected, int) and not isinstance(expected, bool) and expected != len(today_issues):
+            print("linear_diff_status: partial_input")
+            print(f"linear_diff_reason: expected_count {expected} != parsed {len(today_issues)}")
+            return 2
+
+    confirm_empty = isinstance(parsed, dict) and bool(parsed.get("confirm_empty"))
+    today_open = sum(1 for it in today_issues if not _is_done_state(it["state"]))
+    prev_open = sum(
+        1
+        for p in ((baseline or {}).get("issues") or [])
+        if isinstance(p, dict) and not _is_done_state(str(p.get("state") or ""))
+    )
+    if prev_open >= 3 and today_open == 0 and not confirm_empty:
+        print("linear_diff_status: partial_input")
+        print(f"linear_diff_reason: unexpected drop from {prev_open} open issues to 0 without confirm_empty")
+        return 2
 
     diff = compute_diff(today_issues, baseline, baseline_date, target_date)
 

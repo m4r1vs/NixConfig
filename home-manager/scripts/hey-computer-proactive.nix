@@ -1370,7 +1370,7 @@ in {
                 collect_linear_baseline_block() {
                   local target_date="''${1:-$(date +%Y-%m-%d)}"
                   local workday_status="''${2:-day_off}"
-                  if [ "$workday_status" != "workday" ]; then
+                  if [ "$workday_status" = "day_off" ]; then
                     return 0
                   fi
                   local db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
