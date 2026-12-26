@@ -122,6 +122,8 @@ All overlays live in `nixpkgs.nix`, with custom derivations and app patchers spl
 
 `makeTheme.nix` maps primary/secondary color names to hex/RGB; each host picks its pair in `flake.nix` and modules read colors from `systemArgs.theme`. Runtime palette switching (dark/light, per-wallpaper) is handled by the `custom-wallpaper-theme` script writing `~/.theme/palette.json`.
 
+The rofi views on Linux are moving to Material 3 Expressive (launcher, emoji and wallpaper picker so far). `home-manager/rofi/views.nix` holds one theme per view and the limits of rofi to know about; scripts open one with `helpers.rofiView "<name>"`, which sets the array `rofi_view` to rofi's arguments, with as many rows as fit the monitor. `scripts.rofi-theme` writes their colors (matugen, from `palette.json`) and shapes (`home-manager/rofi/shapes.py`) to `~/.theme/rofi/m3`. The other views still use `style.rasi` and the blur of the `rofi` layer rule in `modules/hyprland.nix`; remove both with the last of them.
+
 ### NeoVim
 
 Plugins are managed by lazy.nvim, not nixpkgs; the lazy lockfile is tracked in `home-manager/modules/neovim/nvim/` so plugin updates show up in git.

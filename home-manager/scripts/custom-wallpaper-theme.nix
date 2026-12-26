@@ -3,6 +3,7 @@
   host,
   pkgs,
   lib,
+  scripts,
   systemArgs,
   ...
 }: {
@@ -247,6 +248,8 @@
         bash
         */
         ''
+          ${scripts.rofi-theme} || true
+
           mkdir -p "$HOME/.theme/waybar"
           echo "@define-color primary-color $PRIMARY_COLOR_HEX;@define-color secondary-color $SECONDARY_COLOR_HEX;" > "$HOME/.theme/waybar/colors.css"
           ${helpers.waybarSignal "SIGUSR2"}

@@ -844,8 +844,12 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     else {};
   lgModes = hmCfg.programs.configured.hyprland.lgUltragear.modes or {};
   lgUltragear = import ./lgUltragear.nix ({inherit lib;} // lib.optionalAttrs (lgModes != {}) {modes = lgModes;});
+
+  # Themes of the rofi views on Linux, see there
+  rofi = import ./rofi/views.nix {inherit pkgs lib;};
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
+  inherit (rofi) rofiViews rofiView rofiShapes;
   inherit rofiPlaceholder rofiIcons rofiHintSpan rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

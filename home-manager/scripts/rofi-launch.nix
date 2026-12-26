@@ -21,7 +21,7 @@
     hmCfg.programs.configured.remarkable.enable or false;
   hasBrowserIntegration =
     hmCfg.programs.configured.browser-integration.enable or false;
-  # Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
+  # On macOS. Join with newlines: rofi's .rasi lexer matches double-quoted strings greedily
   # on a single line, so two quoted strings on one line swallow everything between them.
   emojiThemeStr = lib.concatStringsSep "\n" [
     ''window { fullscreen: true; padding: 0px; orientation: vertical; children: [ dummy-top, center-row, dummy-bottom ]; }''
@@ -38,6 +38,22 @@
   ];
   # rofi draws the icons of menu rows as part of the text (helpers.rofiRows)
   rowIcons = lib.optionalString (!host.isDarwin) "element-icon{enabled:false;}icon-current-entry{enabled:false;}";
+  search =
+    if host.isDarwin
+    then ''${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"''
+    else ''
+      ${helpers.rofiView "launcher"}
+      ${pkgs.rofi}/bin/rofi "''${rofi_view[@]}" -combi-modi search:${scripts.rofi-search},drun -show combi -eh 2 \
+        -combi-display-format "{text}" \
+        -drun-display-format "{name}[&#10;<span size='12pt' weight='regular' alpha='75%'>{generic}</span>]"
+    '';
+  emojiArgs =
+    if host.isDarwin
+    then "emoji_args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"}"
+    else ''
+      ${helpers.rofiView "emoji"}
+      emoji_args="''${rofi_view[*]@Q}"
+    '';
 in {
   rofi-launch = helpers.mkScript {
     name = "rofi-launch";
@@ -50,7 +66,7 @@ in {
             exec ${scripts.rofi-ssh}
             ;;
           search)
-            ${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"
+            ${search}
             ;;
           emoji)
             # Use --action print on both Darwin and Linux instead of rofimoji's
@@ -60,8 +76,9 @@ in {
             # before async Wayland pastes read it. Leaving the picked emoji on the
             # clipboard matches Darwin and rofi-cliphist (previous entry stays in
             # cliphist history).
+            ${emojiArgs}
             picked=$(${pkgs.rofimoji}/bin/rofimoji \
-              --selector-args=${lib.escapeShellArg "-theme-str '${emojiThemeStr}'"} \
+              --selector-args="$emoji_args" \
               --hidden-descriptions \
               --action print \
               --prompt "" \

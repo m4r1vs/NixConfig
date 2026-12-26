@@ -336,80 +336,87 @@ in {
       };
     }))
     (mkIf host.isDesktop {
-      home.file = let
-        darkPlaceholder = "#b5afa7";
-        lightPlaceholder = "#121212";
-      in {
-        ".theme/rofi/dark.rasi".text =
-          /*
-          rasi
-          */
-          ''
-            mainbox {
-              background-color: transparent;
-            }
-            window {
-              background-color: rgba(0, 0, 0, 0.38);
-            }
-            entry {
-              text-color: #EFE7DD;
-              placeholder-color: ${darkPlaceholder};
-            }
-            textbox {
-              text-color: ${darkPlaceholder};
-            }
-            element {
-              text-color: #EFE7DD;
-            }
-            element selected {
-              background-color: @secondary;
-              border-radius: 5px;
-            }
-          '';
-        ".theme/rofi/light.rasi".text =
-          /*
-          rasi
-          */
-          ''
-            mainbox {
-              background-color: transparent;
-            }
-            window {
-              background-color: rgba(245, 230, 204, 0.45);
-            }
-            entry {
-              text-color: #000000;
-              placeholder-color: ${lightPlaceholder};
-            }
-            textbox {
-              text-color: ${lightPlaceholder};
-            }
-            element {
-              text-color: #000000;
-            }
-            element selected {
-              background-color: @primary;
-              border-radius: 5px;
-            }
-          '';
+      home = {
+        file = let
+          darkPlaceholder = "#b5afa7";
+          lightPlaceholder = "#121212";
+        in {
+          ".theme/rofi/dark.rasi".text =
+            /*
+            rasi
+            */
+            ''
+              mainbox {
+                background-color: transparent;
+              }
+              window {
+                background-color: rgba(0, 0, 0, 0.38);
+              }
+              entry {
+                text-color: #EFE7DD;
+                placeholder-color: ${darkPlaceholder};
+              }
+              textbox {
+                text-color: ${darkPlaceholder};
+              }
+              element {
+                text-color: #EFE7DD;
+              }
+              element selected {
+                background-color: @secondary;
+                border-radius: 5px;
+              }
+            '';
+          ".theme/rofi/light.rasi".text =
+            /*
+            rasi
+            */
+            ''
+              mainbox {
+                background-color: transparent;
+              }
+              window {
+                background-color: rgba(245, 230, 204, 0.45);
+              }
+              entry {
+                text-color: #000000;
+                placeholder-color: ${lightPlaceholder};
+              }
+              textbox {
+                text-color: ${lightPlaceholder};
+              }
+              element {
+                text-color: #000000;
+              }
+              element selected {
+                background-color: @primary;
+                border-radius: 5px;
+              }
+            '';
+        };
+        # Heal stale hard-linked store symlinks created by older custom-dark-light-theme (`ln -f`)
+        activation.fixRofiCurrentThemeLink = lib.hm.dag.entryAfter ["writeBoundary"] ''
+          rofi_current="$HOME/.theme/rofi/current.rasi"
+          if [ -L "$rofi_current" ]; then
+            target="$(readlink "$rofi_current" || true)"
+            case "$target" in
+              /nix/store/*)
+                mode="$(cat "$HOME/.theme/mode" 2>/dev/null || echo dark)"
+                case "$mode" in
+                  light) mode="light" ;;
+                  *) mode="dark" ;;
+                esac
+                run ln -sfn "$HOME/.theme/rofi/$mode.rasi" "$rofi_current"
+                ;;
+            esac
+          fi
+        '';
+        # Colors and shapes of the views in rofi/views.nix. On every activation, as
+        # an update can bring new ones; custom-wallpaper-theme writes them otherwise
+        activation.rofiTheme = lib.hm.dag.entryAfter ["writeBoundary" "initTheme"] ''
+          run ${scripts.rofi-theme} || true
+        '';
       };
-      # Heal stale hard-linked store symlinks created by older custom-dark-light-theme (`ln -f`)
-      home.activation.fixRofiCurrentThemeLink = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        rofi_current="$HOME/.theme/rofi/current.rasi"
-        if [ -L "$rofi_current" ]; then
-          target="$(readlink "$rofi_current" || true)"
-          case "$target" in
-            /nix/store/*)
-              mode="$(cat "$HOME/.theme/mode" 2>/dev/null || echo dark)"
-              case "$mode" in
-                light) mode="light" ;;
-                *) mode="dark" ;;
-              esac
-              run ln -sfn "$HOME/.theme/rofi/$mode.rasi" "$rofi_current"
-              ;;
-          esac
-        fi
-      '';
       xdg.desktopEntries = {
         rofi = {
           name = "Rofi";
