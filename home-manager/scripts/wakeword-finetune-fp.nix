@@ -40,6 +40,8 @@ in {
         exit 1
       ''
       else ''
+        ${helpers.rofiRows}
+
         runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
         recent_dir="$runtime_dir/npu-dictate/recent-triggers"
         data_dir="''${XDG_DATA_HOME:-$HOME/.local/share}/npu-dictate"
@@ -127,38 +129,33 @@ in {
         if [ "''${#auto_fps[@]}" -gt 0 ]; then
           selected_fps=("''${auto_fps[@]}")
         elif [ "''${#ambiguous_clips[@]}" -gt 0 ]; then
-          menu_lines=()
-          total_amb="''${#ambiguous_clips[@]}"
-          for (( idx = total_amb - 1; idx >= 0; idx-- )); do
-            f="''${ambiguous_clips[$idx]}"
-            stem="$(basename "$f" .wav)"
-            meta_json="$recent_dir/$stem.json"
-            line_desc="$stem"
-            if [ -f "$meta_json" ]; then
-              ts_s="$(jq -r 'if .ts_ms then ((.ts_ms / 1000) | floor | tostring) else "" end' "$meta_json" 2>/dev/null || true)"
-              time_str=""
-              if [ -n "$ts_s" ]; then
-                time_str="$(date -d "@$ts_s" '+%H:%M:%S' 2>/dev/null || true)"
-              fi
-              head_name="$(jq -r '.head // "wake"' "$meta_json" 2>/dev/null || printf 'wake')"
-              outcome="$(jq -r '.outcome // "unknown"' "$meta_json" 2>/dev/null || printf 'unknown')"
-              score="$(jq -r 'if .wake_score then ((.wake_score * 100 | round) / 100 | tostring) else "?" end' "$meta_json" 2>/dev/null || printf '?')"
-              tx="$(jq -r '(.transcript // "(no transcript)") | gsub("[[:cntrl:]]+"; " ")' "$meta_json" 2>/dev/null || printf '(no transcript)')"
-              line_desc="''${time_str:+$time_str }[$outcome] $head_name ($score) — $tx"
-            fi
-            menu_lines+=("$idx: $line_desc")
+          # The newest first
+          newest=()
+          for (( idx = ''${#ambiguous_clips[@]} - 1; idx >= 0; idx-- )); do
+            newest+=("''${ambiguous_clips[$idx]}")
           done
-          choice="$(printf '%s\n' "''${menu_lines[@]}" | rofi -dmenu -i -p "Pick false-positive trigger" || true)"
-          if [ -z "$choice" ]; then
+          ${helpers.rofiView "wakeword"}
+          choice="$(
+            for f in "''${newest[@]}"; do
+              stem="$(basename "$f" .wav)"
+              about=("$stem" "")
+              if [ -f "$recent_dir/$stem.json" ]; then
+                mapfile -t about < <(jq -r '
+                  (.transcript // "(no transcript)" | gsub("[[:cntrl:]]+"; " ")),
+                  ([
+                    (if .ts_ms then .ts_ms / 1000 | floor | strflocaltime("%H:%M:%S") else empty end),
+                    (.outcome // "unknown"),
+                    "\(.head // "wake") \(if .wake_score then .wake_score * 100 | round / 100 else "?" end)"
+                  ] | join(" · "))
+                ' "$recent_dir/$stem.json" 2>/dev/null || true)
+              fi
+              rofi_row voice "''${about[0]:-$stem}" "''${about[1]:-}"
+            done | rofi -dmenu -i -no-custom -format i "''${rofi_view[@]}" || true
+          )"
+          if ! [[ "$choice" =~ ^[0-9]+$ ]]; then
             exit 0
           fi
-          sel_idx="''${choice%%:*}"
-          if [[ "$sel_idx" =~ ^[0-9]+$ ]] && [ "$sel_idx" -lt "''${#ambiguous_clips[@]}" ]; then
-            selected_fps=("''${ambiguous_clips[$sel_idx]}")
-          else
-            notify_error "Invalid trigger selection."
-            exit 1
-          fi
+          selected_fps=("''${newest[$choice]}")
         else
           notify_error "No recent wake word trigger clip found in $recent_dir."
           exit 1
