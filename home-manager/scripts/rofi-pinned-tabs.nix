@@ -17,22 +17,16 @@
     '')
     resolvedBrowsers;
 
-  fallbackIcon =
-    if host.isDarwin
-    then "globe"
-    else "web-browser";
+  fallbackIcon = "globe";
 
   rofiFlags =
     if host.isDarwin
     then ''-dmenu -i -format i -show-icons -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"''
-    else ''-dmenu -i -format i -markup-rows -show-icons -matching fuzzy -sort -sorting-method fzf-v2 -p "Pinned Tabs" -theme-str "entry {placeholder: \"Jump to Pinned Tab...\";padding: 10 10 0 4;}"'';
+    else ''-dmenu -i -format i -show-icons -matching fuzzy -sort -sorting-method fzf-v2 "''${rofi_view[@]}"'';
 
-  # On Linux, Rofi 2.x supports `\0display\x1f`, letting us:
-  # 1. Keep raw Pango `<span ...>` markup out of the matchable text (so queries never match markup tags).
-  # 2. Prefix the displayed URL with U+2060 (Word Joiner, non-whitespace) so `fzf-v2` gives tab-name
-  #    word starts `bonusBoundaryWhite` (10) while URL matches get `bonusBoundary` (8) / `Delimiter` (9),
-  #    ensuring tab-name matches strictly outrank URL matches regardless of URL length.
-  # DarwinShims shows the URL as a hint on the right instead.
+  # The URL is only in `meta`, so tabs are found by it but ranked by their name.
+  # rofi shows the site and the space of the tab below the name, DarwinShims the
+  # URL on the right.
   jqRowExpr =
     if host.isDarwin
     then ''
@@ -41,11 +35,11 @@
         + (if $url_clean != "" then "\u001fmeta\u001f" + $url_clean else "" end)
     ''
     else ''
-      | (
-          ($name | esc)
-          + (if $url_short != "" then " <span weight=\u0027regular\u0027 size=\u0027small\u0027 alpha=\u002755%\u0027> \u2060" + ($url_short | esc) + "</span>" else "" end)
-        ) as $disp
-      | $name + "\u0000display\u001f" + $disp + "\u001ficon\u001f" + $icon + (if $url_clean != "" then "\u001fmeta\u001f" + $url_clean else "" end)
+      | ([$url_short | sub("/.*$"; "")] + [.spaceName // "" | clean | select(. != "Pinned")] | map(select(. != "")) | join("  ·  ")) as $where
+      | (if $name == "" then "Untitled" else $name end) 
+        + (if $icon_path != "" then "\u0000icon\u001f" + $icon else "\u0000glyph\u001f${helpers.rofiIcons.web.glyph}" end)
+        + (if $where != "" then "\u001fhint\u001f" + $where else "" end)
+        + (if $url_clean != "" then "\u001fmeta\u001f" + $url_clean else "" end)
     '';
 
   focusBrowserSnippet =
@@ -191,12 +185,13 @@ in {
 
           # Render rows directly to disk so bash never strips NUL (\0) row delimiters.
           jq -r --arg fallback ${lib.escapeShellArg fallbackIcon} '
-            def esc:
-              tostring
-              | gsub("&"; "&amp;")
-              | gsub("<"; "&lt;")
-              | gsub(">"; "&gt;")
-              | gsub("\""; "&quot;");
+            ${lib.optionalString host.isDarwin ''
+          def esc:
+            tostring
+            | gsub("&"; "&amp;")
+            | gsub("<"; "&lt;")
+            | gsub(">"; "&gt;")
+            | gsub("\""; "&quot;");''}
             def clean:
               tostring | gsub("[\u0000-\u001f\r\n]+"; " ") | gsub("  +"; " ") | gsub("^ +| +$"; "");
             def strip_url:
@@ -262,6 +257,7 @@ in {
         # Snapshot refs in memory (<1ms, zero forks) before Rofi runs.
         mapfile -t refs <"$cache_refs"
 
+        ${lib.optionalString (!host.isDarwin) (helpers.rofiView "pins")}
         choice_idx=$(
           ${pkgs.rofi}/bin/rofi ${rofiFlags} <"$cache_rows" || true
         )
