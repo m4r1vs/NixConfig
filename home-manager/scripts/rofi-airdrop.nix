@@ -1,6 +1,7 @@
 {
   pkgs,
   helpers,
+  lib,
   scripts,
   systemArgs,
   ...
@@ -8,6 +9,22 @@
   controller = pkgs.writers.writePython3 "rofi-airdrop-ctl" {
     flakeIgnore = ["E501" "W503"];
   } (builtins.readFile ./rofi-airdrop/controller.py);
+
+  # rofi-airdrop-view VIEW ARGUMENTS…: rofi with one of our views, measured for
+  # the monitor that is focused now
+  openView = helpers.mkScript {
+    name = "rofi-airdrop-view";
+    text = ''
+      case "$1" in
+        ${lib.concatMapStrings (view: ''
+        ${view})
+          ${helpers.rofiView view}
+          ;;
+      '') ["airdrop" "airdrop-target" "airdrop-target-wide" "airdrop-name" "airdrop-url"]}
+      esac
+      exec ${pkgs.rofi}/bin/rofi "''${rofi_view[@]}" "''${@:2}"
+    '';
+  };
 in {
   rofi-airdrop = helpers.mkScript {
     name = "rofi-airdrop";
@@ -18,7 +35,8 @@ in {
       export ROFI_AIRDROP_ICON_SENDING="nix-mascot-sending"
       export ROFI_AIRDROP_ICON_CONFUSED="nix-mascot-confused"
       export ROFI_AIRDROP_ICON_PANICKED="nix-mascot-panicked"
-      export ROFI_AIRDROP_ROFI="${pkgs.rofi}/bin/rofi"
+      export ROFI_AIRDROP_ROFI="${openView}"
+      export ROFI_AIRDROP_ICONS=${lib.escapeShellArg (builtins.toJSON (lib.mapAttrs (_: icon: icon.glyph) helpers.rofiIcons))}
       export ROFI_AIRDROP_GHOSTTY="${pkgs.ghostty}/bin/ghostty"
       export ROFI_AIRDROP_YAZI="${pkgs.yazi}/bin/yazi"
       export ROFI_AIRDROP_WL_COPY="${pkgs.wl-clipboard}/bin/wl-copy"

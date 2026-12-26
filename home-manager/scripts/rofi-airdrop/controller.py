@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 
 PROMPT_MARKER = "accept? [y/N] "
@@ -33,6 +33,7 @@ def get_bins() -> Dict[str, str]:
         "icon_sending": os.environ.get("ROFI_AIRDROP_ICON_SENDING", ""),
         "icon_confused": os.environ.get("ROFI_AIRDROP_ICON_CONFUSED", ""),
         "icon_panicked": os.environ.get("ROFI_AIRDROP_ICON_PANICKED", ""),
+        # Takes one of our views before the arguments of rofi
         "rofi": _bin("ROFI_AIRDROP_ROFI", "rofi"),
         "ghostty": _bin("ROFI_AIRDROP_GHOSTTY", "ghostty"),
         "yazi": _bin("ROFI_AIRDROP_YAZI", "yazi"),
@@ -795,40 +796,44 @@ def pick_files_with_yazi(start_dir: Optional[Path] = None) -> List[Path]:
         chooser_path.unlink(missing_ok=True)
 
 
-def run_rofi(
-    options: List[str],
-    prompt: str,
-    *,
-    mesg: str = "",
-    placeholder: str = "Select an action...",
-    width: str = "34em",
-    allow_empty_list: bool = False,
-) -> Optional[str]:
-    bins = get_bins()
-    lines = max(1, min(len(options), 10))
-    theme_parts = [
-        f'entry {{ placeholder: "{placeholder}"; }}',
-        f"window {{ width: {width}; }}",
-    ]
-    if allow_empty_list and not options:
-        theme_parts.append("listview { enabled: false; }")
-    else:
-        theme_parts.append(f"listview {{ lines: {lines}; }}")
-    cmd = [
-        bins["rofi"],
-        "-dmenu",
-        "-i",
-        "-p",
-        prompt,
-        "-theme-str",
-        "\n".join(theme_parts),
-    ]
-    if mesg:
-        cmd.extend(["-mesg", mesg])
+def _plain(text: str) -> str:
+    """One line for rofi: a nearby device can have any name."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
+
+
+class Row(NamedTuple):
+    """A row of a menu. `icon` is a name of `rofiIcons` in scriptLib.nix."""
+
+    icon: str
+    text: str
+    hint: str = ""
+    # Green for what is on, and another color for what is not a device
+    active: bool = False
+    urgent: bool = False
+
+    def line(self) -> str:
+        """The same as `rofi_row` prints there."""
+        icons = json.loads(os.environ.get("ROFI_AIRDROP_ICONS") or "{}")
+        options = {
+            "glyph": icons.get(self.icon, ""),
+            "hint": _plain(self.hint),
+            "active": "true" if self.active else "",
+            "urgent": "true" if self.urgent else "",
+        }
+        return _plain(self.text) + "\0" + "\x1f".join(f"{key}\x1f{value}" for key, value in options.items() if value)
+
+
+def run_rofi(view: str, status: str = "", *args: str, rows: Sequence[Row] = ()) -> Optional[str]:
+    """What rofi prints, or None if it was cancelled.
+
+    `view` is one of home-manager/rofi/views/airdrop.nix, and `status` the text
+    on the right of its search field.
+    """
+    cmd = [get_bins()["rofi"], view, "-dmenu", "-i", "-p", _plain(status), *args]
     try:
         res = subprocess.run(
             cmd,
-            input="\n".join(options),
+            input="\n".join(row.line() for row in rows),
             capture_output=True,
             text=True,
             check=False,
@@ -837,8 +842,16 @@ def run_rofi(
         return None
     if res.returncode != 0:
         return None
-    chosen = res.stdout.strip()
-    return chosen or None
+    return res.stdout.strip() or None
+
+
+def run_menu(view: str, rows: Sequence[Row], status: str) -> Tuple[Optional[int], str]:
+    """The index of the chosen row, or None and the typed text if no row matches."""
+    chosen = run_rofi(view, status, "-format", "i f", rows=rows)
+    index, _, typed = (chosen or "").partition(" ")
+    if index.isdecimal() and int(index) < len(rows):
+        return int(index), typed
+    return None, typed.strip()
 
 
 def _spawn_detached_self(args: List[str]) -> subprocess.Popen:
@@ -1257,6 +1270,16 @@ def browse_devices(cfg: AirdropConfig, seconds: int = 8) -> List[DiscoveredDevic
     return parse_browse_output(res.stdout)
 
 
+def device_rows(devices: List[DiscoveredDevice]) -> List[Row]:
+    """The instance only tells devices of the same name apart."""
+    names = [d.name for d in devices]
+    return [Row("apple", d.name, d.instance if names.count(d.name) > 1 else "") for d in devices]
+
+
+def target_view(rows: Sequence[Row]) -> str:
+    return "airdrop-target" if len(rows) <= 6 else "airdrop-target-wide"
+
+
 def choose_target_and_send(
     cfg: AirdropConfig,
     *,
@@ -1277,58 +1300,35 @@ def choose_target_and_send(
         target = preselected_target
         while target is None:
             devices = browse_devices(cfg, seconds=8)
-            entry_map: Dict[str, str] = {}
-            options: List[str] = []
-
-            found_norms = {normalize_sender_name(d.name) for d in devices}
-            for dev in devices:
-                label = f"󰀵  {dev.name}  ({dev.instance})"
-                options.append(label)
-                entry_map[label] = dev.name
+            rows = device_rows(devices)
+            names = [d.name for d in devices]
 
             # Offer direct fallback for configured primary MacBook even if asleep during browse
             primary_name = cfg.auto_accept_from[0] if cfg.auto_accept_from else "Marius' NixBook"
-            if normalize_sender_name(primary_name) not in found_norms:
-                direct_label = f"󰌢  {primary_name} (direct)"
-                options.append(direct_label)
-                entry_map[direct_label] = primary_name
+            if normalize_sender_name(primary_name) not in {normalize_sender_name(n) for n in names}:
+                rows.append(Row("laptop", primary_name, "Direct"))
+                names.append(primary_name)
 
-            rescan_label = "󰑐  Rescan (8s)"
-            manual_label = "󰌌  Enter Device Name..."
-            options.extend([rescan_label, manual_label])
+            rows.append(Row("refresh", "Scan again", urgent=True))
+            rows.append(Row("typed", "Type a name", urgent=True))
 
             if files:
                 item_desc = files[0].name if len(files) == 1 else f"{len(files)} files"
             else:
                 item_desc = urls[0]
-            mesg = (
-                f"Found {len(devices)} device(s) • Sending {item_desc}"
-                if devices
-                else f"No devices answered scan • Sending {item_desc}"
-            )
-            chosen = run_rofi(
-                options,
-                "AirDrop Target",
-                mesg=mesg,
-                placeholder="Choose AirDrop receiver...",
-            )
-            if not chosen:
-                return 0
-            if chosen == rescan_label:
-                continue
-            if chosen == manual_label:
-                manual = run_rofi(
-                    [],
-                    "Device Name",
-                    placeholder="e.g. Marius' NixBook",
-                    width="26em",
-                    allow_empty_list=True,
-                )
-                if not manual:
+            index, typed = run_menu(target_view(rows), rows, item_desc if devices else "Nobody answered")
+            if index is None:
+                if not typed:
                     return 0
-                target = manual
+                target = typed
+            elif index < len(names):
+                target = names[index]
+            elif index == len(names):
+                continue
             else:
-                target = entry_map.get(chosen, chosen)
+                target = run_rofi("airdrop-name")
+                if not target:
+                    return 0
 
         summary_item = (
             files[0].name
@@ -1416,21 +1416,10 @@ def cmd_browse(cfg: AirdropConfig) -> int:
             )
             return 0
 
-        entry_map: Dict[str, str] = {}
-        options: List[str] = []
-        for dev in devices:
-            label = f"󰀵  {dev.name}  ({dev.instance})"
-            options.append(label)
-            entry_map[label] = dev.name
-
-        chosen = run_rofi(
-            options,
-            "Nearby AirDrop",
-            mesg="Select a device to pick files with Yazi and send",
-            placeholder="Found devices...",
-        )
-        if chosen and chosen in entry_map:
-            chosen_device = entry_map[chosen]
+        rows = device_rows(devices)
+        index, _typed = run_menu(target_view(rows), rows, "Pick files next")
+        if index is not None:
+            chosen_device = devices[index].name
     except Exception as exc:
         notify(
             "AirDrop Browse Failed",
@@ -1488,73 +1477,46 @@ def cmd_menu() -> int:
     clip_url = read_clipboard_url()
 
     primary_mac = cfg.auto_accept_from[0] if cfg.auto_accept_from else "Marius' NixBook"
-    auto_label_state = "ON" if auto_accept else "OFF"
-    auto_icon = "󰄬" if auto_accept else "󰄱"
 
-    options: List[str] = []
-    actions: Dict[str, str] = {}
-
+    menu: List[Tuple[str, Row]] = []
     if receiving:
-        lbl = f"󰓛  Stop Receiving (Active — {cfg.download_dir_display})"
-        options.append(lbl)
-        actions[lbl] = "stop_receive"
+        menu.append(("stop_receive", Row("receive-stop", "Stop receiving", str(cfg.download_dir_display), active=True)))
     else:
-        lbl = f"󰇚  Start Receiving (Visible as {cfg.device_name})"
-        options.append(lbl)
-        actions[lbl] = "start_receive"
-
-    send_files_lbl = "󰕒  Send Files (Yazi)"
-    options.append(send_files_lbl)
-    actions[send_files_lbl] = "send_files"
-
+        menu.append(("start_receive", Row("download", "Start receiving", f"Visible as {cfg.device_name}")))
+    menu.append(("send_files", Row("upload", "Send files", "Pick with Yazi")))
     if clip_url:
-        short_url = clip_url if len(clip_url) <= 38 else clip_url[:35] + "..."
-        send_url_lbl = f"󰌷  Send Clipboard URL ({short_url})"
-        options.append(send_url_lbl)
-        actions[send_url_lbl] = "send_clip_url"
+        menu.append(("send_clip_url", Row("link", "Send clipboard URL", clip_url.split("://", 1)[-1])))
     else:
-        send_url_lbl = "󰌷  Send URL..."
-        options.append(send_url_lbl)
-        actions[send_url_lbl] = "send_manual_url"
-
-    toggle_auto_lbl = f"{auto_icon}  Auto-Accept {primary_mac}: {auto_label_state}"
-    options.append(toggle_auto_lbl)
-    actions[toggle_auto_lbl] = "toggle_auto"
-
-    browse_lbl = "󰍉  Browse Nearby Devices"
-    options.append(browse_lbl)
-    actions[browse_lbl] = "browse"
-
-    open_dir_lbl = "󰉋  Open AirDrop Folder (Yazi)"
-    options.append(open_dir_lbl)
-    actions[open_dir_lbl] = "open_dir"
-
-    doctor_lbl = "󰓅  Radio Doctor"
-    options.append(doctor_lbl)
-    actions[doctor_lbl] = "doctor"
-
+        menu.append(("send_manual_url", Row("link", "Send URL", "Type a link")))
+    menu.extend([
+        (
+            "toggle_auto",
+            Row(
+                "checked" if auto_accept else "unchecked",
+                "Auto-accept",
+                f"{'On' if auto_accept else 'Off'} · {primary_mac}",
+                active=auto_accept,
+            ),
+        ),
+        ("browse", Row("find", "Browse nearby", "Find devices")),
+        ("open_dir", Row("folder", "Open folder", "In Yazi")),
+        ("doctor", Row("diagnose", "Radio doctor", "Check the radio")),
+    ])
     if radio_up:
-        stop_radio_lbl = "󰖪  Stop Radio & Restore Wi-Fi"
-        options.append(stop_radio_lbl)
-        actions[stop_radio_lbl] = "stop_radio"
+        menu.append(("stop_radio", Row("wifi-4", "Stop radio", "Restore Wi-Fi")))
 
     if receiving:
-        status_mesg = f"Receiving as {cfg.device_name} • Auto-accept: {auto_label_state} • Wi-Fi paused"
+        status = "Receiving · Wi-Fi paused"
     elif radio_up:
-        status_mesg = f"Radio active (awdl0) • Auto-accept: {auto_label_state}"
+        status = "Radio active"
     else:
-        status_mesg = f"Idle • Auto-accept {primary_mac}: {auto_label_state}"
+        status = "Idle"
 
-    chosen = run_rofi(
-        options,
-        "AirDrop",
-        mesg=status_mesg,
-        placeholder="AirDrop actions...",
-    )
-    if not chosen:
+    index, _typed = run_menu("airdrop", [row for _, row in menu], status)
+    if index is None:
         return 0
 
-    action = actions.get(chosen)
+    action = menu[index][0]
     if action == "start_receive":
         _start_receive_daemon()
         return 0
@@ -1569,13 +1531,7 @@ def cmd_menu() -> int:
     if action == "send_clip_url" and clip_url:
         return choose_target_and_send(cfg, urls=[clip_url])
     if action == "send_manual_url":
-        url = run_rofi(
-            [],
-            "Send URL",
-            placeholder="https://...",
-            width="30em",
-            allow_empty_list=True,
-        )
+        url = run_rofi("airdrop-url")
         if not url:
             return 0
         return choose_target_and_send(cfg, urls=[url])

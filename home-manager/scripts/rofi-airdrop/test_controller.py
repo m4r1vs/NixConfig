@@ -85,21 +85,64 @@ class ToggleReceiveTests(unittest.TestCase):
 
 
 class RofiAndParserTests(unittest.TestCase):
-    def test_run_rofi_does_not_override_global_message_or_textbox_theme(self) -> None:
-        fake_res = mock.Mock(returncode=0, stdout="Item A\n")
-        with mock.patch.object(controller.subprocess, "run", return_value=fake_res) as mock_run:
-            chosen = controller.run_rofi(
-                ["Item A", "Item B"],
-                "AirDrop",
-                mesg="Receiving as worknix • Auto-accept: ON • Wi-Fi paused",
-            )
+    ROWS = [
+        controller.Row("apple", "Studio Mac", "a1b2"),
+        controller.Row("refresh", "Scan again", urgent=True),
+    ]
 
-        self.assertEqual(chosen, "Item A")
+    def menu(self, stdout: str, returncode: int = 0):
+        res = mock.Mock(returncode=returncode, stdout=stdout)
+        with mock.patch.object(controller.subprocess, "run", return_value=res) as mock_run:
+            return controller.run_menu("airdrop-target", self.ROWS, "notes.txt"), mock_run
+
+    def test_run_rofi_opens_a_view_and_leaves_the_look_to_it(self) -> None:
+        _chosen, mock_run = self.menu("0 Studio Mac\n")
         cmd = mock_run.call_args.args[0]
-        self.assertIn("-mesg", cmd)
-        theme_str = cmd[cmd.index("-theme-str") + 1]
-        self.assertNotIn("message", theme_str)
-        self.assertNotIn("textbox", theme_str)
+        self.assertEqual(cmd[1:3], ["airdrop-target", "-dmenu"])
+        self.assertEqual(cmd[cmd.index("-p") + 1], "notes.txt")
+        self.assertNotIn("-theme-str", cmd)
+        self.assertNotIn("-mesg", cmd)
+
+    def test_run_menu_reads_rows_by_index(self) -> None:
+        self.assertEqual(self.menu("1 Studio Mac\n")[0], (1, "Studio Mac"))
+        self.assertEqual(self.menu("-1 1 iPad\n")[0], (None, "1 iPad"))
+        self.assertEqual(self.menu("", returncode=1)[0], (None, ""))
+
+    def test_rows_are_plain_text_on_one_line(self) -> None:
+        with mock.patch.dict(os.environ, {"ROFI_AIRDROP_ICONS": '{"apple": "A"}'}):
+            line = controller.Row("apple", "a\0b\x1finfo\nc", "x\ny", active=True).line()
+        self.assertEqual(line, "a b info c\0glyph\x1fA\x1fhint\x1fx y\x1factive\x1ftrue")
+
+    def test_device_rows_show_the_instance_only_for_the_same_name(self) -> None:
+        devices = [
+            controller.DiscoveredDevice(instance=i, name=n, addr="fe80::1")
+            for i, n in (("a1", "Mac"), ("b2", "Mac"), ("c3", "iPad"))
+        ]
+        self.assertEqual([r.hint for r in controller.device_rows(devices)], ["a1", "b2", ""])
+
+    def send(self, answers, devices=()):
+        """The command that sends, or None, with these answers of run_menu."""
+        cfg = controller.AirdropConfig(Path("/tmp"), "~", ["Test Mac"], "lab")
+        with (
+            mock.patch.object(controller, "ensure_radio_up", return_value=(False, "")),
+            mock.patch.object(controller, "browse_devices", return_value=list(devices)) as browse,
+            mock.patch.object(controller, "notify"),
+            mock.patch.object(controller, "run_menu", side_effect=answers),
+            mock.patch.object(controller, "run_rofi", return_value="Typed Mac"),
+            mock.patch.object(controller.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")) as run,
+        ):
+            controller.choose_target_and_send(cfg, urls=["https://example.org"])
+        sent = [c.args[0] for c in run.call_args_list if "send" in c.args[0]]
+        return (sent[0][sent[0].index("--to") + 1] if sent else None), browse.call_count
+
+    def test_target_menu(self) -> None:
+        pad = controller.DiscoveredDevice("c3", "iPad", "fe80::1")
+        self.assertEqual(self.send([(0, "")], [pad]), ("iPad", 1))
+        self.assertEqual(self.send([(1, "")], [pad]), ("Test Mac", 1))
+        self.assertEqual(self.send([(2, ""), (0, "")], [pad]), ("iPad", 2))
+        self.assertEqual(self.send([(3, "")], [pad]), ("Typed Mac", 1))
+        self.assertEqual(self.send([(None, "Other")], [pad]), ("Other", 1))
+        self.assertEqual(self.send([(None, "")]), (None, 1))
 
     def test_auto_accept_normalizes_apostrophes_and_case(self) -> None:
         self.assertTrue(
