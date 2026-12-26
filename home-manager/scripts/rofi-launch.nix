@@ -396,10 +396,10 @@ in {
             ;;
         ''}
           obsidian)
-            ${pkgs.rofi}/bin/rofi -modi obsidian:${scripts.rofi-obsidian} -show obsidian -theme-str "entry {placeholder:\"Open Obsidian Note...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"
+            ${pkgs.rofi}/bin/rofi -modi obsidian:${scripts.rofi-obsidian} -show obsidian${darwinTheme "entry {placeholder:\"Open Obsidian Note...\";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}"}
             ;;
           gitlab)
-            ${pkgs.rofi}/bin/rofi -modi gitlab:${scripts.rofi-gitlab-search} -show gitlab -theme-str "entry {placeholder:\"Search GitLab MRs...\";}${rowIcons}inputbar{padding: 0 0 0 42;}"
+            ${pkgs.rofi}/bin/rofi -modi gitlab:${scripts.rofi-gitlab-search} -show gitlab${darwinTheme "entry {placeholder:\"Search GitLab MRs...\";}inputbar{padding: 0 0 0 42;}"}
             ;;
           ocr)
             ${scripts.ocr-screenshot}
