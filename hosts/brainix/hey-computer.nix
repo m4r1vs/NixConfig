@@ -252,7 +252,7 @@
 
     # End-of-Day Journal & Task Wrap-Up (`evening-wrapup`)
 
-    Companion to `# Morning Brief` in `${vaultDir}/Journal/YYYY-MM-DD.md`.
+    Writes `# Evening Wrap-Up` into `${vaultDir}/Journal/YYYY-MM-DD.md`.
 
     1. Gather server activity: `hey-computer-proactive gather-evening-wrapup --date "$(date +%Y-%m-%d)" --trigger on-demand`.
     2. On workdays, launch one read-only research subagent (`invoke_subagent`, `TypeName: "research"`) scoped strictly to `linear` and `gitlab` MCP tools for today's updates of Marius's own Linear issues and GitLab (`m4r1vs`) MRs. A source that failed is not an empty one: name it in the wrap-up.
@@ -273,7 +273,7 @@
     1. YAML frontmatter: `journal: Journal`, `journal-date: YYYY-MM-DD`.
     2. `# Gedanken`: his own journal text. Never write there.
     3. `# TODOs`, with up to six sections: `## Work (MCP)`, `## Work (General)`, `## hey-computer`, `## NixConfig`, `## Projects & Ideas`, `## Personal`. Only those that have TODOs are there; add a missing one when you need it. They hold `- [ ]` items, with sub-TODOs indented by a tab (`\t`). `- [>]` was carried over to a later note and is not open.
-    4. `## Day Plan`, `# Morning Brief`, `# Evening Wrap-Up`. The last two have plain `- ` bullets only, never `- [ ]`.
+    4. `## Day Plan`, `# Evening Wrap-Up` (and any historical `# Morning Brief` in older notes). `# Evening Wrap-Up` has plain `- ` bullets only, never `- [ ]`. Morning Briefs live in Hey Computer threads only and are no longer written into daily notes.
 
     - An undated TODO goes under the matching section of today's note, by default `## Personal`. Never append it to the end of the file.
     - Edit the files directly. `livesync-cli` syncs them within a minute.

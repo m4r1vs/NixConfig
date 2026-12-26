@@ -418,6 +418,16 @@ class RadioScheduleTest(unittest.TestCase):
         self.assertEqual(list(parsed["radio_stations"].keys()), ["dlf"])
         self.assertTrue(all(it["station_id"] == "dlf" for it in parsed["radio_schedule_items"]))
 
+    def test_topic_only_filters_shows_without_episode_topic(self):
+        shows = rs.parse_bytefm_html(BYTEFM_FIXTURE_HTML, "2026-12-07")
+        # "Canteen" has only a moderator subtitle, no episode topic
+        all_titles = [s["title"] for s in rs.select_balanced_shows({"bytefm": shows}, ["bytefm"], topic_only=False)]
+        topic_titles = [s["title"] for s in rs.select_balanced_shows({"bytefm": shows}, ["bytefm"], topic_only=True)]
+        self.assertIn("Canteen", all_titles)
+        self.assertNotIn("Canteen", topic_titles)
+        self.assertIn("10 bis 12", topic_titles)
+        self.assertIn("Neuland", topic_titles)
+
 
 if __name__ == "__main__":
     unittest.main()

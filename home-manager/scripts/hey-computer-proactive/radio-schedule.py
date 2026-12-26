@@ -520,10 +520,12 @@ def format_line(show):
     return base
 
 
-def select_balanced_shows(shows_by_station, station_order, max_chars=MAX_TOTAL_CHARS):
+def select_balanced_shows(shows_by_station, station_order, max_chars=MAX_TOTAL_CHARS, topic_only=False):
     ranked_queues = {}
     for sid in station_order:
         filtered = [s for s in shows_by_station.get(sid, []) if not is_filler_show(s)]
+        if topic_only:
+            filtered = [s for s in filtered if s.get("has_episode_topic") and (s.get("summary") or "").strip()]
         # Pick top-scored shows while spreading across morning/midday/evening buckets
         ranked = sorted(filtered, key=lambda s: (-score_show(s), s["start_mins"]))
         ranked_queues[sid] = ranked
@@ -613,10 +615,10 @@ def resolve_stations(station_args):
     return [by_id[sid] for sid in wanted]
 
 
-def build_result(target_date, stations, shows_by_station, station_status, max_chars=MAX_TOTAL_CHARS):
+def build_result(target_date, stations, shows_by_station, station_status, max_chars=MAX_TOTAL_CHARS, topic_only=False):
     station_order = [s["id"] for s in stations]
     any_ok = any(station_status.get(sid) == "ok" for sid in station_order)
-    selected = select_balanced_shows(shows_by_station, station_order, max_chars=max_chars)
+    selected = select_balanced_shows(shows_by_station, station_order, max_chars=max_chars, topic_only=topic_only)
 
     if not any_ok:
         status = "unavailable"
@@ -653,6 +655,11 @@ def main():
         help="Optional station filter (bytefm, dlf-kultur, dlf); repeatable or comma-separated",
     )
     ap.add_argument("--max-chars", type=int, default=MAX_TOTAL_CHARS, help="Character budget for schedule lines")
+    ap.add_argument(
+        "--topic-only",
+        action="store_true",
+        help="Include only shows with an explicit episode topic/summary (skip generic host/series slots)",
+    )
     ap.add_argument("--json", action="store_true", help="Emit JSON output")
     args = ap.parse_args()
 
@@ -661,7 +668,14 @@ def main():
     stations = resolve_stations(args.station)
 
     shows_by_station, station_status = fetch_all_stations(stations, target_date)
-    result = build_result(target_date, stations, shows_by_station, station_status, max_chars=args.max_chars)
+    result = build_result(
+        target_date,
+        stations,
+        shows_by_station,
+        station_status,
+        max_chars=args.max_chars,
+        topic_only=args.topic_only,
+    )
 
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))

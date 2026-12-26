@@ -219,7 +219,9 @@ class TestLocalNewsMultiSource(unittest.TestCase):
         self.assertEqual(payload["news_mode"], "workday")
         self.assertEqual(payload["news_status"], "ok")
         self.assertEqual(payload["news_source"], "newsboat_cache")
-        self.assertEqual(payload["weekend_reading_items"], [])
+        # Longreads are also surfaced on workdays (capped smaller than days off)
+        self.assertTrue(len(payload["longread_items"]) >= 1)
+        self.assertLessEqual(len(payload["longread_items"]), 4)
 
         local_items = payload["local_news_items"]
         news_items = payload["news_items"]
@@ -396,7 +398,7 @@ class TestLocalNewsMultiSource(unittest.TestCase):
         self.assertIn("news_status: ok\n", out)
         self.assertIn("local_news_items:\n- [NDR Hamburg |", out)
         self.assertIn("news_items:\n- [", out)
-        self.assertIn("weekend_reading_items:\n- [", out)
+        self.assertIn("longread_items:\n- [", out)
 
 
 if __name__ == "__main__":

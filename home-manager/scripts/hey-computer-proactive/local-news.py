@@ -565,11 +565,11 @@ def main():
     feeds = parse_feeds()
     local_feeds = [f for f in feeds if "hamburg" in f["tags"]]
     news_feeds = [f for f in feeds if "news" in f["tags"] and "hamburg" not in f["tags"]]
-    weekend_feeds = [f for f in feeds if (f["tags"] & WEEKEND_TAGS)] if args.mode == "day_off" else []
+    longread_feeds = [f for f in feeds if (f["tags"] & WEEKEND_TAGS)]
 
     target_feeds = []
     seen_target_urls = set()
-    for group in (local_feeds, news_feeds, weekend_feeds):
+    for group in (local_feeds, news_feeds, longread_feeds):
         for f in group:
             if f["url"] not in seen_target_urls:
                 seen_target_urls.add(f["url"])
@@ -586,7 +586,7 @@ def main():
     seen = load_seen(target_date)
     local_urls = {f["url"] for f in local_feeds}
     news_urls = {f["url"] for f in news_feeds}
-    weekend_urls = {f["url"] for f in weekend_feeds}
+    longread_urls = {f["url"] for f in longread_feeds}
 
     daily_window = 36 if args.mode == "workday" else 48
     local_raw = [x for x in raw_items if x["feed_url"] in local_urls]
@@ -617,7 +617,7 @@ def main():
             target_date,
             window_hours=daily_window,
             min_fallback_hours=72,
-            max_items=10,
+            max_items=12 if args.mode == "day_off" else 10,
             snippet_len=140,
             round_robin=True,
             max_per_feed=2,
@@ -643,33 +643,33 @@ def main():
         )
 
     local_lines = bound_lines(local_selected, 1500)
-    news_lines = bound_lines(news_selected, 2800)
+    news_lines = bound_lines(news_selected, 3400 if args.mode == "day_off" else 2800)
     local_emitted = local_selected[: len(local_lines)]
     news_emitted = news_selected[: len(news_lines)]
 
-    weekend_selected = []
-    if args.mode == "day_off" and weekend_urls:
-        weekend_selected = select_items(
-            [x for x in raw_items if x["feed_url"] in weekend_urls],
+    longread_selected = []
+    if longread_urls:
+        longread_selected = select_items(
+            [x for x in raw_items if x["feed_url"] in longread_urls],
             feed_map,
             seen,
             target_date,
             window_hours=240,
             min_fallback_hours=336,
-            max_items=8,
+            max_items=8 if args.mode == "day_off" else 4,
             snippet_len=160,
             round_robin=True,
-            max_per_feed=3,
-            ordered_feed_urls=[f["url"] for f in weekend_feeds],
+            max_per_feed=3 if args.mode == "day_off" else 2,
+            ordered_feed_urls=[f["url"] for f in longread_feeds],
             prefer_nyt=True,
             exclude_items=local_emitted + news_emitted,
         )
 
-    weekend_lines = bound_lines(weekend_selected, 2800) if args.mode == "day_off" else []
-    weekend_emitted = weekend_selected[: len(weekend_lines)]
-    status = "ok" if (local_emitted or news_emitted or weekend_emitted) else "empty"
+    longread_lines = bound_lines(longread_selected, 2800 if args.mode == "day_off" else 1600)
+    longread_emitted = longread_selected[: len(longread_lines)]
+    status = "ok" if (local_emitted or news_emitted or longread_emitted) else "empty"
 
-    for item in local_emitted + news_emitted + weekend_emitted:
+    for item in local_emitted + news_emitted + longread_emitted:
         seen[item["url"]] = target_date
     try:
         save_seen(seen)
@@ -683,7 +683,8 @@ def main():
             "news_source": source,
             "local_news_items": local_emitted,
             "news_items": news_emitted,
-            "weekend_reading_items": weekend_emitted,
+            "longread_items": longread_emitted,
+            "weekend_reading_items": longread_emitted,
         }, ensure_ascii=False, indent=2))
         return
 
@@ -696,10 +697,9 @@ def main():
     print("news_items:" if news_lines else "news_items: none")
     for line in news_lines:
         print(line)
-    if args.mode == "day_off":
-        print("weekend_reading_items:" if weekend_lines else "weekend_reading_items: none")
-        for line in weekend_lines:
-            print(line)
+    print("longread_items:" if longread_lines else "longread_items: none")
+    for line in longread_lines:
+        print(line)
 
 
 if __name__ == "__main__":

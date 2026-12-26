@@ -137,6 +137,10 @@
     flakeIgnore = ["E501" "W503"];
   } (builtins.readFile ./hey-computer-proactive/radio-schedule.py);
 
+  previousBriefsScript = pkgs.writers.writePython3 "hey-computer-previous-briefs.py" {
+    flakeIgnore = ["E501" "W503"];
+  } (builtins.readFile ./hey-computer-proactive/previous-briefs.py);
+
   /*
   Google Workspace credentials of `email` from the google-workspace-mcp store,
   refreshed (and written back with the script's own atomic JSON writer,
@@ -420,7 +424,7 @@ in {
                     cfg_lon="''${cfg_lines[2]:-}"
                   fi
 
-                  local args=(delta --date "$today" --history-file "$WEATHER_HISTORY" --timeout 5)
+                  local args=(delta --date "$today" --history-file "$WEATHER_HISTORY" --timeout 10)
                   if [ -n "$cfg_lat" ] && [ -n "$cfg_lon" ]; then
                     args+=(--location "''${cfg_city:-$DEFAULT_WEATHER_CITY}" --lat "$cfg_lat" --lon "$cfg_lon")
                   elif [ -n "$cfg_city" ] && [ "''${cfg_city,,}" != "''${DEFAULT_WEATHER_CITY,,}" ]; then
@@ -429,7 +433,7 @@ in {
                     args+=(--location "''${cfg_city:-$DEFAULT_WEATHER_CITY}" --lat "$DEFAULT_WEATHER_LAT" --lon "$DEFAULT_WEATHER_LON")
                   fi
 
-                  ${scripts.weather} "''${args[@]}"
+                  timeout 24s ${scripts.weather} "''${args[@]}"
                 }
 
                 make_workday_json() {
@@ -1343,8 +1347,16 @@ in {
                 collect_radio_block() {
                   local target_date="''${1:-$(date +%Y-%m-%d)}"
                   timeout 12s ${pkgs.python3}/bin/python3 ${radioScheduleScript} \
-                    --date "$target_date" 2>/dev/null \
+                    --date "$target_date" --topic-only 2>/dev/null \
                     || printf 'radio_status: unavailable\n'
+                }
+
+                collect_previous_briefs_block() {
+                  local target_date="''${1:-$(date +%Y-%m-%d)}"
+                  local db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
+                  timeout 8s ${pkgs.python3}/bin/python3 ${previousBriefsScript} \
+                    --db "$db_path" --date "$target_date" --days 5 2>/dev/null \
+                    || printf 'previous_briefs_status: unavailable\n'
                 }
 
                 collect_morning_enrichment_blocks() {
@@ -1364,10 +1376,12 @@ in {
                   local pid_a=$!
                   (collect_radio_block "$today" >"$tmp_dir/radio.txt" 2>/dev/null || printf 'radio_status: unavailable\n' >"$tmp_dir/radio.txt") &
                   local pid_r=$!
+                  (collect_previous_briefs_block "$today" >"$tmp_dir/prev.txt" 2>/dev/null || printf 'previous_briefs_status: unavailable\n' >"$tmp_dir/prev.txt") &
+                  local pid_p=$!
 
-                  wait "$pid_w" "$pid_m" "$pid_n" "$pid_a" "$pid_r" 2>/dev/null || true
+                  wait "$pid_w" "$pid_m" "$pid_n" "$pid_a" "$pid_r" "$pid_p" 2>/dev/null || true
 
-                  cat "$tmp_dir/weather.txt" "$tmp_dir/matchday.txt" "$tmp_dir/news.txt" "$tmp_dir/album.txt" "$tmp_dir/radio.txt"
+                  cat "$tmp_dir/weather.txt" "$tmp_dir/matchday.txt" "$tmp_dir/news.txt" "$tmp_dir/album.txt" "$tmp_dir/radio.txt" "$tmp_dir/prev.txt"
                   rm -rf -- "$tmp_dir"
                 }
 
@@ -1876,6 +1890,11 @@ in {
                 radio-schedule)
                   shift
                   cmd_radio_schedule "$@"
+                  ;;
+                previous-briefs)
+                  shift
+                  local db_path="''${HEY_COMPUTER_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/hey-computer}/history.db"
+                  exec ${pkgs.python3}/bin/python3 ${previousBriefsScript} --db "$db_path" "$@"
                   ;;
                 collect-tornqvist-monthly)
                   collect_tornqvist_monthly
