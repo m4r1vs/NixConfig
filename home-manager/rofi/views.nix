@@ -191,6 +191,7 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
         children: [ inputbar ];
       }
       results {
+        ${lib.optionalString (v.message == 0) "hide-empty: true;"}
         orientation: horizontal;
         spacing: -${toString (v.width + 2 * grow.results.side)}px;
         children: [ frame, surface ];

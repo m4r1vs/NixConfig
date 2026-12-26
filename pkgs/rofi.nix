@@ -16,6 +16,7 @@ Themes:
   pixels. One column only
 - text `max-height` wraps and then cuts it, `max-width` limits its width
 - `element-icon { hide-empty: true; }` takes no space in rows without an icon
+- a box around the list with `hide-empty: true` is only there with rows in it
 - box `content-align` centers (0.5) children that do not expand
 - widgets `element-hint` and `element-glyph` for the row options below
 
