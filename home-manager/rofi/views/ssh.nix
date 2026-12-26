@@ -1,8 +1,4 @@
-{
-  dimHint,
-  scrollRows,
-  ...
-}: {
+{dimHint, ...}: {
   # A tile per host, with where it leads to below its name
   ssh = {
     width = 720;
@@ -15,7 +11,6 @@
     hintBelow = true;
     rasi =
       dimHint
-      + scrollRows
       + ''
         element {
           padding: 0px 20px 0px 28px;

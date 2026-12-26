@@ -710,11 +710,6 @@ in {
           {
             match.namespace = "rofi";
             order = 4;
-            # For the views that still cover the screen with a tint. It must not
-            # reach the lighter shadows of the new ones (rofi/views.nix), so
-            # remove both lines with the last old view
-            blur = true;
-            ignore_alpha = 0.35;
           }
           {
             match.namespace = "waybar";

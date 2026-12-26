@@ -36,8 +36,6 @@
     ''element-icon { enabled: false; }''
     ''element-text { enabled: true; font: "Apple Color Emoji 26"; horizontal-align: 0.5; vertical-align: 0.5; padding: 0px; margin: 0px; }''
   ];
-  # rofi draws the icons of menu rows as part of the text (helpers.rofiRows)
-  rowIcons = lib.optionalString (!host.isDarwin) "element-icon{enabled:false;}icon-current-entry{enabled:false;}";
   # On Linux, a script mode opens its own view (helpers.rofiLayout)
   darwinTheme = theme: lib.optionalString host.isDarwin " -theme-str ${lib.escapeShellArg theme}";
   search =
@@ -109,7 +107,7 @@ in {
         }
             ;;
           lights)
-            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights${lib.optionalString (!host.isDarwin) " -scroll-method 1"}${darwinTheme "entry {placeholder:\"Select a room...\";}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"}
+            ${pkgs.rofi}/bin/rofi -modi lights:${scripts.rofi-lights} -show lights${darwinTheme "entry {placeholder:\"Select a room...\";}inputbar{padding: 0 0 0 50;}mainbox{padding: 32% 36%;}"}
             ;;
           ${lib.optionalString host.isDarwin ''
           menubar)
@@ -118,7 +116,7 @@ in {
         ''}
           ${lib.optionalString (!host.isDarwin) ''
           bluetooth)
-            ${pkgs.rofi}/bin/rofi -modi bluetooth:${scripts.rofi-bluetooth} -show bluetooth -scroll-method 1
+            ${pkgs.rofi}/bin/rofi -modi bluetooth:${scripts.rofi-bluetooth} -show bluetooth
             ;;
           buds)
             ${scripts.rofi-galaxy-buds}

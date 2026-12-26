@@ -1,7 +1,6 @@
 {
   appIcon,
   dimHint,
-  scrollRows,
   ...
 }: {
   # The pinned tabs of the browser, like the programs of the launcher
@@ -12,7 +11,6 @@
     rasi =
       appIcon
       + dimHint
-      + scrollRows
       + ''
         element {
           children: [ element-icon, element-glyph, lines ];

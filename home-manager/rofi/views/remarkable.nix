@@ -1,7 +1,6 @@
 {
   dimHint,
   note,
-  scrollRows,
   ...
 }: let
   look = {
@@ -101,8 +100,7 @@ in {
       rows = 3;
       rowHeight = 184;
       rasi =
-        scrollRows
-        + drawn {
+        drawn {
           image = "sheet";
           selected = "sheet-selected";
         }
@@ -176,8 +174,7 @@ in {
       rows = 3;
       rowHeight = 118;
       rasi =
-        scrollRows
-        + dimHint
+        dimHint
         + drawn {
           image = "folder";
           selected = "folder-selected";

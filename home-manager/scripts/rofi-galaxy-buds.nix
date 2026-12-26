@@ -255,7 +255,7 @@
         fi
         rofi_view+=(-theme-str "entry { placeholder: \"$(rasi_escape "''${dev_name//[[:cntrl:]]/ }")…\"; }")
 
-        chosen=$(rows | rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -scroll-method 1 -p "$status") || exit 0
+        chosen=$(rows | rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -p "$status") || exit 0
         [[ "$chosen" =~ ^[0-9]+$ ]] || exit 0
 
         case "''${actions[chosen]}" in
@@ -304,7 +304,7 @@
             }
 
             ${helpers.rofiView "buds-profile"}
-            picked=$(profile_rows | rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -scroll-method 1 -p "$dev_name") || exit 0
+            picked=$(profile_rows | rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -p "$dev_name") || exit 0
             [[ "$picked" =~ ^[0-9]+$ ]] || exit 0
             exec ${scripts.connect-galaxy-buds} profile "''${profiles[picked]}"
             ;;

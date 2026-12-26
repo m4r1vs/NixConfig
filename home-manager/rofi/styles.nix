@@ -15,9 +15,6 @@ rec {
     }
   '';
 
-  # Moves a list row by row instead of page by page
-  scrollRows = "configuration { scroll-method: 1; }";
-
   # A second line that steps back
   dimHint = ''
     element-hint normal.normal, element-hint alternate.normal {

@@ -85,12 +85,8 @@ let
     '';
   };
 in
-  {
-    note,
-    scrollRows,
-    ...
-  }: {
-    gitlab = gitlab // {rasi = scrollRows + gitlab.rasi;};
+  {note, ...}: {
+    inherit gitlab;
     gitlab-note = gitlab // note "gitlab";
     gitlab-actions = actions;
     # With those of Computer

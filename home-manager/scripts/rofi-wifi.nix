@@ -96,7 +96,7 @@
       esac
 
       ${helpers.rofiView "wifi"}
-      chosen=$(rows | rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -scroll-method 1 -p "$status" || true)
+      chosen=$(rows | rofi "''${rofi_view[@]}" -dmenu -i -no-custom -format i -p "$status" || true)
       [[ "$chosen" =~ ^[0-9]+$ ]] || exit 0
 
       if [ "$chosen" -eq "''${#ssids[@]}" ]; then
