@@ -371,8 +371,10 @@ in {
           kb-move-end = "";
           kb-accept-entry = "Return,KP_Enter";
           kb-remove-char-back = "BackSpace,Shift+BackSpace";
-          kb-row-up = ["Control+k" "Alt+k"];
-          kb-row-down = ["Control+j" "Alt+j"];
+          # Left and Right are on the text cursor, and move in the list when it
+          # cannot go further
+          kb-row-up = ["Control+k" "Alt+k" "Up"];
+          kb-row-down = ["Control+j" "Alt+j" "Down"];
           kb-row-right = ["Control+l" "Alt+l"];
           kb-row-left = ["Control+h" "Alt+h"];
           kb-page-prev = ["Control+y" "Alt+y"];

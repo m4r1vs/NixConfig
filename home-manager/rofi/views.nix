@@ -278,12 +278,6 @@ What to know about rofi here (ours is patched, see pkgs/rofi.nix):
         border-radius: 32px;
       }
 
-      scrollbar {
-        handle-width: 6px;
-        handle-color: @outline;
-        handle-rounded-corners: true;
-      }
-
       /* A row: glyph, text and a hint on the right, see helpers.rofiRows */
       element {
         padding: 0px 28px 0px 14px;

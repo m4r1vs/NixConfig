@@ -20,7 +20,8 @@
   rebootWindows = !host.isDarwin && windowsRebootHelper != null;
   windowsEntry = pkgs.lib.optionalString rebootWindows ''
 
-    texts[windows]="reboot into Windows"'';
+    texts[windows]="reboot into Windows"
+    labels[windows]="Windows"'';
 
   view =
     if rebootWindows || exitHyprland
@@ -42,7 +43,8 @@ in {
       # By default, show all (i.e., just copy the array)
       show=("''${all[@]}")
 
-      declare -A texts
+      # Labels are for buttons whose text is too long for them
+      declare -A texts labels
       texts[lockscreen]="lock screen"
       texts[suspend]="suspend"
       ${
@@ -124,7 +126,7 @@ in {
               suspend | hibernate | lockscreen) keeps=true ;;
               *) keeps=false ;;
             esac
-            rofi_row "$entry" "''${texts[$entry]^}" "" info "$entry" active "$keeps"
+            rofi_row "$entry" "''${labels[$entry]:-''${texts[$entry]^}}" "" info "$entry" active "$keeps" meta "''${texts[$entry]}"
           done
           exit 0
           ;;

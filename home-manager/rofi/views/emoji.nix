@@ -1,15 +1,14 @@
 _: {
   emoji = {
-    width = 842;
+    width = 836;
     role = "tertiary";
     placeholder = "Find an Emoji…";
     columns = 10;
     rowHeight = 76;
-    padding = [18 16 18 20];
+    padding = [18 20 18 20];
     radii = [44 44 44 12];
     rasi = ''
       listview {
-        scrollbar: true;
         border-radius: 0px;
       }
       element {
