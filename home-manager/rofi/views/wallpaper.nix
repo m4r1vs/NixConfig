@@ -1,17 +1,16 @@
 _: {
   wallpaper = {
-    width = 1114;
-    searchMargin = 237;
+    width = 1106;
+    searchMargin = 233;
     role = "secondary";
     placeholder = "Find a Wallpaper…";
     columns = 3;
     rows = 3;
     rowHeight = 234;
     spacing = 8;
-    padding = [20 14 14 20];
+    padding = [20 20 14 20];
     rasi = ''
       listview {
-        scrollbar: true;
         border-radius: 0px;
       }
       element {

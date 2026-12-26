@@ -5,7 +5,7 @@
     role = "secondary";
     glyph = "󰎚";
     placeholder = "Open Obsidian Note…";
-    padding = [22 8 22 12];
+    padding = [22 12 22 12];
     rows = 11;
     rowHeight = 48;
     spacing = 0;
@@ -13,11 +13,7 @@
       dimHint
       + ''
         listview {
-          scrollbar: true;
           border-radius: 0px;
-        }
-        scrollbar {
-          padding: 0px 0px 0px 8px;
         }
         element {
           padding: 0px 28px;
