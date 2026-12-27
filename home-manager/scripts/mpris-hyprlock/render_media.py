@@ -1,11 +1,11 @@
 """Renders the M3 Expressive hyprlock media card PNG (SwayNC-twin).
 
-Masks square-cropped album art into a 4-lobe M3 cookie, places a circular
-source app badge at bottom-right with a surface cutout ring, and draws the
-M3 Expressive wavy progress indicator (flat when paused).
+Masks square-cropped album art into a 4-lobe M3 cookie and places a circular
+source app badge at bottom-right with a surface cutout ring. The live animated
+Pixel-style squiggly progress bar is rendered separately on the GPU by
+hyprlock's native `wavy-progress` widget.
 
-Usage: render_media.py --palette JSON --out PNG --source KEY
-                       [--art IMG] [--progress FLOAT] [--paused]
+Usage: render_media.py --palette JSON --out PNG --source KEY [--art IMG]
 """
 import argparse
 import base64
@@ -29,8 +29,6 @@ FALLBACK_PALETTE = {
     "primary": "#bfce7f",
     "primary-container": "#404c09",
     "on-primary-container": "#dbea98",
-    "secondary-container": "#444930",
-    "on-surface-variant": "#cbbfaa",
 }
 
 
@@ -84,57 +82,6 @@ def source_icon_svg(source, bx, by, fg):
     )
 
 
-def wavy_progress(x, y, width, progress, active_col, track_col, paused):
-    stroke = 4.6
-    gap = 6.0
-    amp = 0.0 if (paused or progress <= 0.06 or progress >= 0.96) else 2.5
-    wavelength = 26.0
-    progress = max(0.0, min(1.0, progress))
-    active_w = max(0.0, width * progress - (gap / 2.0 if progress > 0 else 0))
-    track_x = x + (active_w + gap if active_w > 4 else 0.0)
-    track_end = x + width
-    parts = []
-    if active_w > 4:
-        if amp > 0:
-            pts = []
-            steps = max(24, int(active_w * 2))
-            for i in range(steps + 1):
-                t = i / steps
-                px = x + t * active_w
-                edge = min(1.0, min(t * 10.0, (1.0 - t) * 10.0))
-                py = (
-                    y
-                    + math.sin((px - x) * 2.0 * math.pi / wavelength)
-                    * amp
-                    * edge
-                )
-                pts.append(f"{px:.2f} {py:.2f}")
-            parts.append(
-                f'<path d="M{"L".join(pts)}" fill="none" '
-                f'stroke="{active_col}" stroke-width="{stroke:.2f}" '
-                'stroke-linecap="round" stroke-linejoin="round"/>'
-            )
-        else:
-            parts.append(
-                f'<line x1="{x:.2f}" y1="{y:.2f}" '
-                f'x2="{x + active_w:.2f}" y2="{y:.2f}" '
-                f'stroke="{active_col}" stroke-width="{stroke:.2f}" '
-                'stroke-linecap="round"/>'
-            )
-    if track_end - track_x > 4:
-        parts.append(
-            f'<line x1="{track_x:.2f}" y1="{y:.2f}" '
-            f'x2="{track_end:.2f}" y2="{y:.2f}" '
-            f'stroke="{track_col}" stroke-width="{stroke:.2f}" '
-            'stroke-linecap="round"/>'
-        )
-    parts.append(
-        f'<circle cx="{track_end:.2f}" cy="{y:.2f}" '
-        f'r="{stroke * 0.34:.2f}" fill="{active_col}"/>'
-    )
-    return "".join(parts)
-
-
 def square_art_data_uri(art_path, tmpdir):
     if not art_path or not os.path.isfile(art_path):
         return None
@@ -173,7 +120,7 @@ def load_palette(path):
     return pal
 
 
-def build_svg(pal, art_uri, source, progress, paused):
+def build_svg(pal, art_uri, source):
     tw, th = CARD_W + 2 * PAD, CARD_H + 2 * PAD
     inner_pad = 12
     art_sz = CARD_H - 2 * inner_pad
@@ -181,9 +128,6 @@ def build_svg(pal, art_uri, source, progress, paused):
     scale = art_sz / 128.0
     shape = wave(62, 4, 0.13, math.pi / 4)
     bx, by = ax + art_sz - 10, ay + art_sz - 10
-    wx = ax + art_sz + 16
-    ww = CARD_W - (inner_pad + art_sz + 16) - 56
-    wy = PAD + CARD_H - 24
 
     if art_uri:
         art_layer = (
@@ -223,16 +167,7 @@ def build_svg(pal, art_uri, source, progress, paused):
         f'<circle cx="{bx}" cy="{by}" r="10.5" '
         f'fill="{pal["primary-container"]}"/>'
         f'{source_icon_svg(source, bx, by, pal["on-primary-container"])}'
-        + wavy_progress(
-            wx,
-            wy,
-            ww,
-            progress,
-            pal["primary"],
-            pal["secondary-container"],
-            paused,
-        )
-        + "</svg>\n"
+        "</svg>\n"
     )
 
 
@@ -241,8 +176,6 @@ def main():
     p.add_argument("--palette", default="")
     p.add_argument("--art", default="")
     p.add_argument("--source", default="music")
-    p.add_argument("--progress", type=float, default=0.0)
-    p.add_argument("--paused", action="store_true")
     p.add_argument("--out", required=True)
     args = p.parse_args()
 
@@ -255,7 +188,7 @@ def main():
         svg_file = pathlib.Path(tmpdir) / "card.svg"
         png_file = pathlib.Path(tmpdir) / "card.png"
         svg_file.write_text(
-            build_svg(pal, art_uri, args.source, args.progress, args.paused),
+            build_svg(pal, art_uri, args.source),
             encoding="utf-8",
         )
         subprocess.run(

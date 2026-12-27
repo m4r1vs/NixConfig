@@ -1,5 +1,5 @@
 diff --git a/src/config/ConfigManager.cpp b/src/config/ConfigManager.cpp
-index e96a309..c1ebe18 100644
+index e96a309..4a2a39a 100644
 --- a/src/config/ConfigManager.cpp
 +++ b/src/config/ConfigManager.cpp
 @@ -304,6 +304,9 @@ void CConfigManager::init() {
@@ -25,7 +25,35 @@ index e96a309..c1ebe18 100644
      m_config.addSpecialConfigValue("input-field", "fail_text", Hyprlang::STRING{"<i>$FAIL</i>"});
      m_config.addSpecialConfigValue("input-field", "check_text", Hyprlang::STRING{""});
      m_config.addSpecialConfigValue("input-field", "capslock_color", GRADIENTCONFIG(""));
-@@ -477,6 +486,9 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
+@@ -357,6 +366,27 @@ void CConfigManager::init() {
+     SHADOWABLE("label");
+     CLICKABLE("label");
+ 
++    m_config.addSpecialCategory("wavy-progress", Hyprlang::SSpecialCategoryOptions{.key = nullptr, .anonymousKeyBased = true});
++    m_config.addSpecialConfigValue("wavy-progress", "monitor", Hyprlang::STRING{""});
++    m_config.addSpecialConfigValue("wavy-progress", "size", LAYOUTCONFIG("220,18"));
++    m_config.addSpecialConfigValue("wavy-progress", "position", LAYOUTCONFIG("0,0"));
++    m_config.addSpecialConfigValue("wavy-progress", "halign", Hyprlang::STRING{"center"});
++    m_config.addSpecialConfigValue("wavy-progress", "valign", Hyprlang::STRING{"center"});
++    m_config.addSpecialConfigValue("wavy-progress", "color", Hyprlang::INT{0xFFFFFFFF});
++    m_config.addSpecialConfigValue("wavy-progress", "track_color", Hyprlang::INT{0x55FFFFFF});
++    m_config.addSpecialConfigValue("wavy-progress", "stroke", Hyprlang::FLOAT{4.4});
++    m_config.addSpecialConfigValue("wavy-progress", "amplitude", Hyprlang::FLOAT{3.2});
++    m_config.addSpecialConfigValue("wavy-progress", "wavelength", Hyprlang::FLOAT{22.0});
++    m_config.addSpecialConfigValue("wavy-progress", "speed", Hyprlang::FLOAT{1.65});
++    m_config.addSpecialConfigValue("wavy-progress", "gap", Hyprlang::FLOAT{5.0});
++    m_config.addSpecialConfigValue("wavy-progress", "knob_width", Hyprlang::FLOAT{3.8});
++    m_config.addSpecialConfigValue("wavy-progress", "knob_height", Hyprlang::FLOAT{12.0});
++    m_config.addSpecialConfigValue("wavy-progress", "state_file", Hyprlang::STRING{""});
++    m_config.addSpecialConfigValue("wavy-progress", "reload_time", Hyprlang::INT{1});
++    m_config.addSpecialConfigValue("wavy-progress", "progress", Hyprlang::FLOAT{-1.0});
++    m_config.addSpecialConfigValue("wavy-progress", "playing", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("wavy-progress", "zindex", Hyprlang::INT{0});
++
+     m_config.registerHandler(&::handleSource, "source", {.allowFlags = false});
+     m_config.registerHandler(&::handleBezier, "bezier", {.allowFlags = false});
+     m_config.registerHandler(&::handleAnimation, "animation", {.allowFlags = false});
+@@ -477,6 +507,9 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
                  {"rotate", m_config.getSpecialConfigValue("image", "rotate", k.c_str())},
                  {"reload_time", m_config.getSpecialConfigValue("image", "reload_time", k.c_str())},
                  {"reload_cmd", m_config.getSpecialConfigValue("image", "reload_cmd", k.c_str())},
@@ -35,7 +63,7 @@ index e96a309..c1ebe18 100644
                  {"zindex", m_config.getSpecialConfigValue("image", "zindex", k.c_str())},
                  SHADOWABLE("image"),
                  CLICKABLE("image"),
-@@ -514,6 +526,12 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
+@@ -514,6 +547,12 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
                  {"rounding", m_config.getSpecialConfigValue("input-field", "rounding", k.c_str())},
                  {"check_color", m_config.getSpecialConfigValue("input-field", "check_color", k.c_str())},
                  {"fail_color", m_config.getSpecialConfigValue("input-field", "fail_color", k.c_str())},
@@ -48,7 +76,44 @@ index e96a309..c1ebe18 100644
                  {"fail_text", m_config.getSpecialConfigValue("input-field", "fail_text", k.c_str())},
                  {"check_text", m_config.getSpecialConfigValue("input-field", "check_text", k.c_str())},
                  {"capslock_color", m_config.getSpecialConfigValue("input-field", "capslock_color", k.c_str())},
-@@ -651,13 +669,13 @@ std::optional<std::string> CConfigManager::handleAnimation(const std::string& co
+@@ -552,6 +591,36 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
+         // clang-format on
+     }
+ 
++    keys = m_config.listKeysForSpecialCategory("wavy-progress");
++    for (auto& k : keys) {
++        // clang-format off
++        result.push_back(CConfigManager::SWidgetConfig{
++            .type = "wavy-progress",
++            .monitor = std::any_cast<Hyprlang::STRING>(m_config.getSpecialConfigValue("wavy-progress", "monitor", k.c_str())),
++            .values = {
++                {"size", m_config.getSpecialConfigValue("wavy-progress", "size", k.c_str())},
++                {"position", m_config.getSpecialConfigValue("wavy-progress", "position", k.c_str())},
++                {"halign", m_config.getSpecialConfigValue("wavy-progress", "halign", k.c_str())},
++                {"valign", m_config.getSpecialConfigValue("wavy-progress", "valign", k.c_str())},
++                {"color", m_config.getSpecialConfigValue("wavy-progress", "color", k.c_str())},
++                {"track_color", m_config.getSpecialConfigValue("wavy-progress", "track_color", k.c_str())},
++                {"stroke", m_config.getSpecialConfigValue("wavy-progress", "stroke", k.c_str())},
++                {"amplitude", m_config.getSpecialConfigValue("wavy-progress", "amplitude", k.c_str())},
++                {"wavelength", m_config.getSpecialConfigValue("wavy-progress", "wavelength", k.c_str())},
++                {"speed", m_config.getSpecialConfigValue("wavy-progress", "speed", k.c_str())},
++                {"gap", m_config.getSpecialConfigValue("wavy-progress", "gap", k.c_str())},
++                {"knob_width", m_config.getSpecialConfigValue("wavy-progress", "knob_width", k.c_str())},
++                {"knob_height", m_config.getSpecialConfigValue("wavy-progress", "knob_height", k.c_str())},
++                {"state_file", m_config.getSpecialConfigValue("wavy-progress", "state_file", k.c_str())},
++                {"reload_time", m_config.getSpecialConfigValue("wavy-progress", "reload_time", k.c_str())},
++                {"progress", m_config.getSpecialConfigValue("wavy-progress", "progress", k.c_str())},
++                {"playing", m_config.getSpecialConfigValue("wavy-progress", "playing", k.c_str())},
++                {"zindex", m_config.getSpecialConfigValue("wavy-progress", "zindex", k.c_str())},
++            }
++        });
++        // clang-format on
++    }
++
+     return result;
+ }
+ 
+@@ -651,13 +720,13 @@ std::optional<std::string> CConfigManager::handleAnimation(const std::string& co
          return {};
      }
  
@@ -65,10 +130,18 @@ index e96a309..c1ebe18 100644
              return "invalid speed";
          }
 diff --git a/src/core/hyprlock.cpp b/src/core/hyprlock.cpp
-index 8f7c500..7da0542 100644
+index 8f7c500..854ce0e 100644
 --- a/src/core/hyprlock.cpp
 +++ b/src/core/hyprlock.cpp
-@@ -16,6 +16,7 @@
+@@ -8,6 +8,7 @@
+ #include "./Dbus.hpp"
+ #include "./Egl.hpp"
+ #include "./Seat.hpp"
++#include <atomic>
+ #include <chrono>
+ #include <hyprutils/memory/UniquePtr.hpp>
+ #include <sys/wait.h>
+@@ -16,6 +17,7 @@
  #include <fcntl.h>
  #include <csignal>
  #include <unistd.h>
@@ -76,11 +149,12 @@ index 8f7c500..7da0542 100644
  #include <cassert>
  #include <cstring>
  #include <xf86drm.h>
-@@ -104,14 +105,13 @@ static void handleUnlockSignal(int sig) {
+@@ -104,14 +106,14 @@ static void handleUnlockSignal(int sig) {
      }
  }
  
-+static int g_sigusr2EventFd = -1;
++static int               g_sigusr2EventFd = -1;
++static std::atomic<bool> g_forceUpdateQueued{false};
 +
  static void handleForceUpdateSignal(int sig) {
 -    if (sig == SIGUSR2) {
@@ -97,7 +171,7 @@ index 8f7c500..7da0542 100644
      }
  }
  
-@@ -281,6 +281,9 @@ void CHyprlock::removeDmabufListener() {
+@@ -281,6 +283,9 @@ void CHyprlock::removeDmabufListener() {
  }
  
  void CHyprlock::run() {
@@ -107,7 +181,7 @@ index 8f7c500..7da0542 100644
      m_sWaylandState.registry = makeShared<CCWlRegistry>((wl_proxy*)wl_display_get_registry(m_sWaylandState.display));
      m_sWaylandState.registry->setGlobal([this](CCWlRegistry* r, uint32_t name, const char* interface, uint32_t version) {
          const std::string IFACE = interface;
-@@ -384,21 +387,31 @@ void CHyprlock::run() {
+@@ -384,21 +389,31 @@ void CHyprlock::run() {
      }
  
      registerSignalAction(SIGUSR1, handleUnlockSignal, SA_RESTART);
@@ -144,7 +218,19 @@ index 8f7c500..7da0542 100644
  
      std::thread pollThr([this, &pollfds, fdcount]() {
          while (!m_bTerminate) {
-@@ -479,12 +492,23 @@ void CHyprlock::run() {
+@@ -476,15 +491,27 @@ void CHyprlock::run() {
+         wl_display_dispatch_pending(m_sWaylandState.display);
+         wl_display_flush(m_sWaylandState.display);
+ 
++        bool gotForceUpdateSignal = false;
++        if (sigusr2Idx >= 0 && (pollfds[sigusr2Idx].revents & POLLIN)) {
++            pollfds[sigusr2Idx].revents = 0;
++            uint64_t count              = 0;
++            while (read(g_sigusr2EventFd, &count, sizeof(count)) > 0) {
++                gotForceUpdateSignal = true;
++            }
++        }
++
          m_sLoopState.wlDispatched = true;
          m_sLoopState.wlDispatchCV.notify_all();
  
@@ -155,21 +241,13 @@ index 8f7c500..7da0542 100644
              }
          }
  
-+        if (sigusr2Idx >= 0 && (pollfds[sigusr2Idx].revents & POLLIN)) {
-+            pollfds[sigusr2Idx].revents = 0;
-+            uint64_t count              = 0;
-+            bool     gotSignal          = false;
-+            while (read(g_sigusr2EventFd, &count, sizeof(count)) > 0) {
-+                gotSignal = true;
-+            }
-+            if (gotSignal)
-+                enqueueForceUpdateTimers();
-+        }
++        if (gotForceUpdateSignal)
++            enqueueForceUpdateTimers();
 +
          processTimers();
      }
  
-@@ -503,6 +527,11 @@ void CHyprlock::run() {
+@@ -503,6 +530,11 @@ void CHyprlock::run() {
      pollThr.join();
      timersThr.join();
  
@@ -181,6 +259,26 @@ index 8f7c500..7da0542 100644
      // Now safe to destroy globals — no more timer callbacks can fire
      m_sWaylandState = {};
      dma             = {};
+@@ -921,13 +953,17 @@ std::vector<ASP<CTimer>> CHyprlock::getTimers() {
+ }
+ 
+ void CHyprlock::enqueueForceUpdateTimers() {
++    if (g_forceUpdateQueued.exchange(true))
++        return;
++
+     addTimer(
+         std::chrono::milliseconds(1),
+         [](ASP<CTimer> self, void* data) {
++            g_forceUpdateQueued.store(false);
+             for (auto& t : g_pHyprlock->getTimers()) {
+-                if (t->canForceUpdate()) {
+-                    t->call(t);
++                if (t->canForceUpdate() && !t->cancelled()) {
+                     t->cancel();
++                    t->call(t);
+                 }
+             }
+         },
 diff --git a/src/renderer/AsyncResourceManager.cpp b/src/renderer/AsyncResourceManager.cpp
 index 9e9e789..f3d63b5 100644
 --- a/src/renderer/AsyncResourceManager.cpp
@@ -247,8 +345,276 @@ index 9e9e789..f3d63b5 100644
  
      Log::logger->log(Log::TRACE, "Resource to texture id:{}", id);
  
+diff --git a/src/renderer/Renderer.cpp b/src/renderer/Renderer.cpp
+index 44da8b7..d430164 100644
+--- a/src/renderer/Renderer.cpp
++++ b/src/renderer/Renderer.cpp
+@@ -17,6 +17,7 @@
+ #include "widgets/Label.hpp"
+ #include "widgets/Image.hpp"
+ #include "widgets/Shape.hpp"
++#include "widgets/WavyProgress.hpp"
+ 
+ inline const float fullVerts[] = {
+     1, 0, // top right
+@@ -195,6 +196,25 @@ CRenderer::CRenderer() {
+     borderShader.gradientLerp          = glGetUniformLocation(prog, "gradientLerp");
+     borderShader.alpha                 = glGetUniformLocation(prog, "alpha");
+ 
++    prog                     = createProgram(TEXVERTSRC, FRAGWAVYPROGRESS);
++    wavyShader.program       = prog;
++    wavyShader.proj          = glGetUniformLocation(prog, "proj");
++    wavyShader.posAttrib     = glGetAttribLocation(prog, "pos");
++    wavyShader.texAttrib     = glGetAttribLocation(prog, "texcoord");
++    wavyShader.fullSize      = glGetUniformLocation(prog, "fullSize");
++    wavyShader.activeColor   = glGetUniformLocation(prog, "activeColor");
++    wavyShader.trackColor    = glGetUniformLocation(prog, "trackColor");
++    wavyShader.progress      = glGetUniformLocation(prog, "progress");
++    wavyShader.phase         = glGetUniformLocation(prog, "phase");
++    wavyShader.timeSec       = glGetUniformLocation(prog, "timeSec");
++    wavyShader.ampPx         = glGetUniformLocation(prog, "ampPx");
++    wavyShader.wavelengthPx  = glGetUniformLocation(prog, "wavelengthPx");
++    wavyShader.strokePx      = glGetUniformLocation(prog, "strokePx");
++    wavyShader.gapPx         = glGetUniformLocation(prog, "gapPx");
++    wavyShader.knobW         = glGetUniformLocation(prog, "knobW");
++    wavyShader.knobH         = glGetUniformLocation(prog, "knobH");
++    wavyShader.alpha         = glGetUniformLocation(prog, "alpha");
++
+     g_pAnimationManager->createAnimation(0.f, opacity, g_pConfigManager->m_AnimationTree.getConfig("fadeIn"));
+ }
+ 
+@@ -256,6 +276,40 @@ void CRenderer::renderRect(const CBox& box, const CHyprColor& col, int rounding)
+     glDisableVertexAttribArray(rectShader.posAttrib);
+ }
+ 
++void CRenderer::renderWavyProgress(const CBox& box, const SWavyProgressParams& params) {
++    const auto ROUNDEDBOX = box.copy().round();
++    Mat3x3     matrix     = projMatrix.projectBox(ROUNDEDBOX, HYPRUTILS_TRANSFORM_NORMAL, box.rot);
++    Mat3x3     glMatrix   = projection.copy().multiply(matrix);
++
++    glUseProgram(wavyShader.program);
++
++    glUniformMatrix3fv(wavyShader.proj, 1, GL_TRUE, glMatrix.getMatrix().data());
++    glUniform2f(wavyShader.fullSize, (float)ROUNDEDBOX.width, (float)ROUNDEDBOX.height);
++    glUniform4f(wavyShader.activeColor, params.activeColor.r, params.activeColor.g, params.activeColor.b, params.activeColor.a);
++    glUniform4f(wavyShader.trackColor, params.trackColor.r, params.trackColor.g, params.trackColor.b, params.trackColor.a);
++    glUniform1f(wavyShader.progress, params.progress);
++    glUniform1f(wavyShader.phase, params.phase);
++    glUniform1f(wavyShader.timeSec, params.timeSec);
++    glUniform1f(wavyShader.ampPx, params.amplitude);
++    glUniform1f(wavyShader.wavelengthPx, params.wavelength);
++    glUniform1f(wavyShader.strokePx, params.stroke);
++    glUniform1f(wavyShader.gapPx, params.gap);
++    glUniform1f(wavyShader.knobW, params.knobWidth);
++    glUniform1f(wavyShader.knobH, params.knobHeight);
++    glUniform1f(wavyShader.alpha, params.alpha);
++
++    glVertexAttribPointer(wavyShader.posAttrib, 2, GL_FLOAT, GL_FALSE, 0, fullVerts);
++    glVertexAttribPointer(wavyShader.texAttrib, 2, GL_FLOAT, GL_FALSE, 0, fullVerts);
++
++    glEnableVertexAttribArray(wavyShader.posAttrib);
++    glEnableVertexAttribArray(wavyShader.texAttrib);
++
++    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++
++    glDisableVertexAttribArray(wavyShader.posAttrib);
++    glDisableVertexAttribArray(wavyShader.texAttrib);
++}
++
+ void CRenderer::renderBorder(const CBox& box, const CGradientValueData& gradient, int thickness, int rounding, float alpha) {
+     const auto ROUNDEDBOX = box.copy().round();
+     Mat3x3     matrix     = projMatrix.projectBox(ROUNDEDBOX, HYPRUTILS_TRANSFORM_NORMAL, box.rot);
+@@ -413,6 +467,8 @@ std::vector<ASP<IWidget>>& CRenderer::getOrCreateWidgetsFor(const CSessionLockSu
+                 createWidget<CShape>(widgets[surf.m_outputID]);
+             } else if (c.type == "image") {
+                 createWidget<CImage>(widgets[surf.m_outputID]);
++            } else if (c.type == "wavy-progress") {
++                createWidget<CWavyProgress>(widgets[surf.m_outputID]);
+             } else {
+                 Log::logger->log(Log::ERR, "Unknown widget type: {}", c.type);
+                 continue;
+diff --git a/src/renderer/Renderer.hpp b/src/renderer/Renderer.hpp
+index df1ba59..2dc17e7 100644
+--- a/src/renderer/Renderer.hpp
++++ b/src/renderer/Renderer.hpp
+@@ -28,9 +28,25 @@ class CRenderer {
+         float                     boostA = 1.0;
+     };
+ 
++    struct SWavyProgressParams {
++        CHyprColor activeColor;
++        CHyprColor trackColor;
++        float      progress   = 0.0f;
++        float      phase      = 0.0f;
++        float      timeSec    = 0.0f;
++        float      amplitude  = 3.0f;
++        float      wavelength = 22.0f;
++        float      stroke     = 4.4f;
++        float      gap        = 5.0f;
++        float      knobWidth  = 3.8f;
++        float      knobHeight = 12.0f;
++        float      alpha      = 1.0f;
++    };
++
+     SRenderFeedback renderLock(const CSessionLockSurface& surf);
+ 
+     void            renderRect(const CBox& box, const CHyprColor& col, int rounding = 0);
++    void            renderWavyProgress(const CBox& box, const SWavyProgressParams& params);
+     void            renderBorder(const CBox& box, const CGradientValueData& gradient, int thickness, int rounding = 0, float alpha = 1.0);
+     void            renderTexture(const CBox& box, const CTexture& tex, float a = 1.0, int rounding = 0, std::optional<eTransform> tr = {});
+     void renderTextureMix(const CBox& box, const CTexture& tex, const CTexture& tex2, float a = 1.0, float mixFactor = 0.0, int rounding = 0, std::optional<eTransform> tr = {});
+@@ -61,6 +77,26 @@ class CRenderer {
+     CShader            blurFinishShader;
+     CShader            borderShader;
+ 
++    struct {
++        GLuint program      = 0;
++        GLint  proj         = -1;
++        GLint  posAttrib    = -1;
++        GLint  texAttrib    = -1;
++        GLint  fullSize     = -1;
++        GLint  activeColor  = -1;
++        GLint  trackColor   = -1;
++        GLint  progress     = -1;
++        GLint  phase        = -1;
++        GLint  timeSec      = -1;
++        GLint  ampPx        = -1;
++        GLint  wavelengthPx = -1;
++        GLint  strokePx     = -1;
++        GLint  gapPx        = -1;
++        GLint  knobW        = -1;
++        GLint  knobH        = -1;
++        GLint  alpha        = -1;
++    } wavyShader;
++
+     Mat3x3             projMatrix = Mat3x3::identity();
+     Mat3x3             projection;
+ 
+diff --git a/src/renderer/Shaders.hpp b/src/renderer/Shaders.hpp
+index 08b1356..4d40f80 100644
+--- a/src/renderer/Shaders.hpp
++++ b/src/renderer/Shaders.hpp
+@@ -129,6 +129,118 @@ void main() {
+     gl_FragColor = pixColor * alpha;
+ })#";
+ 
++inline const std::string FRAGWAVYPROGRESS = R"#(
++precision highp float;
++varying vec2 v_texcoord;
++
++uniform vec2 fullSize;
++uniform vec4 activeColor;
++uniform vec4 trackColor;
++uniform float progress;
++uniform float phase;
++uniform float timeSec;
++uniform float ampPx;
++uniform float wavelengthPx;
++uniform float strokePx;
++uniform float gapPx;
++uniform float knobW;
++uniform float knobH;
++uniform float alpha;
++
++float waveY(float x, float x0, float xEnd) {
++    float span    = max(xEnd - x0, 1.0);
++    float edgeIn  = smoothstep(0.0, min(wavelengthPx * 0.45, span * 0.35), x - x0);
++    float edgeOut = smoothstep(0.0, min(wavelengthPx * 0.55, span * 0.35), xEnd - x);
++    float edge    = edgeIn * edgeOut;
++
++    float k = 6.2831853 / max(wavelengthPx, 1.0);
++    float u = (x - x0) / span;
++
++    // Expressive Pixel music-visualizer energy envelope:
++    // traveling bass/vocal swells + counter-rippling shimmer + ~118 BPM groove
++    float groove  = pow(0.5 + 0.5 * sin(timeSec * 3.9), 1.5);
++    float pocket1 = 0.5 + 0.5 * sin(u * 5.0 - timeSec * 2.8);
++    float pocket2 = 0.5 + 0.5 * sin(u * 9.2 + timeSec * 4.4 + 1.3);
++    float env     = 0.34 + 0.50 * pocket1 + 0.28 * pocket2 + 0.22 * groove;
++
++    float primary  = sin(x * k - phase);
++    float harmonic = 0.16 * sin(x * k * 2.0 - phase * 1.45 + 0.8);
++    return ampPx * edge * env * (primary + harmonic);
++}
++
++float sdSegment(vec2 p, vec2 a, vec2 b) {
++    vec2  pa = p - a;
++    vec2  ba = b - a;
++    float h  = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
++    return length(pa - ba * h);
++}
++
++float sdRoundedBox(vec2 p, vec2 b, float r) {
++    vec2 q = abs(p) - b + vec2(r);
++    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
++}
++
++void main() {
++    vec2  p     = v_texcoord * fullSize;
++    float W     = fullSize.x;
++    float H     = fullSize.y;
++    float yc    = H * 0.5;
++    float halfS = strokePx * 0.5;
++    float aa    = 0.7;
++
++    float x0 = halfS + 1.0;
++    float x1 = W - halfS - 1.0;
++    float xp = mix(x0, x1, clamp(progress, 0.0, 1.0));
++
++    float halfKnob   = knobW * 0.5;
++    float activeEnd  = xp - halfKnob - gapPx;
++    float trackStart = xp + halfKnob + gapPx;
++
++    float trackCov = 0.0;
++    if (trackStart < x1 - 1.0) {
++        float dTrack = sdSegment(p, vec2(trackStart, yc), vec2(x1, yc)) - halfS;
++        trackCov     = 1.0 - smoothstep(-aa, aa, dTrack);
++    }
++
++    float activeCov = 0.0;
++    if (activeEnd > x0 + 1.0) {
++        float xc  = clamp(p.x, x0, activeEnd);
++        float eps = 0.4;
++        for (int i = 0; i < 3; ++i) {
++            float wy   = yc + waveY(xc, x0, activeEnd);
++            float dydx = (waveY(xc + eps, x0, activeEnd) - waveY(xc - eps, x0, activeEnd)) / (2.0 * eps);
++            float dx   = ((xc - p.x) + (wy - p.y) * dydx) / (1.0 + dydx * dydx);
++            xc         = clamp(xc - dx, x0, activeEnd);
++        }
++        float wy    = yc + waveY(xc, x0, activeEnd);
++        float dWave = length(p - vec2(xc, wy)) - halfS;
++        activeCov   = 1.0 - smoothstep(-aa, aa, dWave);
++    }
++
++    float knobCov = 0.0;
++    if (knobW > 0.5 && knobH > 0.5) {
++        float dKnob = sdRoundedBox(p - vec2(xp, yc), vec2(halfKnob, knobH * 0.5), halfKnob);
++        knobCov     = 1.0 - smoothstep(-aa, aa, dKnob);
++    }
++
++    float dotCov = 0.0;
++    if (x1 - xp > halfKnob + gapPx) {
++        float dDot = length(p - vec2(x1, yc)) - (strokePx * 0.34);
++        dotCov     = 1.0 - smoothstep(-aa, aa, dDot);
++    }
++
++    float fgCov = max(max(activeCov, knobCov), dotCov);
++
++    vec4 bg     = vec4(trackColor.rgb * trackColor.a, trackColor.a) * trackCov;
++    vec4 fg     = vec4(activeColor.rgb * activeColor.a, activeColor.a) * fgCov;
++    vec4 outCol = fg + bg * (1.0 - fg.a);
++
++    if (outCol.a < 0.002)
++        discard;
++
++    gl_FragColor = outCol * alpha;
++})#";
++
+ inline const std::string TEXMIXFRAGSRCRGBA = R"#(
+ precision highp float;
+ varying vec2 v_texcoord; // is in 0-1
 diff --git a/src/renderer/widgets/Image.cpp b/src/renderer/widgets/Image.cpp
-index c28dabc..1bde25c 100644
+index c28dabc..89e59f2 100644
 --- a/src/renderer/widgets/Image.cpp
 +++ b/src/renderer/widgets/Image.cpp
 @@ -1,6 +1,7 @@
@@ -259,7 +625,24 @@ index c28dabc..1bde25c 100644
  #include "../../core/hyprlock.hpp"
  #include "../../helpers/Log.hpp"
  #include "../../helpers/MiscFunctions.hpp"
-@@ -102,6 +103,11 @@ void CImage::configure(const std::unordered_map<std::string, std::any>& props, c
+@@ -69,11 +70,15 @@ void CImage::onTimerUpdate() {
+ }
+ 
+ void CImage::plantTimer() {
++    if (imageTimer) {
++        imageTimer->cancel();
++        imageTimer.reset();
++    }
+ 
+     if (reloadTime == 0) {
+         imageTimer = g_pHyprlock->addTimer(std::chrono::hours(1), [REF = m_self](auto, auto) { onTimer(REF); }, nullptr, true);
+     } else if (reloadTime > 0)
+-        imageTimer = g_pHyprlock->addTimer(std::chrono::seconds(reloadTime), [REF = m_self](auto, auto) { onTimer(REF); }, nullptr, false);
++        imageTimer = g_pHyprlock->addTimer(std::chrono::seconds(reloadTime), [REF = m_self](auto, auto) { onTimer(REF); }, nullptr, true);
+ }
+ 
+ void CImage::configure(const std::unordered_map<std::string, std::any>& props, const SP<COutput>& pOutput) {
+@@ -102,6 +107,11 @@ void CImage::configure(const std::unordered_map<std::string, std::any>& props, c
          angle     = std::any_cast<Hyprlang::FLOAT>(props.at("rotate"));
  
          path           = std::any_cast<Hyprlang::STRING>(props.at("path"));
@@ -271,7 +654,7 @@ index c28dabc..1bde25c 100644
          reloadTime     = std::any_cast<Hyprlang::INT>(props.at("reload_time"));
          reloadCommand  = std::any_cast<Hyprlang::STRING>(props.at("reload_cmd"));
          onclickCommand = std::any_cast<Hyprlang::STRING>(props.at("onclick"));
-@@ -112,6 +118,10 @@ void CImage::configure(const std::unordered_map<std::string, std::any>& props, c
+@@ -112,6 +122,10 @@ void CImage::configure(const std::unordered_map<std::string, std::any>& props, c
      }
  
      resourceID = g_asyncResourceManager->requestImage(path, m_imageRevision, nullptr);
@@ -282,7 +665,7 @@ index c28dabc..1bde25c 100644
      angle      = angle * M_PI / 180.0;
  
      if (reloadTime > -1) {
-@@ -133,69 +143,115 @@ void CImage::reset() {
+@@ -133,69 +147,115 @@ void CImage::reset() {
          return;
  
      imageFB.destroyBuffer();
@@ -436,7 +819,7 @@ index c28dabc..1bde25c 100644
      CBox      texbox = {{}, tex->m_vSize};
  
      if (firstRender) {
-@@ -203,18 +259,18 @@ bool CImage::draw(const SRenderData& data) {
+@@ -203,18 +263,18 @@ bool CImage::draw(const SRenderData& data) {
          shadow.markShadowDirty();
      }
  
@@ -517,6 +900,21 @@ index 03a3597..5871878 100644
 +    ASP<CTexture>                   checkAsset = nullptr;
      CShadowable                     shadow;
  };
+diff --git a/src/renderer/widgets/Label.cpp b/src/renderer/widgets/Label.cpp
+index bbb6d75..1b62169 100644
+--- a/src/renderer/widgets/Label.cpp
++++ b/src/renderer/widgets/Label.cpp
+@@ -56,6 +56,10 @@ void CLabel::onTimerUpdate() {
+ }
+ 
+ void CLabel::plantTimer() {
++    if (labelTimer) {
++        labelTimer->cancel();
++        labelTimer.reset();
++    }
+ 
+     if (label.updateEveryMs != 0)
+         labelTimer = g_pHyprlock->addTimer(std::chrono::milliseconds((int)label.updateEveryMs), [REF = m_self](auto, auto) { onTimer(REF); }, this, label.allowForceUpdate);
 diff --git a/src/renderer/widgets/PasswordInputField.cpp b/src/renderer/widgets/PasswordInputField.cpp
 index 621ab8f..cd2d488 100644
 --- a/src/renderer/widgets/PasswordInputField.cpp
@@ -789,3 +1187,311 @@ index e6eb246..22904a0 100644
  
    private:
      AWP<IWidget> m_widget;
+diff --git a/src/renderer/widgets/WavyProgress.cpp b/src/renderer/widgets/WavyProgress.cpp
+new file mode 100644
+index 0000000..8691c39
+--- /dev/null
++++ b/src/renderer/widgets/WavyProgress.cpp
+@@ -0,0 +1,229 @@
++#include "WavyProgress.hpp"
++#include "../Renderer.hpp"
++#include "../../config/ConfigDataValues.hpp"
++#include "../../core/hyprlock.hpp"
++#include "../../helpers/Log.hpp"
++#include "../../helpers/MiscFunctions.hpp"
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++#include <fstream>
++#include <hyprlang.hpp>
++#include <sstream>
++
++static constexpr float TWO_PI = 6.28318530718f;
++
++CWavyProgress::~CWavyProgress() {
++    reset();
++}
++
++void CWavyProgress::registerSelf(const ASP<CWavyProgress>& self) {
++    m_self = self;
++}
++
++static void onWavyTimer(AWP<CWavyProgress> ref) {
++    if (auto P = ref.lock(); P) {
++        P->onTimerUpdate();
++        P->plantTimer();
++    }
++}
++
++void CWavyProgress::onTimerUpdate() {
++    const bool prevVisible = visible;
++    const bool prevPlaying = playing;
++    const float prevProg   = targetProgress;
++
++    readStateFile();
++
++    if (visible != prevVisible || playing != prevPlaying || std::abs(targetProgress - prevProg) > 0.002f)
++        g_pHyprlock->renderOutput(stringPort);
++}
++
++void CWavyProgress::plantTimer() {
++    if (stateTimer) {
++        stateTimer->cancel();
++        stateTimer.reset();
++    }
++
++    if (stateFile.empty() || reloadTime < 0)
++        return;
++
++    if (reloadTime == 0)
++        stateTimer = g_pHyprlock->addTimer(std::chrono::hours(1), [REF = m_self](auto, auto) { onWavyTimer(REF); }, nullptr, true);
++    else
++        stateTimer = g_pHyprlock->addTimer(std::chrono::seconds(reloadTime), [REF = m_self](auto, auto) { onWavyTimer(REF); }, nullptr, true);
++}
++
++void CWavyProgress::readStateFile() {
++    if (stateFile.empty())
++        return;
++
++    std::ifstream in(stateFile);
++    if (!in.is_open()) {
++        visible = false;
++        playing = false;
++        return;
++    }
++
++    std::string line;
++    if (!std::getline(in, line)) {
++        visible = false;
++        playing = false;
++        return;
++    }
++
++    std::istringstream iss(line);
++    float              prog = 0.0f;
++    int                play = 0;
++    float              dur  = 0.0f;
++    if (!(iss >> prog >> play)) {
++        visible = false;
++        playing = false;
++        return;
++    }
++    iss >> dur;
++
++    const bool wasVisible = visible;
++    visible               = true;
++    playing               = (play != 0);
++    targetProgress        = std::clamp(prog, 0.0f, 1.0f);
++    durationSec           = std::max(0.0f, dur);
++
++    if (!wasVisible) {
++        currProgress = targetProgress;
++        ampScale     = playing ? 1.0f : 0.0f;
++        hasLastFrame = false;
++    }
++}
++
++void CWavyProgress::configure(const std::unordered_map<std::string, std::any>& props, const SP<COutput>& pOutput) {
++    reset();
++
++    viewport           = pOutput->getViewport();
++    stringPort         = pOutput->stringPort;
++    const double SCALE = pOutput->getWidgetScale();
++
++    try {
++        size        = CLayoutValueData::fromAnyPv(props.at("size"))->getAbsolute(viewport, SCALE);
++        pos         = CLayoutValueData::fromAnyPv(props.at("position"))->getAbsolute(viewport, SCALE);
++        halign      = std::any_cast<Hyprlang::STRING>(props.at("halign"));
++        valign      = std::any_cast<Hyprlang::STRING>(props.at("valign"));
++        activeColor = std::any_cast<Hyprlang::INT>(props.at("color"));
++        trackColor  = std::any_cast<Hyprlang::INT>(props.at("track_color"));
++        stroke      = std::max(1.0f, (float)(std::any_cast<Hyprlang::FLOAT>(props.at("stroke")) * SCALE));
++        amplitude   = std::max(0.0f, (float)(std::any_cast<Hyprlang::FLOAT>(props.at("amplitude")) * SCALE));
++        wavelength  = std::max(4.0f, (float)(std::any_cast<Hyprlang::FLOAT>(props.at("wavelength")) * SCALE));
++        speed       = std::any_cast<Hyprlang::FLOAT>(props.at("speed"));
++        gap         = std::max(0.0f, (float)(std::any_cast<Hyprlang::FLOAT>(props.at("gap")) * SCALE));
++        knobWidth   = std::max(0.0f, (float)(std::any_cast<Hyprlang::FLOAT>(props.at("knob_width")) * SCALE));
++        knobHeight  = std::max(0.0f, (float)(std::any_cast<Hyprlang::FLOAT>(props.at("knob_height")) * SCALE));
++        stateFile   = std::any_cast<Hyprlang::STRING>(props.at("state_file"));
++        reloadTime  = std::any_cast<Hyprlang::INT>(props.at("reload_time"));
++
++        const float staticProg = std::any_cast<Hyprlang::FLOAT>(props.at("progress"));
++        const int   staticPlay = std::any_cast<Hyprlang::INT>(props.at("playing"));
++        if (stateFile.empty() && staticProg >= 0.0f) {
++            visible        = true;
++            playing        = (staticPlay != 0);
++            targetProgress = std::clamp(staticProg, 0.0f, 1.0f);
++            currProgress   = targetProgress;
++            ampScale       = playing ? 1.0f : 0.0f;
++        }
++    } catch (const std::bad_any_cast& e) {
++        RASSERT(false, "Failed to construct CWavyProgress: {}", e.what());
++    } catch (const std::out_of_range& e) {
++        RASSERT(false, "Missing property for CWavyProgress: {}", e.what());
++    }
++
++    pos = posFromHVAlign(viewport, size, pos, halign, valign);
++
++    if (!stateFile.empty()) {
++        // Expand $XDG_RUNTIME_DIR if hyprlang did not already expand it
++        const std::string runtimeToken = "$XDG_RUNTIME_DIR";
++        if (stateFile.starts_with(runtimeToken)) {
++            const char* xdg = std::getenv("XDG_RUNTIME_DIR");
++            stateFile       = std::string(xdg && *xdg ? xdg : "/tmp") + stateFile.substr(runtimeToken.size());
++        }
++        stateFile = absolutePath(stateFile, "");
++        readStateFile();
++        plantTimer();
++    }
++}
++
++void CWavyProgress::reset() {
++    if (stateTimer) {
++        stateTimer->cancel();
++        stateTimer.reset();
++    }
++
++    visible      = false;
++    playing      = false;
++    hasLastFrame = false;
++    ampScale     = 0.0f;
++}
++
++bool CWavyProgress::draw(const SRenderData& data) {
++    if (!visible)
++        return false;
++
++    const auto now = std::chrono::steady_clock::now();
++    float      dt  = 0.0f;
++    if (hasLastFrame) {
++        dt = std::chrono::duration<float>(now - lastFrameTime).count();
++        dt = std::clamp(dt, 0.0f, 0.1f);
++    }
++    lastFrameTime = now;
++    hasLastFrame  = true;
++
++    // Smoothly flatten on pause and bloom on play (~320ms)
++    const float targetAmp = playing ? 1.0f : 0.0f;
++    const float ampStep   = dt / 0.32f;
++    if (ampScale < targetAmp)
++        ampScale = std::min(targetAmp, ampScale + ampStep);
++    else if (ampScale > targetAmp)
++        ampScale = std::max(targetAmp, ampScale - ampStep);
++
++    if (ampScale > 0.001f) {
++        phase    = std::fmod(phase + dt * speed * TWO_PI, TWO_PI * 1024.0f);
++        animTime = std::fmod(animTime + dt, 3600.0f);
++    }
++
++    // Smoothly advance live playback position between state-file refreshes
++    if (playing && durationSec > 1.0f) {
++        targetProgress = std::clamp(targetProgress + dt / durationSec, 0.0f, 1.0f);
++    }
++    // Smooth seek interpolation
++    const float diff = targetProgress - currProgress;
++    if (std::abs(diff) > 0.0005f)
++        currProgress += diff * std::min(1.0f, dt * 10.0f);
++    else
++        currProgress = targetProgress;
++
++    // Smooth ease-in-out on amplitude transition
++    const float easedAmp = ampScale * ampScale * (3.0f - 2.0f * ampScale);
++
++    CRenderer::SWavyProgressParams params;
++    params.activeColor  = activeColor;
++    params.trackColor   = trackColor;
++    params.progress     = currProgress;
++    params.phase        = phase;
++    params.timeSec      = animTime;
++    params.amplitude    = amplitude * easedAmp;
++    params.wavelength   = wavelength;
++    params.stroke       = stroke;
++    params.gap          = gap;
++    params.knobWidth    = knobWidth;
++    params.knobHeight   = knobHeight;
++    params.alpha        = data.opacity;
++
++    CBox box{pos, size};
++    g_pRenderer->renderWavyProgress(box, params);
++
++    const bool animatingAmp  = std::abs(ampScale - targetAmp) > 0.001f;
++    const bool animatingSeek = std::abs(targetProgress - currProgress) > 0.001f;
++    return playing || animatingAmp || animatingSeek || data.opacity < 1.0f;
++}
++
++void CWavyProgress::onAssetUpdate(ResourceID id, ASP<CTexture> newAsset) {
++    ;
++}
+diff --git a/src/renderer/widgets/WavyProgress.hpp b/src/renderer/widgets/WavyProgress.hpp
+new file mode 100644
+index 0000000..ca519f5
+--- /dev/null
++++ b/src/renderer/widgets/WavyProgress.hpp
+@@ -0,0 +1,67 @@
++#pragma once
++
++#include "IWidget.hpp"
++#include "../../defines.hpp"
++#include "../../helpers/Color.hpp"
++#include "../../helpers/Math.hpp"
++#include "../../core/Timer.hpp"
++#include <any>
++#include <chrono>
++#include <filesystem>
++#include <string>
++#include <unordered_map>
++
++class COutput;
++
++class CWavyProgress : public IWidget {
++  public:
++    CWavyProgress() = default;
++    ~CWavyProgress();
++
++    void         registerSelf(const ASP<CWavyProgress>& self);
++
++    virtual void configure(const std::unordered_map<std::string, std::any>& props, const SP<COutput>& pOutput);
++    virtual bool draw(const SRenderData& data);
++    virtual void onAssetUpdate(ResourceID id, ASP<CTexture> newAsset);
++
++    void         reset();
++    void         onTimerUpdate();
++    void         plantTimer();
++
++  private:
++    void readStateFile();
++
++    AWP<CWavyProgress>                    m_self;
++
++    Vector2D                              viewport;
++    Vector2D                              size;
++    Vector2D                              pos;
++    std::string                           halign, valign;
++    std::string                           stringPort;
++    std::string                           stateFile;
++
++    CHyprColor                            activeColor;
++    CHyprColor                            trackColor;
++
++    float                                 stroke     = 4.4f;
++    float                                 amplitude  = 3.2f;
++    float                                 wavelength = 22.0f;
++    float                                 speed      = 1.65f;
++    float                                 gap        = 5.0f;
++    float                                 knobWidth  = 3.8f;
++    float                                 knobHeight = 12.0f;
++
++    int                                   reloadTime = 1;
++    ASP<CTimer>                           stateTimer;
++
++    bool                                  visible        = false;
++    bool                                  playing        = false;
++    float                                 targetProgress = 0.0f;
++    float                                 currProgress   = 0.0f;
++    float                                 durationSec    = 0.0f;
++    float                                 ampScale       = 0.0f;
++    float                                 phase          = 0.0f;
++    float                                 animTime       = 0.0f;
++    bool                                  hasLastFrame   = false;
++    std::chrono::steady_clock::time_point lastFrameTime{};
++};

@@ -58,7 +58,7 @@ in {
         mkdir -p "$dir" || true
         chmod 700 "$dir" || true
         write_empty_card "$dir"
-        for field in title artist time length source arturl; do
+        for field in title artist time progress length source arturl; do
           : > "$dir/$field"
         done
       }
@@ -196,15 +196,18 @@ in {
         len_sec=$((length_us / 1000000))
       fi
 
-      PROGRESS="0.00"
-      PROGRESS_BUCKET=0
+      PROGRESS="0.0000"
       TIME_LABEL=""
+      PLAYING_INT=0
+      if [[ "$STATUS" == "Playing" ]]; then
+        PLAYING_INT=1
+      fi
       if (( len_sec > 0 && pos_sec >= 0 )); then
-        PROGRESS_BUCKET=$((pos_sec * 100 / len_sec))
-        if (( PROGRESS_BUCKET > 100 )); then
-          PROGRESS_BUCKET=100
+        progress_bp=$((pos_sec * 10000 / len_sec))
+        if (( progress_bp > 10000 )); then
+          progress_bp=10000
         fi
-        printf -v PROGRESS '%d.%02d' $((PROGRESS_BUCKET / 100)) $((PROGRESS_BUCKET % 100))
+        printf -v PROGRESS '%d.%04d' $((progress_bp / 10000)) $((progress_bp % 10000))
         TIME_LABEL=$(fmt_secs "$pos_sec")
       elif (( len_sec > 0 )); then
         TIME_LABEL=$(fmt_secs "$len_sec")
@@ -221,19 +224,15 @@ in {
         if [ -r "$PALETTE_FILE" ]; then
           pal_sig=$(stat -L -c '%Y:%s' "$PALETTE_FILE" 2>/dev/null || true)
         fi
-        card_key="$ART_PATH|$SOURCE_KEY|$STATUS|$PROGRESS_BUCKET|$pal_sig"
+        # Card PNG only depends on art, source icon and palette (progress wave
+        # is rendered live on the GPU by hyprlock's `wavy-progress` widget).
+        card_key="$ART_PATH|$SOURCE_KEY|$pal_sig"
         prev_key=$(cat "$dir/.cardkey" 2>/dev/null || true)
         if [[ "$card_key" != "$prev_key" || ! -s "$CURRENT_ART" ]]; then
-          paused_args=()
-          if [[ "$STATUS" != "Playing" ]]; then
-            paused_args+=(--paused)
-          fi
           if PYTHONPATH="${helpers.materialShapesDir}" ${renderMedia} \
             --palette "$PALETTE_FILE" \
             --art "$ART_PATH" \
             --source "$SOURCE_KEY" \
-            --progress "$PROGRESS" \
-            "''${paused_args[@]}" \
             --out "$CURRENT_ART"; then
             printf '%s\n' "$card_key" > "$dir/.cardkey.tmp"
             mv -f "$dir/.cardkey.tmp" "$dir/.cardkey"
@@ -253,6 +252,7 @@ in {
         printf '%s\n' "$title_markup" > "$dir/.title.tmp" && mv -f "$dir/.title.tmp" "$dir/title"
         printf '%s\n' "$artist_markup" > "$dir/.artist.tmp" && mv -f "$dir/.artist.tmp" "$dir/artist"
         printf '%s\n' "$time_markup" > "$dir/.time.tmp" && mv -f "$dir/.time.tmp" "$dir/time"
+        printf '%s %d %d\n' "$PROGRESS" "$PLAYING_INT" "$len_sec" > "$dir/.progress.tmp" && mv -f "$dir/.progress.tmp" "$dir/progress"
         exit 0
       fi
 

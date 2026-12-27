@@ -53,9 +53,9 @@ in {
 
   config = mkIf cfg.enable {
     # Recomputes the media labels and SwayNC-twin media card PNG whenever a
-    # player changes (and refreshes the wavy progress bar every 5s only while
-    # hyprlock is running), signaling hyprlock via our async-signal-safe SIGUSR2
-    # eventfd handler so track changes appear immediately.
+    # player changes (and keeps the timecode/progress files fresh every 1s only
+    # while hyprlock is running), signaling hyprlock via our async-signal-safe
+    # SIGUSR2 eventfd handler when track or playback state changes.
     systemd.user.services.hyprlock-mpris-cache = {
       Unit = {
         Description = "Cache MPRIS metadata and M3 media card for hyprlock";
@@ -70,20 +70,38 @@ in {
           DIR="''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris"
           mkdir -p -m 700 "$DIR"
 
-          update() {
-            ${scripts.mpris-hyprlock} --write-cache "$DIR" || true
-            ${pkgs.procps}/bin/pkill -USR2 -x hyprlock >/dev/null 2>&1 || true
+          state_sig() {
+            local title="" artist="" card="" play=""
+            [ -r "$DIR/title" ] && IFS= read -r title < "$DIR/title" || true
+            [ -r "$DIR/artist" ] && IFS= read -r artist < "$DIR/artist" || true
+            [ -r "$DIR/.cardkey" ] && IFS= read -r card < "$DIR/.cardkey" || true
+            [ -r "$DIR/progress" ] && read -r _ play _ < "$DIR/progress" || true
+            printf '%s|%s|%s|%s' "$title" "$artist" "$card" "$play"
           }
 
-          update
+          update() {
+            local notify="''${1:-0}" before="" after=""
+            if [ "$notify" = "1" ]; then
+              before=$(state_sig)
+            fi
+            ${scripts.mpris-hyprlock} --write-cache "$DIR" || true
+            if [ "$notify" = "1" ]; then
+              after=$(state_sig)
+              if [ "$after" != "$before" ]; then
+                ${pkgs.procps}/bin/pkill -USR2 -x hyprlock >/dev/null 2>&1 || true
+              fi
+            fi
+          }
 
-          # While locked and playing, advance the wavy progress bar every 5s.
-          # Sleeps cleanly when unlocked with negligible overhead.
+          update 1
+
+          # While locked and playing, refresh timecode & progress sync every 1s
+          # (the media card PNG stays cached; hyprlock polls time/progress at 1s).
           (
-            while sleep 5; do
+            while sleep 1; do
               if ${pkgs.procps}/bin/pgrep -x hyprlock >/dev/null 2>&1 \
                 && [ -s "$DIR/title" ]; then
-                update
+                update 0
               fi
             done
           ) &
@@ -98,7 +116,7 @@ in {
               sig*)
                 # Players emit bursts of changes; update once per burst
                 while read -r -t 0.15 _; do :; done
-                update
+                update 1
                 ;;
             esac
           done < <(
@@ -328,7 +346,7 @@ in {
               zindex = 2;
             }
             {
-              text = "cmd[update:2000:true] ${capped "${scripts.mpris-hyprlock} --read time"}";
+              text = "cmd[update:1000:true] ${capped "${scripts.mpris-hyprlock} --read time"}";
               font_family = "SFProDisplay Nerd Font";
               color = "$on_surface_variant";
               font_size = 11;
@@ -415,6 +433,30 @@ in {
             check_text = ''<span font_weight="600">Checking…</span>'';
             fail_text = ''<span font_weight="700">Try Again</span>'';
             zindex = 2;
+          }
+        ];
+
+        # Live GPU-rendered Pixel-style flowing squiggly media progress bar
+        # (smoothly flattens when paused and hides completely when idle).
+        wavy-progress = [
+          {
+            monitor = "";
+            size = "224, 22";
+            position = "132, -93";
+            halign = "left";
+            valign = "top";
+            color = "$primary";
+            track_color = "$secondary_container";
+            stroke = 4.2;
+            amplitude = 3.8;
+            wavelength = 24.0;
+            speed = 1.75;
+            gap = 5.0;
+            knob_width = 4.0;
+            knob_height = 14.0;
+            state_file = "$XDG_RUNTIME_DIR/hyprlock-mpris/progress";
+            reload_time = 1;
+            zindex = 3;
           }
         ];
       };
