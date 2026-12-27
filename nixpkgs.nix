@@ -33,6 +33,7 @@ in {
         gomarkablestream = prev.callPackage ./pkgs/gomarkablestream.nix {};
         livesync-cli = prev.callPackage ./pkgs/livesync-cli {};
         nix-mascot-icons = prev.callPackage ./pkgs/nix-mascot-icons.nix {};
+        nix-mascot-notification-icons = prev.callPackage ./pkgs/nix-mascot-notification-icons.nix {};
         owly = prev.callPackage ./pkgs/owly.nix {};
         skhd-zig = prev.callPackage ./pkgs/skhd-zig.nix {};
         soot-furnace-plymouth-theme = prev.callPackage ./pkgs/plymouth-theme.nix {};
@@ -132,6 +133,7 @@ in {
         inherit (inputs.comin.packages.${system}) comin;
         swaynotificationcenter = prev.callPackage ./pkgs/swaynotificationcenter.nix {
           inherit (prev) swaynotificationcenter;
+          inherit (final) nix-mascot-notification-icons;
         };
         spotify-player = prev.callPackage ./pkgs/spotify-player.nix {
           inherit isDesktop;

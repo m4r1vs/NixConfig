@@ -703,8 +703,6 @@ in {
           {
             match.namespace = "swaync-notification-window";
             order = 3;
-            blur = true;
-            ignore_alpha = 0.65;
             above_lock = 1;
           }
           {
@@ -718,8 +716,6 @@ in {
           {
             match.namespace = "swaync-control-center"; # Bottom Layer
             order = 6;
-            blur = true;
-            ignore_alpha = 0.65;
             dim_around = true;
           }
         ];

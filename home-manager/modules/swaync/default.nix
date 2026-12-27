@@ -3,6 +3,7 @@
   config,
   lib,
   pkgs,
+  scripts,
   systemArgs,
   ...
 }:
@@ -14,7 +15,15 @@ with lib; let
     ''
       ${getExe pkgs.mpv} --no-video --no-config --no-terminal --really-quiet --volume=70 ${osConfig.configured.system-sounds.notification.soundFile} </dev/null >/dev/null 2>&1 &
     '';
-  inherit (systemArgs) theme;
+  modes = ["dark" "light"];
+  styleFile = mode: ".theme/swaync/style-${mode}.css";
+  style = mode:
+    import ./style.nix {
+      inherit lib mode;
+      inherit (systemArgs) hostname;
+      dir = "${config.home.homeDirectory}/.theme/swaync/${mode}";
+      mascot = ../../../assets/nix-flake/power-saving.png;
+    };
 in {
   options.services.configured.swaync = {
     enable = mkEnableOption "Sway Notification-Center";
@@ -65,30 +74,17 @@ in {
     };
   };
   config = mkIf cfg.enable {
-    home.file.".theme/swaync/style-light.css".text =
-      # css
-      ''
-        @define-color background-clr rgba(${theme.backgroundColorLightRGB}, 0.70);
-        @define-color foreground-clr #000000;
+    # custom-dark-light-theme links one of them to ~/.config/swaync/style.css
+    home.file = listToAttrs (map (mode: nameValuePair (styleFile mode) {text = style mode;}) modes);
 
-        @import url("${config.home.homeDirectory}/.theme/swaync/colors.css");
-        @import url("${builtins.path {path = ./base.css;}}");
-      '';
-    home.file.".theme/swaync/style-dark.css".text =
-      # css
-      ''
-        @define-color background-clr rgba(${theme.backgroundColorRGB}, 0.70);
-        @define-color foreground-clr #ffffff;
-
-        @import url("${config.home.homeDirectory}/.theme/swaync/colors.css");
-        @import url("${builtins.path {path = ./base.css;}}");
-      '';
-
-    systemd.user.services.swaync.Unit.X-Restart-Triggers = [
-      "${pkgs.swaynotificationcenter}"
-      "${pkgs.nix-mascot-icons}"
-      "${pkgs.hey-computer-icons}"
-    ];
+    systemd.user.services.swaync.Unit.X-Restart-Triggers =
+      [
+        "${pkgs.swaynotificationcenter}"
+        "${pkgs.nix-mascot-icons}"
+        "${pkgs.hey-computer-icons}"
+        "${scripts.material-theme}"
+      ]
+      ++ map (mode: "${config.home.file.${styleFile mode}.source}") modes;
 
     services.swaync = {
       enable = true;
@@ -98,7 +94,7 @@ in {
         control-center-positionX = "right";
         positionY = "top";
         layer = "overlay";
-        text-empty = " 󰾢 ";
+        text-empty = "All caught up";
         control-center-layer = "top";
         layer-shell = true;
         cssPriority = "user";
@@ -108,10 +104,17 @@ in {
         control-center-margin-left = 0;
         notification-2fa-action = false;
         notification-inline-replies = true;
-        notification-icon-size = 64;
-        notification-body-image-height = 100;
-        notification-body-image-width = 200;
+        # Icons have their size in style.nix
+        notification-icon-size = -1;
+        notification-image-mask = true;
+        # The width of a card without its padding, and 16:9
+        notification-body-image-width = 448;
+        notification-body-image-height = 252;
         notification-summary-lines = 6;
+        notification-group-count = true;
+        short-timestamps = true;
+        spring-animations = true;
+        wavy-progress = true;
         hc-hold-enabled = cfg.holdForHeyComputer;
         hc-hold-max-seconds = cfg.holdMaxSeconds;
         hc-hold-apps = cfg.holdApps;
@@ -132,17 +135,15 @@ in {
         script-fail-notify = false;
         widgets = [
           "title"
-          "dnd"
           "notifications"
         ];
         widget-config = {
           title = {
-            text = " Notifications";
+            text = "Notifications";
             clear-all-button = true;
-            button-text = " 󰎟 ";
-          };
-          dnd = {
-            text = "󰖔 Do Not Disturb";
+            button-text = "󰎟";
+            dnd-button = true;
+            dnd-button-text = "󰖔";
           };
           notifications = {};
         };

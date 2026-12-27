@@ -21,6 +21,14 @@ in {
         run ${scripts.custom-wallpaper-theme} "default"
       fi
     '';
+    # Colors and shapes of the rofi views, the bar and the notifications. On every
+    # activation, as an update can bring new ones; custom-wallpaper-theme writes
+    # them otherwise
+    activation.materialTheme = lib.mkIf host.isDesktop (
+      lib.hm.dag.entryBetween ["reloadSystemd"] ["writeBoundary" "initTheme"] ''
+        run ${scripts.material-theme} || true
+      ''
+    );
     stateVersion = "26.11";
   };
 

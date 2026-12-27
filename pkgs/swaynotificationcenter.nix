@@ -2,6 +2,7 @@
   lib,
   swaynotificationcenter,
   fetchFromGitHub,
+  nix-mascot-notification-icons,
   pantheon,
 }:
 /*
@@ -25,4 +26,10 @@ swaynotificationcenter.overrideAttrs (old: {
     chmod +x build-aux/meson/postinstall.py
     patchShebangs build-aux/meson/postinstall.py
   '';
+  # Before the icon themes of the system, which have the plain mascot
+  preFixup =
+    (old.preFixup or "")
+    + ''
+      gappsWrapperArgs+=(--prefix XDG_DATA_DIRS : "${nix-mascot-notification-icons}/share")
+    '';
 })

@@ -53,8 +53,9 @@ in {
   Writes the Material 3 colors and shapes for dark and light mode, from the two
   colors of the wallpaper in ~/.theme/palette.json and the background of our
   theme: those of the rofi views (rofi/views.nix) to ~/.theme/rofi/m3, where
-  `current` links to the active mode, and those of the bar
-  (modules/waybar/style.nix) to ~/.theme/waybar.
+  `current` links to the active mode, those of the bar (modules/waybar/style.nix)
+  to ~/.theme/waybar and those of the notifications (modules/swaync/style.nix) to
+  ~/.theme/swaync.
   */
   material-theme = helpers.mkScript {
     name = "material-theme";
@@ -80,7 +81,11 @@ in {
         fi
       }
       roles() {
-        matugen color hex "$1" --type "$(scheme "$1")" --json hex --dry-run --quiet
+        local type
+        type=$(scheme "$1")
+        # The fixed accent of a gray seed is almost black, that of secondary is not
+        matugen color hex "$1" --type "$type" --json hex --dry-run --quiet | jq --arg type "$type" '
+          if $type == "scheme-monochrome" then .colors.primary_fixed_dim = .colors.secondary_fixed_dim else . end'
       }
 
       # Lines of `mode role color`, with - for _, which rofi does not allow in names.
@@ -90,7 +95,7 @@ in {
         ("dark", "light") as $mode
         | ($one.colors | to_entries[] | select(.key | test("tertiary") | not)
             | "\($mode) \(.key | gsub("_"; "-")) \(.value[$mode].color)"),
-          ("primary", "on_primary", "primary_container", "on_primary_container"
+          ("primary", "on_primary", "primary_container", "on_primary_container", "primary_fixed_dim"
             | "\($mode) \(sub("primary"; "tertiary") | gsub("_"; "-")) \($two.colors[.][$mode].color)")')
       declare -A palette
       while read -r mode role color; do
@@ -126,6 +131,7 @@ in {
         done
         printf '* {\n%s}\n' "$rasi" | write_theme "$theme_dir/rofi/m3/$mode" ${helpers.rofiShapes} colors.rasi
         printf '%s' "$css" | write_theme "$theme_dir/waybar/$mode" ${helpers.waybarShapes} colors.css
+        printf '%s' "$css" | write_theme "$theme_dir/swaync/$mode" ${helpers.swayncShapes} colors.css
       done
 
       mode=$(cat "$HOME/.theme/mode" 2>/dev/null || true)

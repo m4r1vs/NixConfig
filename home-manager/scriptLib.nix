@@ -1062,12 +1062,13 @@ Lives outside scripts/ so it isn't picked up as a script itself.
       ${pkgs.writers.writePython3 "${module}-shapes.py" {} (builtins.readFile (./modules + "/${module}/shapes.py"))} "$out"
     '';
   waybarShapes = shapesOf "waybar";
+  swayncShapes = shapesOf "swaync";
   # Themes of the rofi views on Linux, see there
   rofi = import ./rofi/views.nix {inherit pkgs lib;};
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
-  inherit waybarShapes;
+  inherit waybarShapes swayncShapes;
   inherit (rofi) rofiViews rofiView rofiViewArgs rofiShapes;
   # DarwinShims has one look for all menus and would show this as a row
   rofiLayout =

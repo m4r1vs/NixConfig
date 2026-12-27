@@ -247,9 +247,6 @@
         ''
           ${scripts.material-theme} || true
           ${helpers.waybarSignal "SIGUSR2"}
-
-          mkdir -p "$HOME/.theme/swaync"
-          echo "@define-color primary-clr $PRIMARY_COLOR_HEX;@define-color secondary-clr $SECONDARY_COLOR_HEX;" > "$HOME/.theme/swaync/colors.css"
           ${pkgs.swaynotificationcenter}/bin/swaync-client -rs
 
           if command -v rgb-theme >/dev/null 2>&1; then
