@@ -370,16 +370,16 @@ in {
             }
           ]
           ++ optionals hasBattery [
-            # Battery percentage inside the top-right scalloped panel
+            # Battery percentage centered inside the top-right scalloped panel
             {
               text = "cmd[update:30000] ${capped "${scripts.battery-status} --pango"}";
               font_family = "SFProDisplay Nerd Font";
               color = "$on_secondary_container";
               font_size = 13;
-              text_align = "right";
-              halign = "right";
-              valign = "top";
-              position = "-59, -38";
+              text_align = "center";
+              halign = "right_center";
+              valign = "top_center";
+              position = "-90, -47";
               zindex = 2;
             }
           ]

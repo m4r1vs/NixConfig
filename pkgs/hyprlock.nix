@@ -8,9 +8,11 @@
 #   `check_inner_color`, `fail_font_color`, `check_font_color`), damped
 #   `fail_shake` synchronized with `image` (`fail_path`, `check_path`,
 #   `fail_shake`), GPU-animated `wavy-progress` widget (Pixel-style flowing
-#   music visualizer squiggle that flattens when paused), fractional animation
-#   speeds, async-signal-safe SIGUSR2 via eventfd, text-cache font hashing,
-#   empty-placeholder guard, and invalid-image busy-loop fix.
+#   music visualizer squiggle that flattens when paused), edge-centered
+#   `halign`/`valign` (`left_center`, `right_center`, `top_center`,
+#   `bottom_center`), fractional animation speeds, async-signal-safe SIGUSR2
+#   via eventfd, text-cache font hashing, empty-placeholder guard, and
+#   invalid-image busy-loop fix.
 hyprlock.overrideAttrs (oldAttrs: {
   patches =
     (oldAttrs.patches or [])

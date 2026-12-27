@@ -15,10 +15,15 @@
         fi
 
         emit() {
+          local icon="$1" pct="$2"
           if [ "$pango" -eq 1 ]; then
-            printf '<span font_weight="700" font_features="tnum=1">%s</span>\n' "$1"
+            local sep="&#8201;"
+            if [ "$icon" = "" ]; then
+              sep=" "
+            fi
+            printf '<span font_weight="700" font_features="tnum=1">%s%s%s</span>\n' "$icon" "$sep" "$pct"
           else
-            printf '%s\n' "$1"
+            printf '%s %s\n' "$icon" "$pct"
           fi
         }
 
@@ -29,19 +34,19 @@
             [ -n "$capacity" ] || exit 0
 
             if [ "$status" = "Full" ] || { [ "$status" = "Unknown" ] && [ "$capacity" = "100" ]; }; then
-              emit "󱟢 100%"
+              emit "󱟢" "100%"
             elif [ "$status" = "Charging" ]; then
-              emit " $capacity%"
+              emit "" "$capacity%"
             elif [ "$capacity" -le 20 ]; then
-              emit "󰁺 $capacity%"
+              emit "󰁺" "$capacity%"
             elif [ "$capacity" -le 40 ]; then
-              emit "󰁼 $capacity%"
+              emit "󰁼" "$capacity%"
             elif [ "$capacity" -le 60 ]; then
-              emit "󰁾 $capacity%"
+              emit "󰁾" "$capacity%"
             elif [ "$capacity" -le 80 ]; then
-              emit "󰂀 $capacity%"
+              emit "󰂀" "$capacity%"
             else
-              emit "󰂁 $capacity%"
+              emit "󰂁" "$capacity%"
             fi
             exit 0
           fi

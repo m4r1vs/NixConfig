@@ -613,6 +613,32 @@ index 08b1356..4d40f80 100644
  inline const std::string TEXMIXFRAGSRCRGBA = R"#(
  precision highp float;
  varying vec2 v_texcoord; // is in 0-1
+diff --git a/src/renderer/widgets/IWidget.cpp b/src/renderer/widgets/IWidget.cpp
+index 45a9c08..31daa3d 100644
+--- a/src/renderer/widgets/IWidget.cpp
++++ b/src/renderer/widgets/IWidget.cpp
+@@ -43,6 +43,10 @@ Vector2D IWidget::posFromHVAlign(const Vector2D& viewport, const Vector2D& size,
+         pos.x += 0 - rot.x;
+     else if (halign == "right")
+         pos.x += viewport.x - size.x + rot.x;
++    else if (halign == "left_center")
++        pos.x += -size.x / 2.0;
++    else if (halign == "right_center")
++        pos.x += viewport.x - size.x / 2.0;
+     else if (halign != "none")
+         Log::logger->log(Log::ERR, "IWidget: invalid halign {}", halign);
+ 
+@@ -52,6 +56,10 @@ Vector2D IWidget::posFromHVAlign(const Vector2D& viewport, const Vector2D& size,
+         pos.y += viewport.y - size.y + rot.y;
+     else if (valign == "bottom")
+         pos.y += 0 - rot.y;
++    else if (valign == "top_center")
++        pos.y += viewport.y - size.y / 2.0;
++    else if (valign == "bottom_center")
++        pos.y += -size.y / 2.0;
+     else if (valign != "none")
+         Log::logger->log(Log::ERR, "IWidget: invalid valign {}", valign);
+ 
 diff --git a/src/renderer/widgets/Image.cpp b/src/renderer/widgets/Image.cpp
 index c28dabc..89e59f2 100644
 --- a/src/renderer/widgets/Image.cpp
