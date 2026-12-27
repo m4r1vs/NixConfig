@@ -1054,10 +1054,14 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   lgModes = hmCfg.programs.configured.hyprland.lgUltragear.modes or {};
   lgUltragear = import ./lgUltragear.nix ({inherit lib;} // lib.optionalAttrs (lgModes != {}) {modes = lgModes;});
 
-  # Images of the bar, see modules/waybar/style.nix
-  waybarShapes = pkgs.runCommand "waybar-shapes" {} ''
-    ${pkgs.writers.writePython3 "waybar-shapes.py" {} (builtins.readFile ./modules/waybar/shapes.py)} "$out"
-  '';
+  # Images of the module, drawn by its shapes.py
+  shapesOf = module:
+    pkgs.runCommand "${module}-shapes" {
+      PYTHONPATH = "${pkgs.writers.writePython3Bin "material_shapes.py" {} (builtins.readFile ./material_shapes.py)}/bin";
+    } ''
+      ${pkgs.writers.writePython3 "${module}-shapes.py" {} (builtins.readFile (./modules + "/${module}/shapes.py"))} "$out"
+    '';
+  waybarShapes = shapesOf "waybar";
   # Themes of the rofi views on Linux, see there
   rofi = import ./rofi/views.nix {inherit pkgs lib;};
 in {
