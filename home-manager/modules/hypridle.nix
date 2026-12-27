@@ -30,7 +30,7 @@ with lib; let
         ${lib.getExe config.programs.hyprlock.package} 8>&-
         /run/current-system/sw/bin/rgb-theme apply 8>&- </dev/null >/dev/null 2>&1 &
       ''
-    else "pidof hyprlock || hyprlock";
+    else "${pkgs.procps}/bin/pgrep -x hyprlock >/dev/null || ${lib.getExe config.programs.hyprlock.package}";
   afterSleep = pkgs.writeShellScript "hypridle-after-sleep" ''
     ${dpmsOn}
     ${optionalString config.services.configured.hyprsunset.enable "${scripts.nightlight} sync >/dev/null 2>&1 || true"}
