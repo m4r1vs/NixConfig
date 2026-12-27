@@ -411,7 +411,7 @@ in {
             dots_rounding = -1;
             fade_on_empty = false;
             font_family = "SFProDisplay Nerd Font";
-            placeholder_text = ''<span font_weight="600" alpha="78%">Unlock…</span>'';
+            placeholder_text = "";
             check_text = ''<span font_weight="600">Checking…</span>'';
             fail_text = ''<span font_weight="700">Try Again</span>'';
             zindex = 2;

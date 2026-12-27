@@ -152,19 +152,11 @@ in {
           hyprlock_conf+="\$hex_$u_role = ##$hex"$'\n'
           hyprlock_pairs+=("$role" "$color")
         done
-        if [ "$mode" = dark ]; then
-          hyprlock_conf+="\$clock_color = rgb(''${palette[dark primary-fixed]#\#})"$'\n'
-          hyprlock_conf+="\$clock_shadow_color = rgb(000000)"$'\n'
-          hyprlock_conf+="\$clock_shadow_size = 4"$'\n'
-          hyprlock_conf+="\$clock_shadow_passes = 3"$'\n'
-          hyprlock_conf+="\$clock_shadow_boost = 0.58"$'\n'
-        else
-          hyprlock_conf+="\$clock_color = rgb(''${palette[light on-primary-container]#\#})"$'\n'
-          hyprlock_conf+="\$clock_shadow_color = rgb(''${palette[light surface]#\#})"$'\n'
-          hyprlock_conf+="\$clock_shadow_size = 6"$'\n'
-          hyprlock_conf+="\$clock_shadow_passes = 4"$'\n'
-          hyprlock_conf+="\$clock_shadow_boost = 1.35"$'\n'
-        fi
+        hyprlock_conf+="\$clock_color = rgb(''${palette[$mode primary-fixed]#\#})"$'\n'
+        hyprlock_conf+="\$clock_shadow_color = rgb(000000)"$'\n'
+        hyprlock_conf+="\$clock_shadow_size = 4"$'\n'
+        hyprlock_conf+="\$clock_shadow_passes = 3"$'\n'
+        hyprlock_conf+="\$clock_shadow_boost = 0.58"$'\n'
         hyprlock_json=$(printf '%s\n' "''${hyprlock_pairs[@]}" | jq -Rn '
           reduce inputs as $k ({}; .[$k] = input)')
         for shape in ${helpers.rofiShapes}/*.svg; do

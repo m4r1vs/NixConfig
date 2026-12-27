@@ -65,7 +65,7 @@ index e96a309..c1ebe18 100644
              return "invalid speed";
          }
 diff --git a/src/core/hyprlock.cpp b/src/core/hyprlock.cpp
-index 8f7c500..65c7006 100644
+index 8f7c500..7da0542 100644
 --- a/src/core/hyprlock.cpp
 +++ b/src/core/hyprlock.cpp
 @@ -16,6 +16,7 @@
@@ -97,15 +97,21 @@ index 8f7c500..65c7006 100644
      }
  }
  
-@@ -383,22 +383,35 @@ void CHyprlock::run() {
-         exit(1);
+@@ -281,6 +281,9 @@ void CHyprlock::removeDmabufListener() {
+ }
+ 
+ void CHyprlock::run() {
++    g_sigusr2EventFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
++    registerSignalAction(SIGUSR2, handleForceUpdateSignal, SA_RESTART);
++
+     m_sWaylandState.registry = makeShared<CCWlRegistry>((wl_proxy*)wl_display_get_registry(m_sWaylandState.display));
+     m_sWaylandState.registry->setGlobal([this](CCWlRegistry* r, uint32_t name, const char* interface, uint32_t version) {
+         const std::string IFACE = interface;
+@@ -384,21 +387,31 @@ void CHyprlock::run() {
      }
  
-+    g_sigusr2EventFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-+
      registerSignalAction(SIGUSR1, handleUnlockSignal, SA_RESTART);
 -    registerSignalAction(SIGUSR2, handleForceUpdateSignal);
-+    registerSignalAction(SIGUSR2, handleForceUpdateSignal, SA_RESTART);
      registerSignalAction(SIGRTMIN, handlePollTerminate);
  
 -    pollfd pollfds[2];
@@ -512,7 +518,7 @@ index 03a3597..5871878 100644
      CShadowable                     shadow;
  };
 diff --git a/src/renderer/widgets/PasswordInputField.cpp b/src/renderer/widgets/PasswordInputField.cpp
-index 621ab8f..8657a7b 100644
+index 621ab8f..cd2d488 100644
 --- a/src/renderer/widgets/PasswordInputField.cpp
 +++ b/src/renderer/widgets/PasswordInputField.cpp
 @@ -64,6 +64,16 @@ void CPasswordInputField::configure(const std::unordered_map<std::string, std::a
@@ -642,7 +648,7 @@ index 621ab8f..8657a7b 100644
  }
  
  void CPasswordInputField::updatePlaceholder() {
-@@ -360,14 +393,15 @@ void CPasswordInputField::updatePlaceholder() {
+@@ -360,14 +393,25 @@ void CPasswordInputField::updatePlaceholder() {
      else
          newText = formatString(configPlaceholderText).formatted;
  
@@ -653,6 +659,16 @@ index 621ab8f..8657a7b 100644
      if (!ALLOWCOLORSWAP && newText == placeholder.currentText)
          return;
  
++    if (newText.empty()) {
++        if (placeholder.asset)
++            g_asyncResourceManager->unload(placeholder.asset);
++        placeholder.currentText   = "";
++        placeholder.lastFontColor = colorState.font;
++        placeholder.asset         = nullptr;
++        placeholder.resourceID    = 0;
++        return;
++    }
++
      Log::logger->log(Log::INFO, "Updating placeholder text: {}", newText);
 -    placeholder.currentText = newText;
 -    placeholder.asset       = nullptr;
@@ -662,7 +678,7 @@ index 621ab8f..8657a7b 100644
  
      // query
      Hyprgraphics::CTextResource::STextResourceData request;
-@@ -388,7 +422,7 @@ void CPasswordInputField::updateWidth() {
+@@ -388,7 +432,7 @@ void CPasswordInputField::updateWidth() {
      double targetSizeX = configSize.x;
  
      if (passwordLength == 0 && placeholder.asset)
@@ -671,7 +687,7 @@ index 621ab8f..8657a7b 100644
  
      targetSizeX = std::max(targetSizeX, configSize.x);
  
-@@ -471,6 +505,18 @@ void CPasswordInputField::updateColors() {
+@@ -471,6 +515,18 @@ void CPasswordInputField::updateColors() {
          }
      }
  
