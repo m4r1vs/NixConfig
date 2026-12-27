@@ -224,9 +224,9 @@ in {
         if [ -r "$PALETTE_FILE" ]; then
           pal_sig=$(stat -L -c '%Y:%s' "$PALETTE_FILE" 2>/dev/null || true)
         fi
-        # Card PNG only depends on art, source icon and palette (progress wave
-        # is rendered live on the GPU by hyprlock's `wavy-progress` widget).
-        card_key="$ART_PATH|$SOURCE_KEY|$pal_sig"
+        # Card PNG only depends on renderer, art, source icon and palette
+        # (progress wave is rendered live on the GPU by `wavy-progress`).
+        card_key="${renderMedia}|$ART_PATH|$SOURCE_KEY|$pal_sig"
         prev_key=$(cat "$dir/.cardkey" 2>/dev/null || true)
         if [[ "$card_key" != "$prev_key" || ! -s "$CURRENT_ART" ]]; then
           if PYTHONPATH="${helpers.materialShapesDir}" ${renderMedia} \

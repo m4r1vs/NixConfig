@@ -352,8 +352,8 @@ in {
               font_size = 11;
               text_align = "left";
               halign = "left";
-              valign = "top";
-              position = "366, -93";
+              valign = "top_center";
+              position = "366, -104";
               zindex = 2;
             }
             # Username inside the bottom-left soft-square badge

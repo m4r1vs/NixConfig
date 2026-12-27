@@ -19,7 +19,7 @@ import tempfile
 from material_shapes import wave
 
 PAD = 24
-CARD_W = 388
+CARD_W = 404
 CARD_H = 104
 CARD_R = 28
 
