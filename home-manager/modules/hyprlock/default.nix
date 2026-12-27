@@ -1,0 +1,423 @@
+/*
+Lock screen in the style of Material 3 Expressive ("Each Its Own"), matching
+rofi, Waybar and swaync: crisp wallpaper without blur, floating Flexoki surfaces
+with soft shadows, and distinct M3 shapes for each widget (tab + leaf for date
+and weather, SwayNC-twin 28px media card with 4-lobe cookie album art and wavy
+progress bar, Waybar-scalloped battery panel on laptops, soft-square user badge
+with 8-lobe cookie, and a Rofi-twin @primary-container password pill with a
+4-lobe clover badge that swaps to a 9-point error burst and shakes on auth fail).
+
+Colors and 3x PNGs come from `~/.theme/hyprlock/current`, which
+`scripts.material-theme` writes for each wallpaper and mode, and
+`scripts.custom-dark-light-theme` switches between `dark` and `light`.
+*/
+{
+  config,
+  lib,
+  pkgs,
+  scripts,
+  systemArgs,
+  osConfig,
+  ...
+}:
+with lib; let
+  cfg = config.programs.configured.hyprlock;
+  inherit (systemArgs) theme;
+  hasBattery = osConfig.configured.laptop.enable or false;
+  hasFingerprint = osConfig.services.fprintd.enable or false;
+
+  # hyprlock runs every cmd[] child synchronously and blocks its own exit until
+  # they all finish - a hanging command keeps the dismissed lock screen alive.
+  capped = cmd: "${pkgs.coreutils}/bin/timeout -k 1 4 ${cmd}";
+
+  themeDir = "${config.home.homeDirectory}/.theme/hyprlock/current";
+  pad = 24;
+
+  darkHex = removePrefix "#" theme.backgroundColor;
+  lightHex = removePrefix "#" theme.backgroundColorLight;
+  primHex = removePrefix "#" theme.primaryColor.hex;
+  secHex = removePrefix "#" theme.secondaryColor.hex;
+in {
+  options.programs.configured.hyprlock = {
+    enable = mkEnableOption "Enable custom hyprlock configuration";
+    # Deprecated no-op kept so downstream hosts (e.g. yannix) setting
+    # `programs.configured.hyprlock.scaling` continue to evaluate without
+    # double-scaling now that hyprlock scales widgets from each output's
+    # live Wayland scale via `general:scale_widgets`.
+    scaling = mkOption {
+      type = types.number;
+      default = 1.0;
+      description = "Deprecated no-op; hyprlock now scales widgets automatically to match each display's Hyprland scale.";
+    };
+  };
+
+  config = mkIf cfg.enable {
+    # Recomputes the media labels and SwayNC-twin media card PNG whenever a
+    # player changes (and refreshes the wavy progress bar every 5s only while
+    # hyprlock is running), signaling hyprlock via our async-signal-safe SIGUSR2
+    # eventfd handler so track changes appear immediately.
+    systemd.user.services.hyprlock-mpris-cache = {
+      Unit = {
+        Description = "Cache MPRIS metadata and M3 media card for hyprlock";
+        PartOf = ["graphical-session.target"];
+        After = ["graphical-session.target"];
+        StartLimitIntervalSec = 60;
+        StartLimitBurst = 5;
+        X-Restart-Triggers = ["${scripts.mpris-hyprlock}"];
+      };
+      Service = {
+        ExecStart = pkgs.writeShellScript "hyprlock-mpris-cache" ''
+          DIR="''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris"
+          mkdir -p -m 700 "$DIR"
+
+          update() {
+            ${scripts.mpris-hyprlock} --write-cache "$DIR" || true
+            ${pkgs.procps}/bin/pkill -USR2 -x hyprlock >/dev/null 2>&1 || true
+          }
+
+          update
+
+          # While locked and playing, advance the wavy progress bar every 5s.
+          # Sleeps cleanly when unlocked with negligible overhead.
+          (
+            while sleep 5; do
+              if ${pkgs.procps}/bin/pgrep -x hyprlock >/dev/null 2>&1 \
+                && [ -s "$DIR/title" ]; then
+                update
+              fi
+            done
+          ) &
+          TICK_PID=$!
+          trap 'kill "$TICK_PID" 2>/dev/null || true' EXIT
+
+          # Watch MPRIS D-Bus signals directly instead of `playerctl -a --follow`,
+          # which calls g_error() (SIGABRT) when any session-bus player lacks a
+          # Metadata property (e.g. Stremio or Bluetooth mpris-proxy).
+          while read -r line; do
+            case "$line" in
+              sig*)
+                # Players emit bursts of changes; update once per burst
+                while read -r -t 0.15 _; do :; done
+                update
+                ;;
+            esac
+          done < <(
+            ${pkgs.dbus}/bin/dbus-monitor --session --profile \
+              "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2'" \
+              "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'"
+          )
+          exit 1 # dbus-monitor died, let systemd restart us
+        '';
+        ExecStopPost = "${scripts.mpris-hyprlock} --clear-cache";
+        LimitCORE = 0;
+        Restart = "on-failure";
+        RestartSec = 5;
+        RestartSteps = 5;
+        RestartMaxDelaySec = 60;
+      };
+      Install.WantedBy = ["graphical-session.target"];
+    };
+
+    programs.hyprlock = {
+      enable = true;
+      sourceFirst = true;
+      settings = {
+        # Fallback defaults overridden by `source = ~/.theme/hyprlock/current/colors.conf`
+        "$surface" = "rgb(${darkHex})";
+        "$on_surface" = "rgb(${lightHex})";
+        "$on_surface_variant" = "rgb(${lightHex})";
+        "$primary" = "rgb(${primHex})";
+        "$primary_container" = "rgb(${darkHex})";
+        "$on_primary_container" = "rgb(${lightHex})";
+        "$secondary_container" = "rgb(${darkHex})";
+        "$on_secondary_container" = "rgb(${lightHex})";
+        "$tertiary" = "rgb(${secHex})";
+        "$tertiary_container" = "rgb(${darkHex})";
+        "$on_tertiary_container" = "rgb(${lightHex})";
+        "$error" = "rgb(ffb4ab)";
+        "$error_container" = "rgb(93000a)";
+        "$on_error_container" = "rgb(ffdad6)";
+        "$clock_color" = "rgb(${lightHex})";
+        "$clock_shadow_color" = "rgb(000000)";
+        "$clock_shadow_size" = "4";
+        "$clock_shadow_passes" = "3";
+        "$clock_shadow_boost" = "0.58";
+
+        source = "${themeDir}/colors.conf";
+
+        general = {
+          text_trim = true;
+          hide_cursor = true;
+          scale_widgets = true;
+        };
+
+        auth = {
+          fingerprint = {
+            enabled = hasFingerprint;
+          };
+          pam = {
+            enabled = true;
+          };
+        };
+
+        # M3 Expressive motion curves: effects (damping 1.0, never overshoots)
+        # for fades and colors; expressive spatial spring for dots & width.
+        animations = {
+          enabled = true;
+          bezier = [
+            "m3effects, 0.34, 0.80, 0.34, 1.00"
+            "m3spatial, 0.38, 1.21, 0.22, 1.00"
+          ];
+          animation = [
+            "fadeIn, 1, 2.5, m3effects"
+            "fadeOut, 1, 2.0, m3effects"
+            "inputFieldColors, 1, 2.5, m3effects"
+            "inputFieldFade, 1, 2.0, m3effects"
+            "inputFieldDots, 1, 2.5, m3spatial"
+            "inputFieldWidth, 1, 3.5, m3spatial"
+          ];
+        };
+
+        background = [
+          {
+            monitor = "";
+            path = "${config.home.homeDirectory}/.active_wallpaper.jpg";
+          }
+        ];
+
+        image =
+          [
+            # Detached Date Tab + Weather Leaf backdrop beneath the hero clock
+            {
+              path = "${themeDir}/date-weather.png";
+              size = 46 + 2 * pad;
+              rounding = 0;
+              border_size = 0;
+              halign = "center";
+              valign = "center";
+              position = "0, 146";
+              zindex = 1;
+            }
+            # SwayNC-twin floating media card (1x1 transparent PNG when idle)
+            {
+              path = "${config.xdg.cacheHome}/hyprlock-art/current";
+              size = 104 + 2 * pad;
+              rounding = 0;
+              border_size = 0;
+              reload_time = 2;
+              halign = "left";
+              valign = "top";
+              position = "0, 0";
+              zindex = 1;
+            }
+            # Soft-square user badge with 8-lobe cookie + vector person icon
+            {
+              path = "${themeDir}/user.png";
+              size = 46 + 2 * pad;
+              rounding = 0;
+              border_size = 0;
+              halign = "left";
+              valign = "bottom";
+              position = "0, 0";
+              zindex = 1;
+            }
+            # Soft two-layer shadow behind the password pill (shakes in sync)
+            {
+              path = "${themeDir}/pw-shadow.png";
+              size = 72 + 2 * pad;
+              rounding = 0;
+              border_size = 0;
+              halign = "center";
+              valign = "bottom";
+              position = "0, ${toString (158 - pad)}";
+              fail_shake = 12;
+              zindex = 1;
+            }
+            # 4-lobe clover lock badge (swaps to 12-lobe check / 9-point error burst)
+            {
+              path = "${themeDir}/lock-clover.png";
+              check_path = "${themeDir}/lock-check.png";
+              fail_path = "${themeDir}/lock-fail.png";
+              size = 52;
+              rounding = 0;
+              border_size = 0;
+              halign = "center";
+              valign = "bottom";
+              position = "-172, 168";
+              fail_shake = 12;
+              zindex = 4;
+            }
+          ]
+          ++ optionals hasBattery [
+            # Waybar-twin half-rect + scalloped-right battery panel (laptops only)
+            {
+              path = "${themeDir}/battery.png";
+              size = 46 + 2 * pad;
+              rounding = 0;
+              border_size = 0;
+              halign = "right";
+              valign = "top";
+              position = "0, 0";
+              zindex = 1;
+            }
+          ];
+
+        label =
+          [
+            # Hero editorial clock
+            {
+              text = ''<span font_features="tnum=1">$TIME</span>'';
+              font_family = "Clock BoldSerif";
+              color = "$clock_color";
+              font_size = 116;
+              text_align = "center";
+              halign = "center";
+              valign = "center";
+              position = "0, 266";
+              shadow_size = "$clock_shadow_size";
+              shadow_passes = "$clock_shadow_passes";
+              shadow_color = "$clock_shadow_color";
+              shadow_boost = "$clock_shadow_boost";
+              zindex = 2;
+            }
+            # Date inside the left Tab
+            {
+              text = "cmd[update:60000] ${capped "${scripts.weather-status} --date-pango"}";
+              font_family = "SFProDisplay Nerd Font";
+              color = "$on_surface";
+              font_size = 14;
+              text_align = "center";
+              halign = "center";
+              valign = "center";
+              position = "-56, 146";
+              zindex = 2;
+            }
+            # Weather inside the right Leaf
+            {
+              text = "cmd[update:600000] ${capped "${scripts.weather-status} --weather-pango"}";
+              font_family = "SFProDisplay Nerd Font";
+              color = "$on_primary_container";
+              font_size = 14;
+              text_align = "center";
+              halign = "center";
+              valign = "center";
+              position = "92, 146";
+              zindex = 2;
+            }
+            # Media card labels (empty when no player is active)
+            {
+              text = "cmd[update:2000:true] ${capped "${scripts.mpris-hyprlock} --read title"}";
+              font_family = "SFProDisplay Nerd Font";
+              color = "$on_surface";
+              font_size = 15;
+              text_align = "left";
+              halign = "left";
+              valign = "top";
+              position = "132, -43";
+              zindex = 2;
+            }
+            {
+              text = "cmd[update:2000:true] ${capped "${scripts.mpris-hyprlock} --read artist"}";
+              font_family = "SFProDisplay Nerd Font";
+              color = "$on_surface_variant";
+              font_size = 13;
+              text_align = "left";
+              halign = "left";
+              valign = "top";
+              position = "132, -67";
+              zindex = 2;
+            }
+            {
+              text = "cmd[update:2000:true] ${capped "${scripts.mpris-hyprlock} --read time"}";
+              font_family = "SFProDisplay Nerd Font";
+              color = "$on_surface_variant";
+              font_size = 11;
+              text_align = "left";
+              halign = "left";
+              valign = "top";
+              position = "366, -93";
+              zindex = 2;
+            }
+            # Username inside the bottom-left soft-square badge
+            {
+              text = ''<span font_weight="600">${systemArgs.username}</span>'';
+              font_family = "SFProDisplay Nerd Font";
+              color = "$on_surface";
+              font_size = 14;
+              text_align = "left";
+              halign = "left";
+              valign = "bottom";
+              position = "74, 38";
+              zindex = 2;
+            }
+          ]
+          ++ optionals hasBattery [
+            # Battery percentage inside the top-right scalloped panel
+            {
+              text = "cmd[update:30000] ${capped "${scripts.battery-status} --pango"}";
+              font_family = "SFProDisplay Nerd Font";
+              color = "$on_secondary_container";
+              font_size = 13;
+              text_align = "right";
+              halign = "right";
+              valign = "top";
+              position = "-59, -38";
+              zindex = 2;
+            }
+          ]
+          ++ optionals hasFingerprint [
+            # Subtle fingerprint status prompt beneath the password pill
+            {
+              text = ''<span font_weight="600">$FPRINTPROMPT</span>'';
+              font_family = "SFProDisplay Nerd Font";
+              color = "$clock_color";
+              font_size = 12;
+              text_align = "center";
+              halign = "center";
+              valign = "bottom";
+              position = "0, 118";
+              shadow_size = 2;
+              shadow_passes = 3;
+              shadow_color = "$clock_shadow_color";
+              shadow_boost = 0.8;
+              zindex = 2;
+            }
+          ];
+
+        input-field = [
+          {
+            size = "416, 72";
+            position = "0, 158";
+            halign = "center";
+            valign = "bottom";
+            monitor = "";
+            rounding = -1;
+            outline_thickness = 2;
+            text_pad_left = 62;
+            fail_shake = 12;
+            inner_color = "$primary_container";
+            outer_color = "$primary_container";
+            font_color = "$on_primary_container";
+            check_color = "$tertiary";
+            check_inner_color = "$tertiary_container";
+            check_font_color = "$on_tertiary_container";
+            fail_color = "$error";
+            fail_inner_color = "$error_container";
+            fail_font_color = "$on_error_container";
+            capslock_color = "$tertiary";
+            dots_center = true;
+            dots_size = 0.24;
+            dots_spacing = 0.38;
+            dots_rounding = -1;
+            fade_on_empty = false;
+            font_family = "SFProDisplay Nerd Font";
+            placeholder_text = ''<span font_weight="600" alpha="78%">Unlock…</span>'';
+            check_text = ''<span font_weight="600">Checking…</span>'';
+            fail_text = ''<span font_weight="700">Try Again</span>'';
+            zindex = 2;
+          }
+        ];
+      };
+    };
+  };
+}

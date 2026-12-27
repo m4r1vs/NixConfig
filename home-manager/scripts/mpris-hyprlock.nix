@@ -7,53 +7,48 @@
 }: let
   browser = config.home-manager.users.${systemArgs.username}.programs.configured.browser.resolved.default;
 
-  # 1x1 transparent PNG used when no artwork is available so hyprlock's image
-  # widget has a valid texture to preload at startup (avoiding a busy redraw
-  # loop) and clears stale artwork cleanly when playback stops while locked.
+  # 1x1 transparent PNG used when no player is active so hyprlock's media image
+  # widget has a valid texture at startup and disappears cleanly on idle.
   emptyArt = pkgs.runCommandLocal "hyprlock-empty-art.png" {} ''
     ${pkgs.coreutils}/bin/base64 -d <<'EOF' > "$out"
     iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIAAAUAAeImBZsAAAAASUVORK5CYII=
     EOF
   '';
+
+  renderMedia = pkgs.writers.writePython3 "hyprlock-render-media" {} (
+    builtins.readFile ./mpris-hyprlock/render_media.py
+  );
 in {
-  # `mpris-hyprlock --title|--artist|...` prints one field. `--write-cache DIR`
-  # computes everything once and writes one file per field plus a stable
-  # `$XDG_CACHE_HOME/hyprlock-art/current` image file for hyprlock to preload.
+  # `mpris-hyprlock --read title|artist|time` prints one Pango-ready cached field.
+  # `--write-cache DIR` recomputes the active player metadata and renders the
+  # SwayNC-twin M3 media card (4-lobe cookie masked album art, circular source
+  # badge, wavy progress bar) into `$XDG_CACHE_HOME/hyprlock-art/current`.
   mpris-hyprlock = helpers.mkScript {
     name = "mpris-hyprlock";
-    runtimeInputs = [pkgs.coreutils];
+    runtimeInputs = with pkgs; [coreutils imagemagick playerctl resvg wget];
     text = ''
       # Cheap path for hyprlock labels: just print what the cache service wrote
       if [ "''${1-}" = "--read" ]; then
-        exec ${pkgs.coreutils}/bin/cat "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris/''${2-}" 2>/dev/null
+        exec cat "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris/''${2-}" 2>/dev/null
       fi
 
       ART_DIR="''${XDG_CACHE_HOME:-$HOME/.cache}/hyprlock-art"
       CURRENT_ART="$ART_DIR/current"
+      PALETTE_FILE="$HOME/.theme/hyprlock/current/palette.json"
 
-      # Keep a stable image path for hyprlock to preload at startup and poll by
-      # mtime (no reload_cmd needed). Only rewrite when the source changes or is
-      # newer so play/pause events do not trigger redundant texture reloads.
-      write_current_art() {
-        local target="$1"
-        local dir="$2"
+      write_empty_card() {
+        local dir="$1"
         mkdir -p "$ART_DIR" || true
-        local src="$target"
-        if [[ -z "$src" || ! -s "$src" ]]; then
-          src="${emptyArt}"
-        fi
         local prev=""
-        prev=$(cat "$dir/.artsrc" 2>/dev/null || true)
-        if [[ "$src" != "$prev" || ! -s "$CURRENT_ART" || "$src" -nt "$CURRENT_ART" ]]; then
+        prev=$(cat "$dir/.cardkey" 2>/dev/null || true)
+        if [[ "$prev" != "EMPTY" || ! -s "$CURRENT_ART" ]]; then
           local tmp=""
           tmp=$(mktemp "$ART_DIR/.current.XXXXXX" || true)
-          if [[ -n "$tmp" ]] && cp "$src" "$tmp" && mv -f "$tmp" "$CURRENT_ART"; then
-            printf '%s\n' "$src" > "$dir/.artsrc.tmp"
-            mv -f "$dir/.artsrc.tmp" "$dir/.artsrc"
-          else
-            if [[ -n "$tmp" ]]; then
-              rm -f "$tmp" || true
-            fi
+          if [[ -n "$tmp" ]] && cp "${emptyArt}" "$tmp" && mv -f "$tmp" "$CURRENT_ART"; then
+            printf 'EMPTY\n' > "$dir/.cardkey.tmp"
+            mv -f "$dir/.cardkey.tmp" "$dir/.cardkey"
+          elif [[ -n "$tmp" ]]; then
+            rm -f "$tmp" || true
           fi
         fi
       }
@@ -62,8 +57,8 @@ in {
         local dir="$1"
         mkdir -p "$dir" || true
         chmod 700 "$dir" || true
-        write_current_art "" "$dir"
-        for field in title artist length source arturl; do
+        write_empty_card "$dir"
+        for field in title artist time length source arturl; do
           : > "$dir/$field"
         done
       }
@@ -77,7 +72,29 @@ in {
         exit 0
       fi
 
-      players=$(${pkgs.playerctl}/bin/playerctl -l 2>/dev/null || true)
+      # Truncate to max chars with ellipsis and escape XML special chars for Pango
+      pango_text() {
+        local raw="$1" max_len="$2"
+        if (( ''${#raw} > max_len )); then
+          raw="''${raw:0:$((max_len - 1))}…"
+        fi
+        raw="''${raw//&/&amp;}"
+        raw="''${raw//</&lt;}"
+        raw="''${raw//>/&gt;}"
+        printf '%s' "$raw"
+      }
+
+      fmt_secs() {
+        local total="$1"
+        if (( total < 0 )); then
+          total=0
+        fi
+        local mins=$((total / 60))
+        local secs=$((total % 60))
+        printf '%d:%02d' "$mins" "$secs"
+      }
+
+      players=$(playerctl -l 2>/dev/null || true)
 
       if [ -z "$players" ]; then
         if [ "''${1-}" = "--write-cache" ]; then
@@ -88,22 +105,23 @@ in {
       fi
 
       PLAYER=""
-      SPACING=""
-      SOURCE_ICON="   "
+      STATUS=""
 
       for player in $players; do
-        status=$(${pkgs.playerctl}/bin/playerctl -p "$player" status 2>/dev/null || true)
+        status=$(playerctl -p "$player" status 2>/dev/null || true)
         if [ "$status" = "Playing" ]; then
           PLAYER="$player"
+          STATUS="$status"
           break
         fi
       done
 
       if [[ -z "$PLAYER" ]]; then
         for player in $players; do
-          status=$(${pkgs.playerctl}/bin/playerctl -p "$player" status 2>/dev/null || true)
+          status=$(playerctl -p "$player" status 2>/dev/null || true)
           if [ "$status" = "Paused" ]; then
             PLAYER="$player"
+            STATUS="$status"
             break
           fi
         done
@@ -111,45 +129,37 @@ in {
 
       if [[ -z "$PLAYER" ]]; then
         read -r PLAYER <<< "$players"
+        STATUS=$(playerctl -p "$PLAYER" status 2>/dev/null || true)
       fi
 
-      # Empty output, not a failure, when the player lacks the field
       get_metadata() {
-        ${pkgs.playerctl}/bin/playerctl --player="$PLAYER" metadata --format "{{ $1 }}" 2>/dev/null || true
+        playerctl --player="$PLAYER" metadata --format "{{ $1 }}" 2>/dev/null || true
       }
 
-      is_playing() {
-        [ "$(${pkgs.playerctl}/bin/playerctl --player="$PLAYER" status 2>/dev/null || true)" = "Playing" ]
-      }
-
-      get_status_icon() {
-        if is_playing; then
-          echo "  "
-        else
-          echo "  "
+      raw_title=$(get_metadata "xesam:title")
+      if [[ -z "$raw_title" ]]; then
+        if [ "''${1-}" = "--write-cache" ]; then
+          clear_cache "''${2-}"
+          exit 0
         fi
-      }
+        exit 0
+      fi
 
-      get_status_text() {
-        if is_playing; then
-          echo ""
-        else
-          echo "(paused)"
-        fi
-      }
+      raw_artist=$(get_metadata "xesam:artist")
+      raw_album=$(get_metadata "xesam:album")
+      if [[ -z "$raw_artist" && -n "$raw_album" ]]; then
+        raw_artist="$raw_album"
+      fi
 
+      SOURCE_KEY="music"
       if [[ "$PLAYER" == *"${browser.mprisName}"* ]]; then
-          SOURCE_ICON=" 󰖟 "
+        SOURCE_KEY="browser"
       elif [[ "$PLAYER" == *"spotify"* ]]; then
-          SOURCE_ICON="  "
+        SOURCE_KEY="spotify"
       elif [[ "$PLAYER" == *"kdeconnect"* ]]; then
-          SOURCE_ICON="  "
+        SOURCE_KEY="kdeconnect"
       elif [[ "$PLAYER" == *"mpv"* ]]; then
-          SOURCE_ICON="  "
-      elif [[ "$PLAYER" == *"de"* ]]; then
-          SOURCE_ICON="  "
-      else
-          SOURCE_ICON="  "
+        SOURCE_KEY="mpv"
       fi
 
       url=$(get_metadata "mpris:artUrl")
@@ -158,12 +168,12 @@ in {
         if [[ "$url" == file://* ]]; then
           ART_PATH=''${url#file://}
         elif [[ "$url" == http* ]]; then
-          url_hash=$(echo -n "$url" | sha256sum | cut -d ' ' -f 1)
+          url_hash=$(printf '%s' "$url" | sha256sum | cut -d ' ' -f 1)
           mkdir -p "$ART_DIR" || true
           ART_PATH="$ART_DIR/''${url_hash}.jpeg"
           if [ ! -s "$ART_PATH" ]; then
             tmp=$(mktemp "$ART_DIR/.dl.XXXXXX" || true)
-            if [[ -n "$tmp" ]] && ${pkgs.wget}/bin/wget -q --timeout=2 --tries=1 -O "$tmp" "$url" && [ -s "$tmp" ]; then
+            if [[ -n "$tmp" ]] && wget -q --timeout=2 --tries=1 -O "$tmp" "$url" && [ -s "$tmp" ]; then
               mv -f "$tmp" "$ART_PATH" || true
             else
               if [[ -n "$tmp" ]]; then
@@ -175,84 +185,88 @@ in {
         fi
       fi
 
-      if [[ -n "$ART_PATH" && -f "$ART_PATH" ]]; then
-        dimensions=$(${pkgs.imagemagick}/bin/identify -format "%w %h" "$ART_PATH" 2>/dev/null || true)
-        if [[ -n "$dimensions" ]]; then
-          width=$(echo "$dimensions" | cut -d ' ' -f 1)
-          height=$(echo "$dimensions" | cut -d ' ' -f 2)
-          is_widescreen=$(echo "scale=2; $width / $height > 1.4" | ${pkgs.bc}/bin/bc || true)
-          if [[ "$is_widescreen" -eq 1 ]]; then
-            SPACING="                     "
-          fi
-        fi
+      length_us=$(get_metadata "mpris:length")
+      pos_raw=$(playerctl --player="$PLAYER" position 2>/dev/null || true)
+      pos_sec=-1
+      len_sec=0
+      if [[ "$pos_raw" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        pos_sec=''${pos_raw%%.*}
+      fi
+      if [[ "$length_us" =~ ^[0-9]+$ ]] && (( length_us > 0 )); then
+        len_sec=$((length_us / 1000000))
       fi
 
-      field() {
-      case "$1" in
-      --title)
-      	title=$(get_metadata "xesam:title")
-      	album=$(get_metadata "xesam:album")
-      	if [ -z "$album" ]; then
-      		echo "$SPACING$title"
-      	else
-      		echo "$SPACING$title - $album"
-      	fi
-      	;;
-      --arturl)
-        echo "$ART_PATH"
-      	;;
-      --artist)
-      	artist=$(get_metadata "xesam:artist")
-      	if [ -z "$artist" ]; then
-      		echo ""
-      	else
-      		echo "$SPACING$artist"
-      	fi
-      	;;
-      --length)
-      	length=$(get_metadata "mpris:length")
-      	if [ -z "$length" ]; then
-      		echo ""
-      	else
-      		echo "$SPACING$(echo "scale=2; $length / 1000000 / 60" | ${pkgs.bc}/bin/bc) min. $(get_status_text)"
-      	fi
-      	;;
-      --status)
-        echo "$(get_status_icon)"
-      	;;
-      --album)
-      	album=$(get_metadata "xesam:album")
-      	if [[ -n $album ]]; then
-      		echo "$album"
-      	else
-      		echo ""
-      	fi
-      	;;
-      --source)
-        title=$(get_metadata "xesam:title")
-        if [ -z "$title" ]; then
-          echo ""
-        else
-          echo "$SOURCE_ICON"
+      PROGRESS="0.00"
+      PROGRESS_BUCKET=0
+      TIME_LABEL=""
+      if (( len_sec > 0 && pos_sec >= 0 )); then
+        PROGRESS_BUCKET=$((pos_sec * 100 / len_sec))
+        if (( PROGRESS_BUCKET > 100 )); then
+          PROGRESS_BUCKET=100
         fi
-      	;;
-      *)
-      	echo "Invalid option: $1"
-      	echo "Usage: $0 --title | --arturl | --artist | --length | --album | --source | --write-cache DIR | --clear-cache [DIR]"
-      	exit 1
-      	;;
-      esac
-      }
+        printf -v PROGRESS '%d.%02d' $((PROGRESS_BUCKET / 100)) $((PROGRESS_BUCKET % 100))
+        TIME_LABEL=$(fmt_secs "$pos_sec")
+      elif (( len_sec > 0 )); then
+        TIME_LABEL=$(fmt_secs "$len_sec")
+      elif [[ "$STATUS" != "Playing" ]]; then
+        TIME_LABEL="Paused"
+      fi
 
       if [ "''${1-}" = "--write-cache" ]; then
-        write_current_art "$ART_PATH" "''${2-}"
-        for name in title artist length source arturl; do
-          field "--$name" > "''${2-}/.$name.tmp"
-          mv "''${2-}/.$name.tmp" "''${2-}/$name"
-        done
-      else
-        field "''${1-}"
+        dir="''${2-}"
+        mkdir -p "$dir" "$ART_DIR"
+        chmod 700 "$dir"
+
+        pal_sig=""
+        if [ -r "$PALETTE_FILE" ]; then
+          pal_sig=$(stat -L -c '%Y:%s' "$PALETTE_FILE" 2>/dev/null || true)
+        fi
+        card_key="$ART_PATH|$SOURCE_KEY|$STATUS|$PROGRESS_BUCKET|$pal_sig"
+        prev_key=$(cat "$dir/.cardkey" 2>/dev/null || true)
+        if [[ "$card_key" != "$prev_key" || ! -s "$CURRENT_ART" ]]; then
+          paused_args=()
+          if [[ "$STATUS" != "Playing" ]]; then
+            paused_args+=(--paused)
+          fi
+          if PYTHONPATH="${helpers.materialShapesDir}" ${renderMedia} \
+            --palette "$PALETTE_FILE" \
+            --art "$ART_PATH" \
+            --source "$SOURCE_KEY" \
+            --progress "$PROGRESS" \
+            "''${paused_args[@]}" \
+            --out "$CURRENT_ART"; then
+            printf '%s\n' "$card_key" > "$dir/.cardkey.tmp"
+            mv -f "$dir/.cardkey.tmp" "$dir/.cardkey"
+          fi
+        fi
+
+        title_markup="<span font_weight=\"700\">$(pango_text "$raw_title" 27)</span>"
+        artist_markup=""
+        if [[ -n "$raw_artist" ]]; then
+          artist_markup="<span font_weight=\"500\">$(pango_text "$raw_artist" 31)</span>"
+        fi
+        time_markup=""
+        if [[ -n "$TIME_LABEL" ]]; then
+          time_markup="<span font_weight=\"600\" font_features=\"tnum=1\">$TIME_LABEL</span>"
+        fi
+
+        printf '%s\n' "$title_markup" > "$dir/.title.tmp" && mv -f "$dir/.title.tmp" "$dir/title"
+        printf '%s\n' "$artist_markup" > "$dir/.artist.tmp" && mv -f "$dir/.artist.tmp" "$dir/artist"
+        printf '%s\n' "$time_markup" > "$dir/.time.tmp" && mv -f "$dir/.time.tmp" "$dir/time"
+        exit 0
       fi
+
+      case "''${1-}" in
+        --title) printf '%s\n' "$raw_title" ;;
+        --artist) printf '%s\n' "$raw_artist" ;;
+        --time) printf '%s\n' "$TIME_LABEL" ;;
+        --source) printf '%s\n' "$SOURCE_KEY" ;;
+        --arturl) printf '%s\n' "$ART_PATH" ;;
+        *)
+          echo "Usage: $0 --title | --artist | --time | --source | --arturl | --read FIELD | --write-cache DIR | --clear-cache [DIR]" >&2
+          exit 1
+          ;;
+      esac
     '';
   };
 }

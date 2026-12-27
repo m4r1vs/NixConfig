@@ -246,6 +246,9 @@
         */
         ''
           ${scripts.material-theme} || true
+          if [ -d "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris" ]; then
+            ${scripts.mpris-hyprlock} --write-cache "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris" >/dev/null 2>&1 || true
+          fi
           ${helpers.waybarSignal "SIGUSR2"}
           ${pkgs.swaynotificationcenter}/bin/swaync-client -rs
 

@@ -1054,21 +1054,28 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   lgModes = hmCfg.programs.configured.hyprland.lgUltragear.modes or {};
   lgUltragear = import ./lgUltragear.nix ({inherit lib;} // lib.optionalAttrs (lgModes != {}) {modes = lgModes;});
 
+  # Shared M3 Expressive SVG geometry library
+  materialShapesDir = "${pkgs.writers.writePython3Bin "material_shapes.py" {} (builtins.readFile ./material_shapes.py)}/bin";
   # Images of the module, drawn by its shapes.py
-  shapesOf = module:
+  shapesOf = module: extraArgs:
     pkgs.runCommand "${module}-shapes" {
-      PYTHONPATH = "${pkgs.writers.writePython3Bin "material_shapes.py" {} (builtins.readFile ./material_shapes.py)}/bin";
+      PYTHONPATH = materialShapesDir;
     } ''
-      ${pkgs.writers.writePython3 "${module}-shapes.py" {} (builtins.readFile (./modules + "/${module}/shapes.py"))} "$out"
+      ${pkgs.writers.writePython3 "${module}-shapes.py" {} (builtins.readFile (./modules + "/${module}/shapes.py"))} "$out" ${extraArgs}
     '';
-  waybarShapes = shapesOf "waybar";
-  swayncShapes = shapesOf "swaync";
+  waybarShapes = shapesOf "waybar" "";
+  swayncShapes = shapesOf "swaync" "";
+  hyprlockShapes = shapesOf "hyprlock" (lib.escapeShellArg (
+    if systemArgs != null
+    then systemArgs.username
+    else "mn"
+  ));
   # Themes of the rofi views on Linux, see there
   rofi = import ./rofi/views.nix {inherit pkgs lib;};
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
-  inherit waybarShapes swayncShapes;
+  inherit materialShapesDir waybarShapes swayncShapes hyprlockShapes;
   inherit (rofi) rofiViews rofiView rofiViewArgs rofiShapes;
   # DarwinShims has one look for all menus and would show this as a row
   rofiLayout =

@@ -9,30 +9,42 @@
     text =
       # bash
       ''
-        for bat in /sys/class/power_supply/BAT*; do
-            if [ -d "$bat" ]; then
-                status=$(cat "$bat/status" || true)
-                capacity=$(cat "$bat/capacity" || true)
+        pango=0
+        if [ "''${1-}" = "--pango" ]; then
+          pango=1
+        fi
 
-                if [ "$status" = "Full" ] || { [ "$status" = "Unknown" ] && [ "$capacity" = "100" ]; }; then
-                    echo "󱟢 Fully Charged"
-                elif [ "$status" = "Charging" ]; then
-                  echo " $capacity%"
-                else
-                    if [ "$capacity" -le 20 ]; then
-                      echo "󰁺 $capacity%"
-                    elif [ "$capacity" -le 40 ]; then
-                      echo "󰁼 $capacity%"
-                    elif [ "$capacity" -le 60 ]; then
-                      echo "󰁾 $capacity%"
-                    elif [ "$capacity" -le 80 ]; then
-                      echo "󰂀 $capacity%"
-                    else
-                      echo "󰂁 $capacity%"
-                    fi
-                fi
-                exit 0
+        emit() {
+          if [ "$pango" -eq 1 ]; then
+            printf '<span font_weight="700" font_features="tnum=1">%s</span>\n' "$1"
+          else
+            printf '%s\n' "$1"
+          fi
+        }
+
+        for bat in /sys/class/power_supply/BAT*; do
+          if [ -d "$bat" ]; then
+            status=$(cat "$bat/status" 2>/dev/null || true)
+            capacity=$(cat "$bat/capacity" 2>/dev/null || true)
+            [ -n "$capacity" ] || exit 0
+
+            if [ "$status" = "Full" ] || { [ "$status" = "Unknown" ] && [ "$capacity" = "100" ]; }; then
+              emit "󱟢 100%"
+            elif [ "$status" = "Charging" ]; then
+              emit " $capacity%"
+            elif [ "$capacity" -le 20 ]; then
+              emit "󰁺 $capacity%"
+            elif [ "$capacity" -le 40 ]; then
+              emit "󰁼 $capacity%"
+            elif [ "$capacity" -le 60 ]; then
+              emit "󰁾 $capacity%"
+            elif [ "$capacity" -le 80 ]; then
+              emit "󰂀 $capacity%"
+            else
+              emit "󰂁 $capacity%"
             fi
+            exit 0
+          fi
         done
 
         exit 0

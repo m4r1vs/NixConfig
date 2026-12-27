@@ -31,6 +31,7 @@ in {
           printf 'dark\n' > "$HOME/.theme/mode"
           ${lib.optionalString host.isDesktop ''
           ${pkgs.coreutils}/bin/ln -sfn dark "$HOME/.theme/rofi/m3/current" || true
+          ${pkgs.coreutils}/bin/ln -sfn dark "$HOME/.theme/hyprlock/current" || true
         ''}
           ${lib.optionalString hasSwaync ''
           ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/swaync/style-dark.css" "$HOME/.config/swaync/style.css" || true
@@ -47,6 +48,7 @@ in {
           printf 'light\n' > "$HOME/.theme/mode"
           ${lib.optionalString host.isDesktop ''
           ${pkgs.coreutils}/bin/ln -sfn light "$HOME/.theme/rofi/m3/current" || true
+          ${pkgs.coreutils}/bin/ln -sfn light "$HOME/.theme/hyprlock/current" || true
         ''}
           ${lib.optionalString hasSwaync ''
           ${pkgs.coreutils}/bin/ln -sfn "$HOME/.theme/swaync/style-light.css" "$HOME/.config/swaync/style.css" || true
@@ -84,6 +86,11 @@ in {
         ''}
         ${lib.optionalString hasSwaync ''
           ${pkgs.swaynotificationcenter}/bin/swaync-client -rs >/dev/null 2>&1 || true
+        ''}
+        ${lib.optionalString host.isDesktop ''
+          if [[ -d "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris" ]]; then
+            ${scripts.mpris-hyprlock} --write-cache "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris" >/dev/null 2>&1 || true
+          fi
         ''}
         PREV_SESSION_MODE=""
         if [[ -r "$SESSION_MODE_FILE" ]]; then

@@ -19,7 +19,8 @@
 
   /*
   The neutral roles are not from the wallpaper but our own background, as in
-  Waybar and swaync. The other steps lie between it and the one of the other mode.
+  Waybar, swaync and hyprlock. The other steps lie between it and the one of the
+  other mode.
   */
   neutral = background: foreground: let
     step = mix background foreground;
@@ -54,12 +55,14 @@ in {
   colors of the wallpaper in ~/.theme/palette.json and the background of our
   theme: those of the rofi views (rofi/views.nix) to ~/.theme/rofi/m3, where
   `current` links to the active mode, those of the bar (modules/waybar/style.nix)
-  to ~/.theme/waybar and those of the notifications (modules/swaync/style.nix) to
-  ~/.theme/swaync.
+  to ~/.theme/waybar, those of the notifications (modules/swaync/style.nix) to
+  ~/.theme/swaync, and those of the lock screen (modules/hyprlock) to
+  ~/.theme/hyprlock (with `current` linking to the active mode and 3x PNGs
+  rasterized via resvg).
   */
   material-theme = helpers.mkScript {
     name = "material-theme";
-    runtimeInputs = with pkgs; [coreutils gnused jq matugen];
+    runtimeInputs = with pkgs; [coreutils gnused jq matugen resvg];
     text = ''
       theme_dir="$HOME/.theme"
 
@@ -116,15 +119,54 @@ in {
         rmdir "$new"
       }
 
+      # write_hyprlock_theme DIRECTORY SHAPES: writes colors.conf, palette.json,
+      # and 3x PNGs rasterized from SHAPES via resvg
+      write_hyprlock_theme() {
+        local new shape name svg_tmp
+        mkdir -p "$1"
+        new=$(mktemp -d "$1/.new.XXXXXX")
+        printf '%s' "$hyprlock_conf" >"$new/colors.conf"
+        printf '%s\n' "$hyprlock_json" >"$new/palette.json"
+        for shape in "$2"/*.svg; do
+          name=$(basename "$shape" .svg)
+          svg_tmp="$new/$name.svg"
+          sed "''${fill[@]}" "$shape" >"$svg_tmp"
+          resvg --zoom 3 "$svg_tmp" "$new/$name.png" >/dev/null 2>&1
+          rm -f "$svg_tmp"
+        done
+        mv -f "$new"/* "$1/"
+        rmdir "$new"
+      }
+
       for mode in dark light; do
-        fill=() rasi="" css=""
+        fill=() rasi="" css="" hyprlock_conf="" hyprlock_pairs=()
         for key in "''${!palette[@]}"; do
           [ "''${key% *}" = "$mode" ] || continue
           role=''${key#* } color=''${palette[$key]}
+          hex=''${color#\#}
+          u_role=''${role//-/_}
           fill+=(-e "s/@$role@/$color/g")
           rasi+="  $role: $color;"$'\n'
           css+="@define-color $role $color;"$'\n'
+          hyprlock_conf+="\$$u_role = rgb($hex)"$'\n'
+          hyprlock_conf+="\$hex_$u_role = ##$hex"$'\n'
+          hyprlock_pairs+=("$role" "$color")
         done
+        if [ "$mode" = dark ]; then
+          hyprlock_conf+="\$clock_color = rgb(''${palette[dark primary-fixed]#\#})"$'\n'
+          hyprlock_conf+="\$clock_shadow_color = rgb(000000)"$'\n'
+          hyprlock_conf+="\$clock_shadow_size = 4"$'\n'
+          hyprlock_conf+="\$clock_shadow_passes = 3"$'\n'
+          hyprlock_conf+="\$clock_shadow_boost = 0.58"$'\n'
+        else
+          hyprlock_conf+="\$clock_color = rgb(''${palette[light on-primary-container]#\#})"$'\n'
+          hyprlock_conf+="\$clock_shadow_color = rgb(''${palette[light surface]#\#})"$'\n'
+          hyprlock_conf+="\$clock_shadow_size = 6"$'\n'
+          hyprlock_conf+="\$clock_shadow_passes = 4"$'\n'
+          hyprlock_conf+="\$clock_shadow_boost = 1.35"$'\n'
+        fi
+        hyprlock_json=$(printf '%s\n' "''${hyprlock_pairs[@]}" | jq -Rn '
+          reduce inputs as $k ({}; .[$k] = input)')
         for shape in ${helpers.rofiShapes}/*.svg; do
           name=$(basename "$shape" .svg)
           rasi+="  $name: url(\"$theme_dir/rofi/m3/$mode/$name.svg\", both);"$'\n'
@@ -132,11 +174,13 @@ in {
         printf '* {\n%s}\n' "$rasi" | write_theme "$theme_dir/rofi/m3/$mode" ${helpers.rofiShapes} colors.rasi
         printf '%s' "$css" | write_theme "$theme_dir/waybar/$mode" ${helpers.waybarShapes} colors.css
         printf '%s' "$css" | write_theme "$theme_dir/swaync/$mode" ${helpers.swayncShapes} colors.css
+        write_hyprlock_theme "$theme_dir/hyprlock/$mode" ${helpers.hyprlockShapes}
       done
 
       mode=$(cat "$HOME/.theme/mode" 2>/dev/null || true)
       [ "$mode" = light ] || mode=dark
       ln -sfn "$mode" "$theme_dir/rofi/m3/current"
+      ln -sfn "$mode" "$theme_dir/hyprlock/current"
     '';
   };
 }
