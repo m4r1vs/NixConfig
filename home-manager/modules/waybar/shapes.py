@@ -98,7 +98,7 @@ WORKSPACES = {
 }
 # With a number inside, placed by eye: lower, where it has more room
 NUMBERED = {
-    "3": corners(3, 40, outer=78, down=14),
+    "3": corners(3, 40, outer=78, down=9),
 }
 
 
