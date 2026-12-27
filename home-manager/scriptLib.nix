@@ -936,36 +936,37 @@ Lives outside scripts/ so it isn't picked up as a script itself.
 
   # Synchronous brightness OSD notification (shared by brightness-change-notify
   # on laptops and adjust-brightness on desktops without /sys/class/backlight).
-  notifyBrightness =
-    # bash
-    ''
-      notify_brightness() {
-        local percent="$1"
-        local nerd_icon
-        if [ "$percent" -eq 0 ]; then
-          nerd_icon="󰃚"
-        elif [ "$percent" -le 15 ]; then
-          nerd_icon="󰃛"
-        elif [ "$percent" -le 30 ]; then
-          nerd_icon="󰃜"
-        elif [ "$percent" -le 50 ]; then
-          nerd_icon="󰃝"
-        elif [ "$percent" -le 70 ]; then
-          nerd_icon="󰃞"
-        elif [ "$percent" -le 90 ]; then
-          nerd_icon="󰃟"
-        else
-          nerd_icon="󰃠"
-        fi
-        ${pkgs.libnotify}/bin/notify-send -e \
-          -u low \
-          -n "nix-mascot-with-lantern" \
-          -h "int:value:$percent" \
-          -h string:synchronous:brightness-change-notify \
-          -t 1600 \
-          "Backlight $nerd_icon" "''${percent}%" || true
-      }
-    '';
+  # Takes scripts.nixos-notify, as helpers have no access to scripts.
+  notifyBrightness = nixos-notify:
+  # bash
+  ''
+    notify_brightness() {
+      local percent="$1"
+      local nerd_icon
+      if [ "$percent" -eq 0 ]; then
+        nerd_icon="󰃚"
+      elif [ "$percent" -le 15 ]; then
+        nerd_icon="󰃛"
+      elif [ "$percent" -le 30 ]; then
+        nerd_icon="󰃜"
+      elif [ "$percent" -le 50 ]; then
+        nerd_icon="󰃝"
+      elif [ "$percent" -le 70 ]; then
+        nerd_icon="󰃞"
+      elif [ "$percent" -le 90 ]; then
+        nerd_icon="󰃟"
+      else
+        nerd_icon="󰃠"
+      fi
+      ${nixos-notify} -e \
+        -u low \
+        -n "nix-mascot-with-lantern" \
+        -h "int:value:$percent" \
+        -h string:synchronous:brightness-change-notify \
+        -t 1600 \
+        "Backlight $nerd_icon" "''${percent}%" || true
+    }
+  '';
 
   /*
   Defines solar_target, the night light curve shared by nightlight (Linux,

@@ -52,7 +52,6 @@ in {
 
         notify_progress() {
           ${scripts.nixos-notify} -e \
-            --app-name=npu-dictate \
             -n nix-mascot-with-microphone \
             -h string:synchronous:wakeword-finetune \
             --urgency=low \
@@ -64,7 +63,6 @@ in {
 
         notify_done() {
           ${scripts.nixos-notify} \
-            --app-name=npu-dictate \
             -n nix-mascot-celebrating \
             -h string:synchronous:wakeword-finetune \
             --urgency=normal \
@@ -76,7 +74,6 @@ in {
 
         notify_error() {
           ${scripts.nixos-notify} \
-            --app-name=npu-dictate \
             -n nix-mascot-panicked \
             -h string:synchronous:wakeword-finetune \
             --urgency=critical \

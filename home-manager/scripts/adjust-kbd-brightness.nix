@@ -1,13 +1,13 @@
 {
   pkgs,
   helpers,
+  scripts,
   ...
 }: {
   adjust-kbd-brightness = helpers.mkScript {
     name = "adjust-kbd-brightness";
     runtimeInputs = [
       pkgs.brightnessctl
-      pkgs.libnotify
     ];
     text =
       # bash
@@ -58,7 +58,7 @@
         fi
 
         percent=$(( (cur * 100 + max / 2) / max ))
-        notify-send -e \
+        ${scripts.nixos-notify} -e \
           -u low \
           -n "nix-mascot-with-keyboard" \
           -h "int:value:$percent" \

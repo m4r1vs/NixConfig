@@ -40,7 +40,7 @@
           echo $((100 * current / max))
         }
 
-        ${helpers.notifyBrightness}
+        ${helpers.notifyBrightness scripts.nixos-notify}
 
         # One long-running watcher, so no change is missed between restarts
         while read -r _; do

@@ -48,7 +48,7 @@ in {
 
         ${helpers.hyprEnv}
         ${helpers.ddcI2cBus}
-        ${helpers.notifyBrightness}
+        ${helpers.notifyBrightness scripts.nixos-notify}
         ensure_hypr_env
 
         runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
