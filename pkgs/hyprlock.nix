@@ -1,11 +1,19 @@
 {hyprlock}:
-# hyprlock renders lock surfaces at physical pixel resolution but reads
-# widget sizes, positions and font_size as raw physical pixels instead of
-# scaling them by the Wayland output scale. Add `general:scale_widgets`
-# so widgets automatically follow each output's live Hyprland display
-# scale (mixed-scale multi-monitor, Dual Mode, hotplug, autologin lock).
-# Applied unconditionally (targeting 0.9.7) so an upstream bump surfaces
-# cleanly instead of silently dropping `general:scale_widgets`.
+# Patches applied unconditionally (targeting 0.9.7) so an upstream bump
+# surfaces cleanly instead of silently dropping options:
+# - scale-widgets: `general:scale_widgets` scales widgets from each output's
+#   live Wayland scale (mixed-scale multi-monitor, Dual Mode, hotplug).
+# - m3-expressive: `input-field` left content padding (`text_pad_left`),
+#   animated fail/check fill & font colors (`fail_inner_color`,
+#   `check_inner_color`, `fail_font_color`, `check_font_color`), damped
+#   `fail_shake` synchronized with `image` (`fail_path`, `check_path`,
+#   `fail_shake`), fractional animation speeds, async-signal-safe SIGUSR2
+#   via eventfd, text-cache font hashing, and invalid-image busy-loop fix.
 hyprlock.overrideAttrs (oldAttrs: {
-  patches = (oldAttrs.patches or []) ++ [../patches/hyprlock-0.9.7-scale-widgets.patch];
+  patches =
+    (oldAttrs.patches or [])
+    ++ [
+      ../patches/hyprlock-0.9.7-scale-widgets.patch
+      ../patches/hyprlock-0.9.7-m3-expressive.patch
+    ];
 })

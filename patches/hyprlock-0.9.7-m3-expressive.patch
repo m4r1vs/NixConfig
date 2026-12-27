@@ -1,0 +1,775 @@
+diff --git a/src/config/ConfigManager.cpp b/src/config/ConfigManager.cpp
+index e96a309..c1ebe18 100644
+--- a/src/config/ConfigManager.cpp
++++ b/src/config/ConfigManager.cpp
+@@ -304,6 +304,9 @@ void CConfigManager::init() {
+     m_config.addSpecialConfigValue("image", "rotate", Hyprlang::FLOAT{0});
+     m_config.addSpecialConfigValue("image", "reload_time", Hyprlang::INT{-1});
+     m_config.addSpecialConfigValue("image", "reload_cmd", Hyprlang::STRING{""});
++    m_config.addSpecialConfigValue("image", "fail_path", Hyprlang::STRING{""});
++    m_config.addSpecialConfigValue("image", "check_path", Hyprlang::STRING{""});
++    m_config.addSpecialConfigValue("image", "fail_shake", Hyprlang::INT{0});
+     m_config.addSpecialConfigValue("image", "zindex", Hyprlang::INT{0});
+     SHADOWABLE("image");
+     CLICKABLE("image");
+@@ -332,6 +335,12 @@ void CConfigManager::init() {
+     m_config.addSpecialConfigValue("input-field", "rounding", Hyprlang::INT{-1});
+     m_config.addSpecialConfigValue("input-field", "check_color", GRADIENTCONFIG("0xFF22CC88"));
+     m_config.addSpecialConfigValue("input-field", "fail_color", GRADIENTCONFIG("0xFFCC2222"));
++    m_config.addSpecialConfigValue("input-field", "fail_inner_color", GRADIENTCONFIG(""));
++    m_config.addSpecialConfigValue("input-field", "check_inner_color", GRADIENTCONFIG(""));
++    m_config.addSpecialConfigValue("input-field", "fail_font_color", GRADIENTCONFIG(""));
++    m_config.addSpecialConfigValue("input-field", "check_font_color", GRADIENTCONFIG(""));
++    m_config.addSpecialConfigValue("input-field", "text_pad_left", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("input-field", "fail_shake", Hyprlang::INT{0});
+     m_config.addSpecialConfigValue("input-field", "fail_text", Hyprlang::STRING{"<i>$FAIL</i>"});
+     m_config.addSpecialConfigValue("input-field", "check_text", Hyprlang::STRING{""});
+     m_config.addSpecialConfigValue("input-field", "capslock_color", GRADIENTCONFIG(""));
+@@ -477,6 +486,9 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
+                 {"rotate", m_config.getSpecialConfigValue("image", "rotate", k.c_str())},
+                 {"reload_time", m_config.getSpecialConfigValue("image", "reload_time", k.c_str())},
+                 {"reload_cmd", m_config.getSpecialConfigValue("image", "reload_cmd", k.c_str())},
++                {"fail_path", m_config.getSpecialConfigValue("image", "fail_path", k.c_str())},
++                {"check_path", m_config.getSpecialConfigValue("image", "check_path", k.c_str())},
++                {"fail_shake", m_config.getSpecialConfigValue("image", "fail_shake", k.c_str())},
+                 {"zindex", m_config.getSpecialConfigValue("image", "zindex", k.c_str())},
+                 SHADOWABLE("image"),
+                 CLICKABLE("image"),
+@@ -514,6 +526,12 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
+                 {"rounding", m_config.getSpecialConfigValue("input-field", "rounding", k.c_str())},
+                 {"check_color", m_config.getSpecialConfigValue("input-field", "check_color", k.c_str())},
+                 {"fail_color", m_config.getSpecialConfigValue("input-field", "fail_color", k.c_str())},
++                {"fail_inner_color", m_config.getSpecialConfigValue("input-field", "fail_inner_color", k.c_str())},
++                {"check_inner_color", m_config.getSpecialConfigValue("input-field", "check_inner_color", k.c_str())},
++                {"fail_font_color", m_config.getSpecialConfigValue("input-field", "fail_font_color", k.c_str())},
++                {"check_font_color", m_config.getSpecialConfigValue("input-field", "check_font_color", k.c_str())},
++                {"text_pad_left", m_config.getSpecialConfigValue("input-field", "text_pad_left", k.c_str())},
++                {"fail_shake", m_config.getSpecialConfigValue("input-field", "fail_shake", k.c_str())},
+                 {"fail_text", m_config.getSpecialConfigValue("input-field", "fail_text", k.c_str())},
+                 {"check_text", m_config.getSpecialConfigValue("input-field", "check_text", k.c_str())},
+                 {"capslock_color", m_config.getSpecialConfigValue("input-field", "capslock_color", k.c_str())},
+@@ -651,13 +669,13 @@ std::optional<std::string> CConfigManager::handleAnimation(const std::string& co
+         return {};
+     }
+ 
+-    int64_t speed = -1;
++    float speed = -1.f;
+ 
+     // speed
+     if (isNumber(ARGS[2], true)) {
+         speed = std::stof(ARGS[2]);
+ 
+-        if (speed <= 0) {
++        if (speed <= 0.f) {
+             speed = 1.f;
+             return "invalid speed";
+         }
+diff --git a/src/core/hyprlock.cpp b/src/core/hyprlock.cpp
+index 8f7c500..65c7006 100644
+--- a/src/core/hyprlock.cpp
++++ b/src/core/hyprlock.cpp
+@@ -16,6 +16,7 @@
+ #include <fcntl.h>
+ #include <csignal>
+ #include <unistd.h>
++#include <sys/eventfd.h>
+ #include <cassert>
+ #include <cstring>
+ #include <xf86drm.h>
+@@ -104,14 +105,13 @@ static void handleUnlockSignal(int sig) {
+     }
+ }
+ 
++static int g_sigusr2EventFd = -1;
++
+ static void handleForceUpdateSignal(int sig) {
+-    if (sig == SIGUSR2) {
+-        for (auto& t : g_pHyprlock->getTimers()) {
+-            if (t->canForceUpdate()) {
+-                t->call(t);
+-                t->cancel();
+-            }
+-        }
++    if (sig == SIGUSR2 && g_sigusr2EventFd >= 0) {
++        uint64_t one = 1;
++        if (write(g_sigusr2EventFd, &one, sizeof(one)) < 0)
++            return;
+     }
+ }
+ 
+@@ -383,22 +383,35 @@ void CHyprlock::run() {
+         exit(1);
+     }
+ 
++    g_sigusr2EventFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
++
+     registerSignalAction(SIGUSR1, handleUnlockSignal, SA_RESTART);
+-    registerSignalAction(SIGUSR2, handleForceUpdateSignal);
++    registerSignalAction(SIGUSR2, handleForceUpdateSignal, SA_RESTART);
+     registerSignalAction(SIGRTMIN, handlePollTerminate);
+ 
+-    pollfd pollfds[2];
+-    pollfds[0] = {
++    pollfd pollfds[3];
++    size_t fdcount    = 0;
++    int    dbusIdx    = -1;
++    int    sigusr2Idx = -1;
++
++    pollfds[fdcount++] = {
+         .fd     = wl_display_get_fd(m_sWaylandState.display),
+         .events = POLLIN,
+     };
+     if (g_dbus->m_connection) {
+-        pollfds[1] = {
++        dbusIdx            = (int)fdcount;
++        pollfds[fdcount++] = {
+             .fd     = g_dbus->m_connection->getEventLoopPollData().fd,
+             .events = POLLIN,
+         };
+     }
+-    size_t      fdcount = g_dbus->m_connection ? 2 : 1;
++    if (g_sigusr2EventFd >= 0) {
++        sigusr2Idx         = (int)fdcount;
++        pollfds[fdcount++] = {
++            .fd     = g_sigusr2EventFd,
++            .events = POLLIN,
++        };
++    }
+ 
+     std::thread pollThr([this, &pollfds, fdcount]() {
+         while (!m_bTerminate) {
+@@ -479,12 +492,23 @@ void CHyprlock::run() {
+         m_sLoopState.wlDispatched = true;
+         m_sLoopState.wlDispatchCV.notify_all();
+ 
+-        if (pollfds[1].revents & POLLIN /* dbus */) {
++        if (dbusIdx >= 0 && (pollfds[dbusIdx].revents & POLLIN) /* dbus */) {
+             while (g_dbus->m_connection && g_dbus->m_connection->processPendingEvent()) {
+                 ;
+             }
+         }
+ 
++        if (sigusr2Idx >= 0 && (pollfds[sigusr2Idx].revents & POLLIN)) {
++            pollfds[sigusr2Idx].revents = 0;
++            uint64_t count              = 0;
++            bool     gotSignal          = false;
++            while (read(g_sigusr2EventFd, &count, sizeof(count)) > 0) {
++                gotSignal = true;
++            }
++            if (gotSignal)
++                enqueueForceUpdateTimers();
++        }
++
+         processTimers();
+     }
+ 
+@@ -503,6 +527,11 @@ void CHyprlock::run() {
+     pollThr.join();
+     timersThr.join();
+ 
++    if (g_sigusr2EventFd >= 0) {
++        close(g_sigusr2EventFd);
++        g_sigusr2EventFd = -1;
++    }
++
+     // Now safe to destroy globals — no more timer callbacks can fire
+     m_sWaylandState = {};
+     dma             = {};
+diff --git a/src/renderer/AsyncResourceManager.cpp b/src/renderer/AsyncResourceManager.cpp
+index 9e9e789..f3d63b5 100644
+--- a/src/renderer/AsyncResourceManager.cpp
++++ b/src/renderer/AsyncResourceManager.cpp
+@@ -21,13 +21,13 @@ static inline ResourceID scopeResourceID(uint8_t scope, size_t in) {
+ }
+ 
+ ResourceID CAsyncResourceManager::resourceIDForTextRequest(const CTextResource::STextResourceData& s) {
+-    // TODO: Currently ignores the font string and resulting distribution is probably not perfect.
+     const auto H1 = std::hash<std::string>{}(s.text);
+     const auto H2 = std::hash<double>{}(s.color.asRgb().r);
+     const auto H3 = std::hash<double>{}(s.color.asRgb().g) + s.fontSize;
+     const auto H4 = std::hash<double>{}(s.color.asRgb().b) + s.align;
++    const auto H5 = std::hash<std::string>{}(s.font);
+ 
+-    return scopeResourceID(1, H1 ^ (H2 << 1) ^ (H3 << 2) ^ (H4 << 3));
++    return scopeResourceID(1, H1 ^ (H2 << 1) ^ (H3 << 2) ^ (H4 << 3) ^ (H5 << 4));
+ }
+ 
+ ResourceID CAsyncResourceManager::resourceIDForTextCmdRequest(const CTextResource::STextResourceData& s, size_t revision) {
+@@ -105,6 +105,14 @@ void CAsyncResourceManager::enqueueStaticAssets() {
+                 continue;
+ 
+             requestImage(path, 0, nullptr);
++
++            if (c.type == "image") {
++                for (const auto* key : {"fail_path", "check_path"}) {
++                    std::string altPath = std::any_cast<Hyprlang::STRING>(c.values.at(key));
++                    if (!altPath.empty())
++                        requestImage(altPath, 0, nullptr);
++                }
++            }
+         }
+     }
+ }
+@@ -292,8 +300,29 @@ void CAsyncResourceManager::onResourceFinished(ResourceID id) {
+     if (!m_assets.contains(id) || m_assets[id].refs == 0) // Not referenced? Drop it
+         return;
+ 
+-    if (!RESOURCE || !RESOURCE->m_asset.cairoSurface)
++    if (!RESOURCE || !RESOURCE->m_asset.cairoSurface) {
++        const auto invalidTex = makeAtomicShared<CTexture>();
++        invalidTex->m_iType   = TEXTURE_INVALID;
++        m_assets[id].texture  = invalidTex;
++
++        for (const auto& widget : WIDGETS) {
++            if (auto w = widget.lock())
++                w->onAssetUpdate(id, invalidTex);
++        }
++
++        if (!m_gathered && !g_pHyprlock->m_bImmediateRender) {
++            m_resourcesMutex.lock();
++            if (m_resources.empty()) {
++                m_gathered = true;
++                if (m_gatheredEventfd.isValid())
++                    eventfd_write(m_gatheredEventfd.get(), 1);
++
++                m_gatheredEventfd.reset();
++            }
++            m_resourcesMutex.unlock();
++        }
+         return;
++    }
+ 
+     Log::logger->log(Log::TRACE, "Resource to texture id:{}", id);
+ 
+diff --git a/src/renderer/widgets/Image.cpp b/src/renderer/widgets/Image.cpp
+index c28dabc..1bde25c 100644
+--- a/src/renderer/widgets/Image.cpp
++++ b/src/renderer/widgets/Image.cpp
+@@ -1,6 +1,7 @@
+ #include "Image.hpp"
+ #include "../Renderer.hpp"
+ #include "../AsyncResourceManager.hpp"
++#include "../../auth/Auth.hpp"
+ #include "../../core/hyprlock.hpp"
+ #include "../../helpers/Log.hpp"
+ #include "../../helpers/MiscFunctions.hpp"
+@@ -102,6 +103,11 @@ void CImage::configure(const std::unordered_map<std::string, std::any>& props, c
+         angle     = std::any_cast<Hyprlang::FLOAT>(props.at("rotate"));
+ 
+         path           = std::any_cast<Hyprlang::STRING>(props.at("path"));
++        failPath       = std::any_cast<Hyprlang::STRING>(props.at("fail_path"));
++        checkPath      = std::any_cast<Hyprlang::STRING>(props.at("check_path"));
++        failShake      = std::any_cast<Hyprlang::INT>(props.at("fail_shake"));
++        if (failShake > 0)
++            failShake = std::max(1, (int)std::round(failShake * SCALE));
+         reloadTime     = std::any_cast<Hyprlang::INT>(props.at("reload_time"));
+         reloadCommand  = std::any_cast<Hyprlang::STRING>(props.at("reload_cmd"));
+         onclickCommand = std::any_cast<Hyprlang::STRING>(props.at("onclick"));
+@@ -112,6 +118,10 @@ void CImage::configure(const std::unordered_map<std::string, std::any>& props, c
+     }
+ 
+     resourceID = g_asyncResourceManager->requestImage(path, m_imageRevision, nullptr);
++    if (!failPath.empty())
++        failResourceID = g_asyncResourceManager->requestImage(failPath, 0, nullptr);
++    if (!checkPath.empty())
++        checkResourceID = g_asyncResourceManager->requestImage(checkPath, 0, nullptr);
+     angle      = angle * M_PI / 180.0;
+ 
+     if (reloadTime > -1) {
+@@ -133,69 +143,115 @@ void CImage::reset() {
+         return;
+ 
+     imageFB.destroyBuffer();
++    failFB.destroyBuffer();
++    checkFB.destroyBuffer();
+ 
+     if (asset && reloadTime > -1) // Don't unload asset if it's a static image
+         g_asyncResourceManager->unload(asset);
+ 
+     asset             = nullptr;
++    failAsset         = nullptr;
++    checkAsset        = nullptr;
+     m_pendingResource = false;
+     resourceID        = 0;
++    failResourceID    = 0;
++    checkResourceID   = 0;
++    shaking           = false;
++    lastShakeAttempts = 0;
+ }
+ 
+-bool CImage::draw(const SRenderData& data) {
++void CImage::bakeImageFB(CFramebuffer& fb, CTexture& srcAsset) {
++    const Vector2D IMAGEPOS  = {border, border};
++    const Vector2D BORDERPOS = {0.0, 0.0};
++    const Vector2D TEXSIZE   = srcAsset.m_vSize;
++    const float    SCALEX    = size / TEXSIZE.x;
++    const float    SCALEY    = size / TEXSIZE.y;
+ 
+-    if (resourceID == 0)
+-        return false;
++    // image with borders offset, with extra pixel for anti-aliasing when rotated
++    CBox texbox = {angle == 0 ? IMAGEPOS : IMAGEPOS + Vector2D{1.0, 1.0}, TEXSIZE};
+ 
+-    if (!asset)
+-        asset = g_asyncResourceManager->getAssetByID(resourceID);
++    texbox.w *= std::max(SCALEX, SCALEY);
++    texbox.h *= std::max(SCALEX, SCALEY);
+ 
+-    if (!asset)
+-        return true;
++    // plus borders if any
++    CBox borderBox = {angle == 0 ? BORDERPOS : BORDERPOS + Vector2D{1.0, 1.0}, texbox.size() + IMAGEPOS * 2.0};
+ 
+-    if (asset->m_iType == TEXTURE_INVALID) {
+-        g_asyncResourceManager->unload(asset);
+-        resourceID = 0;
+-        return false;
+-    }
++    borderBox.round();
+ 
+-    if (!imageFB.isAllocated()) {
++    const Vector2D FBSIZE      = angle == 0 ? borderBox.size() : borderBox.size() + Vector2D{2.0, 2.0};
++    const int      ROUND       = roundingForBox(texbox, rounding);
++    const int      BORDERROUND = roundingForBorderBox(borderBox, rounding, border);
+ 
+-        const Vector2D IMAGEPOS  = {border, border};
+-        const Vector2D BORDERPOS = {0.0, 0.0};
+-        const Vector2D TEXSIZE   = asset->m_vSize;
+-        const float    SCALEX    = size / TEXSIZE.x;
+-        const float    SCALEY    = size / TEXSIZE.y;
++    fb.alloc(FBSIZE.x, FBSIZE.y, true);
++    g_pRenderer->pushFb(fb.m_iFb);
++    glClearColor(0.0, 0.0, 0.0, 0.0);
++    glClear(GL_COLOR_BUFFER_BIT);
+ 
+-        // image with borders offset, with extra pixel for anti-aliasing when rotated
+-        CBox texbox = {angle == 0 ? IMAGEPOS : IMAGEPOS + Vector2D{1.0, 1.0}, TEXSIZE};
++    if (border > 0)
++        g_pRenderer->renderBorder(borderBox, color, border, BORDERROUND, 1.0);
+ 
+-        texbox.w *= std::max(SCALEX, SCALEY);
+-        texbox.h *= std::max(SCALEX, SCALEY);
++    texbox.round();
++    g_pRenderer->renderTexture(texbox, srcAsset, 1.0, ROUND, HYPRUTILS_TRANSFORM_NORMAL);
++    g_pRenderer->popFb();
++}
+ 
+-        // plus borders if any
+-        CBox borderBox = {angle == 0 ? BORDERPOS : BORDERPOS + Vector2D{1.0, 1.0}, texbox.size() + IMAGEPOS * 2.0};
++bool CImage::draw(const SRenderData& data) {
++    const bool USEFAIL  = failResourceID != 0 && g_pAuth && g_pAuth->m_bDisplayFailText && g_pHyprlock->getPasswordBufferDisplayLen() == 0;
++    const bool USECHECK = !USEFAIL && checkResourceID != 0 && g_pAuth && g_pAuth->checkWaiting();
++
++    ResourceID*   activeID    = &resourceID;
++    ASP<CTexture>* activeAsset = &asset;
++    CFramebuffer* activeFB    = &imageFB;
++
++    if (USEFAIL) {
++        activeID    = &failResourceID;
++        activeAsset = &failAsset;
++        activeFB    = &failFB;
++    } else if (USECHECK) {
++        activeID    = &checkResourceID;
++        activeAsset = &checkAsset;
++        activeFB    = &checkFB;
++    }
+ 
+-        borderBox.round();
++    if (*activeID == 0)
++        return false;
+ 
+-        const Vector2D FBSIZE      = angle == 0 ? borderBox.size() : borderBox.size() + Vector2D{2.0, 2.0};
+-        const int      ROUND       = roundingForBox(texbox, rounding);
+-        const int      BORDERROUND = roundingForBorderBox(borderBox, rounding, border);
++    if (!*activeAsset)
++        *activeAsset = g_asyncResourceManager->getAssetByID(*activeID);
+ 
+-        imageFB.alloc(FBSIZE.x, FBSIZE.y, true);
+-        g_pRenderer->pushFb(imageFB.m_iFb);
+-        glClearColor(0.0, 0.0, 0.0, 0.0);
+-        glClear(GL_COLOR_BUFFER_BIT);
++    if (!*activeAsset)
++        return true;
+ 
+-        if (border > 0)
+-            g_pRenderer->renderBorder(borderBox, color, border, BORDERROUND, 1.0);
++    if ((*activeAsset)->m_iType == TEXTURE_INVALID) {
++        g_asyncResourceManager->unload(*activeAsset);
++        *activeAsset = nullptr;
++        *activeID    = 0;
++        return false;
++    }
+ 
+-        texbox.round();
+-        g_pRenderer->renderTexture(texbox, *asset, 1.0, ROUND, HYPRUTILS_TRANSFORM_NORMAL);
+-        g_pRenderer->popFb();
++    if (!activeFB->isAllocated())
++        bakeImageFB(*activeFB, **activeAsset);
++
++    double shakeDx = 0.0;
++    if (failShake > 0 && g_pAuth) {
++        const size_t ATTEMPTS = g_pAuth->getFailedAttempts();
++        if (g_pAuth->m_bDisplayFailText && ATTEMPTS != lastShakeAttempts) {
++            lastShakeAttempts = ATTEMPTS;
++            shakeStart        = std::chrono::steady_clock::now();
++            shaking           = true;
++        }
++        if (shaking) {
++            const double ELAPSED = std::chrono::duration<double>(std::chrono::steady_clock::now() - shakeStart).count();
++            if (ELAPSED >= 0.42)
++                shaking = false;
++            else {
++                const double T = ELAPSED / 0.42;
++                shakeDx        = std::round(std::sin(T * 6.0 * M_PI) * std::exp(-T * 4.5) * failShake);
++            }
++        }
+     }
+ 
+-    CTexture* tex    = &imageFB.m_cTex;
++    CTexture* tex    = &activeFB->m_cTex;
+     CBox      texbox = {{}, tex->m_vSize};
+ 
+     if (firstRender) {
+@@ -203,18 +259,18 @@ bool CImage::draw(const SRenderData& data) {
+         shadow.markShadowDirty();
+     }
+ 
+-    shadow.draw(data);
++    shadow.draw(data, {shakeDx, 0.0});
+ 
+     pos = posFromHVAlign(viewport, tex->m_vSize, configPos, halign, valign, angle);
+ 
+-    texbox.x = pos.x;
++    texbox.x = pos.x + shakeDx;
+     texbox.y = pos.y;
+ 
+     texbox.round();
+     texbox.rot = angle;
+     g_pRenderer->renderTexture(texbox, *tex, data.opacity, 0, HYPRUTILS_TRANSFORM_FLIPPED_180);
+ 
+-    return data.opacity < 1.0;
++    return shaking || data.opacity < 1.0;
+ }
+ 
+ void CImage::onAssetUpdate(ResourceID id, ASP<CTexture> newAsset) {
+diff --git a/src/renderer/widgets/Image.hpp b/src/renderer/widgets/Image.hpp
+index 03a3597..5871878 100644
+--- a/src/renderer/widgets/Image.hpp
++++ b/src/renderer/widgets/Image.hpp
+@@ -7,6 +7,7 @@
+ #include "../../config/ConfigDataValues.hpp"
+ #include "../../core/Timer.hpp"
+ #include "Shadowable.hpp"
++#include <chrono>
+ #include <string>
+ #include <filesystem>
+ #include <unordered_map>
+@@ -40,18 +41,26 @@ class CImage : public IWidget {
+     AWP<CImage>                     m_self;
+ 
+     CFramebuffer                    imageFB;
++    CFramebuffer                    failFB;
++    CFramebuffer                    checkFB;
+ 
+-    int                             size     = 0;
+-    int                             rounding = 0;
+-    double                          border   = 0;
+-    double                          angle    = 0;
++    void                            bakeImageFB(CFramebuffer& fb, CTexture& srcAsset);
++
++    int                             size      = 0;
++    int                             rounding  = 0;
++    int                             failShake = 0;
++    double                          border    = 0;
++    double                          angle     = 0;
+     CGradientValueData              color;
+     Vector2D                        pos;
+     Vector2D                        configPos;
+ 
+-    std::string                     halign, valign, path;
++    std::string                     halign, valign, path, failPath, checkPath;
+ 
+-    bool                            firstRender = true;
++    bool                            firstRender       = true;
++    size_t                          lastShakeAttempts = 0;
++    std::chrono::steady_clock::time_point shakeStart{};
++    bool                            shaking           = false;
+ 
+     int                             reloadTime;
+     std::string                     reloadCommand;
+@@ -66,8 +75,12 @@ class CImage : public IWidget {
+     std::string                     stringPort;
+ 
+     ResourceID                      resourceID        = 0;
++    ResourceID                      failResourceID    = 0;
++    ResourceID                      checkResourceID   = 0;
+     bool                            m_pendingResource = false;
+ 
+-    ASP<CTexture>                   asset = nullptr;
++    ASP<CTexture>                   asset      = nullptr;
++    ASP<CTexture>                   failAsset  = nullptr;
++    ASP<CTexture>                   checkAsset = nullptr;
+     CShadowable                     shadow;
+ };
+diff --git a/src/renderer/widgets/PasswordInputField.cpp b/src/renderer/widgets/PasswordInputField.cpp
+index 621ab8f..8657a7b 100644
+--- a/src/renderer/widgets/PasswordInputField.cpp
++++ b/src/renderer/widgets/PasswordInputField.cpp
+@@ -64,6 +64,16 @@ void CPasswordInputField::configure(const std::unordered_map<std::string, std::a
+         colorConfig.font         = std::any_cast<Hyprlang::INT>(props.at("font_color"));
+         colorConfig.fail         = CGradientValueData::fromAnyPv(props.at("fail_color"));
+         colorConfig.check        = CGradientValueData::fromAnyPv(props.at("check_color"));
++        colorConfig.failInner    = CGradientValueData::fromAnyPv(props.at("fail_inner_color"));
++        colorConfig.checkInner   = CGradientValueData::fromAnyPv(props.at("check_inner_color"));
++        colorConfig.failFont     = CGradientValueData::fromAnyPv(props.at("fail_font_color"));
++        colorConfig.checkFont    = CGradientValueData::fromAnyPv(props.at("check_font_color"));
++        textPadLeft              = std::any_cast<Hyprlang::INT>(props.at("text_pad_left"));
++        if (textPadLeft > 0)
++            textPadLeft = std::max(1, (int)std::round(textPadLeft * SCALE));
++        failShake                = std::any_cast<Hyprlang::INT>(props.at("fail_shake"));
++        if (failShake > 0)
++            failShake = std::max(1, (int)std::round(failShake * SCALE));
+         colorConfig.both         = CGradientValueData::fromAnyPv(props.at("bothlock_color"));
+         colorConfig.caps         = CGradientValueData::fromAnyPv(props.at("capslock_color"));
+         colorConfig.num          = CGradientValueData::fromAnyPv(props.at("numlock_color"));
+@@ -123,6 +133,8 @@ void CPasswordInputField::reset() {
+     placeholder.asset      = nullptr;
+     placeholder.resourceID = 0;
+     placeholder.currentText.clear();
++    shaking           = false;
++    lastShakeAttempts = 0;
+ }
+ 
+ static void fadeOutCallback(AWP<CPasswordInputField> ref) {
+@@ -200,14 +212,34 @@ bool CPasswordInputField::draw(const SRenderData& data) {
+     updateWidth();
+     updateHiddenInputState();
+ 
+-    CBox        inputFieldBox = {pos, size->value()};
+-    CBox        outerBox      = {pos - Vector2D{outThick, outThick}, size->value() + Vector2D{outThick * 2, outThick * 2}};
++    double shakeDx = 0.0;
++    if (failShake > 0) {
++        const size_t ATTEMPTS = g_pAuth->getFailedAttempts();
++        if (displayFail && ATTEMPTS != lastShakeAttempts) {
++            lastShakeAttempts = ATTEMPTS;
++            shakeStart        = std::chrono::steady_clock::now();
++            shaking           = true;
++        }
++        if (shaking) {
++            const double ELAPSED = std::chrono::duration<double>(std::chrono::steady_clock::now() - shakeStart).count();
++            if (ELAPSED >= 0.42)
++                shaking = false;
++            else {
++                const double T = ELAPSED / 0.42;
++                shakeDx        = std::round(std::sin(T * 6.0 * M_PI) * std::exp(-T * 4.5) * failShake);
++            }
++        }
++    }
++
++    CBox        inputFieldBox = {pos + Vector2D{shakeDx, 0.0}, size->value()};
++    CBox        outerBox      = {pos + Vector2D{shakeDx - outThick, (double)-outThick}, size->value() + Vector2D{outThick * 2, outThick * 2}};
++    CBox        contentBox    = {inputFieldBox.x + textPadLeft, inputFieldBox.y, std::max(1.0, inputFieldBox.w - textPadLeft), inputFieldBox.h};
+ 
+     SRenderData shadowData = data;
+     shadowData.opacity *= fade.a->value();
+ 
+     if (!size->isBeingAnimated())
+-        shadow.draw(shadowData);
++        shadow.draw(shadowData, {shakeDx, 0.0});
+ 
+     //CGradientValueData outerGrad = colorState.outer->value();
+     //for (auto& c : outerGrad.m_vColors)
+@@ -258,21 +290,22 @@ bool CPasswordInputField::draw(const SRenderData& data) {
+             }
+         }
+ 
+-        const auto   CURRDOTS     = dots.currentAmount->value();
+-        const double DOTPAD       = (inputFieldBox.h - passSize.y) / 2.0;
+-        const double DOTAREAWIDTH = inputFieldBox.w - (DOTPAD * 2);
+-        const int    MAXDOTS      = std::round(DOTAREAWIDTH * 1.0 / (passSize.x + passSpacing));
++        const float  MAXTARGET    = std::max((float)passwordLength, dots.currentAmount->goal());
++        const auto   CURRDOTS     = std::clamp(dots.currentAmount->value(), 0.0f, MAXTARGET);
++        const double DOTPAD       = (contentBox.h - passSize.y) / 2.0;
++        const double DOTAREAWIDTH = std::max(1.0, contentBox.w - (DOTPAD * 2));
++        const int    MAXDOTS      = std::max(1, (int)std::round(DOTAREAWIDTH * 1.0 / (passSize.x + passSpacing)));
+         const int    DOTFLOORED   = std::floor(CURRDOTS);
+         const auto   DOTALPHA     = fontCol.a;
+ 
+         // Calculate the total width required for all dots including spaces between them
+         const double CURRWIDTH = ((passSize.x + passSpacing) * CURRDOTS) - passSpacing;
+ 
+-        // Calculate starting x-position to ensure dots stay centered within the input field
++        // Calculate starting x-position to ensure dots stay centered within the content area
+         double xstart = dots.center ? ((DOTAREAWIDTH - CURRWIDTH) / 2.0) + DOTPAD : DOTPAD;
+ 
+         if (CURRDOTS > MAXDOTS)
+-            xstart = (inputFieldBox.w + MAXDOTS * (passSize.x + passSpacing) - passSpacing - 2 * CURRWIDTH) / 2.0;
++            xstart = (contentBox.w + MAXDOTS * (passSize.x + passSpacing) - passSpacing - 2 * CURRWIDTH) / 2.0;
+ 
+         if (dots.rounding == -1)
+             dots.rounding = passSize.x / 2.0;
+@@ -290,7 +323,7 @@ bool CPasswordInputField::draw(const SRenderData& data) {
+                     fontCol.a *= (1 - CURRDOTS + DOTFLOORED) * data.opacity;
+             }
+ 
+-            Vector2D dotPosition = inputFieldBox.pos() + Vector2D{xstart + (i * (passSize.x + passSpacing)), (inputFieldBox.h / 2.0) - (passSize.y / 2.0)};
++            Vector2D dotPosition = contentBox.pos() + Vector2D{xstart + (i * (passSize.x + passSpacing)), (contentBox.h / 2.0) - (passSize.y / 2.0)};
+             CBox     box{dotPosition, passSize};
+             if (!dots.textFormat.empty()) {
+                 if (!dots.textAsset) {
+@@ -318,12 +351,12 @@ bool CPasswordInputField::draw(const SRenderData& data) {
+         currAsset = placeholder.asset;
+ 
+         if (currAsset) {
+-            const Vector2D ASSETPOS = inputFieldBox.pos() + inputFieldBox.size() / 2.0 - currAsset->m_vSize / 2.0;
++            const Vector2D ASSETPOS = contentBox.pos() + contentBox.size() / 2.0 - currAsset->m_vSize / 2.0;
+             const CBox     ASSETBOX{ASSETPOS, currAsset->m_vSize};
+ 
+-            // Cut the texture to the width of the input field
++            // Cut the texture to the width of the content area
+             glEnable(GL_SCISSOR_TEST);
+-            glScissor(inputFieldBox.x, inputFieldBox.y, inputFieldBox.w, inputFieldBox.h);
++            glScissor(contentBox.x, contentBox.y, contentBox.w, contentBox.h);
+             g_pRenderer->renderTexture(ASSETBOX, *currAsset, data.opacity * fade.a->value(), 0);
+             glScissor(0, 0, viewport.x, viewport.y);
+             glDisable(GL_SCISSOR_TEST);
+@@ -331,7 +364,7 @@ bool CPasswordInputField::draw(const SRenderData& data) {
+             forceReload = true;
+     }
+ 
+-    return redrawShadow || forceReload;
++    return redrawShadow || forceReload || shaking;
+ }
+ 
+ void CPasswordInputField::updatePlaceholder() {
+@@ -360,14 +393,15 @@ void CPasswordInputField::updatePlaceholder() {
+     else
+         newText = formatString(configPlaceholderText).formatted;
+ 
+-    // if the text is unchanged we don't need to do anything, unless we are swapping font color
+-    const auto ALLOWCOLORSWAP = outThick == 0 && colorConfig.swapFont;
++    // if the text is unchanged we don't need to do anything, unless font color changed
++    const auto ALLOWCOLORSWAP = (outThick == 0 && colorConfig.swapFont) || (colorState.font != placeholder.lastFontColor);
+     if (!ALLOWCOLORSWAP && newText == placeholder.currentText)
+         return;
+ 
+     Log::logger->log(Log::INFO, "Updating placeholder text: {}", newText);
+-    placeholder.currentText = newText;
+-    placeholder.asset       = nullptr;
++    placeholder.currentText   = newText;
++    placeholder.lastFontColor = colorState.font;
++    placeholder.asset         = nullptr;
+ 
+     // query
+     Hyprgraphics::CTextResource::STextResourceData request;
+@@ -388,7 +422,7 @@ void CPasswordInputField::updateWidth() {
+     double targetSizeX = configSize.x;
+ 
+     if (passwordLength == 0 && placeholder.asset)
+-        targetSizeX = placeholder.asset->m_vSize.x + size->goal().y;
++        targetSizeX = placeholder.asset->m_vSize.x + size->goal().y + textPadLeft;
+ 
+     targetSizeX = std::max(targetSizeX, configSize.x);
+ 
+@@ -471,6 +505,18 @@ void CPasswordInputField::updateColors() {
+         }
+     }
+ 
++    if (displayFail && passwordLength == 0) {
++        if (!colorConfig.failInner->m_bIsFallback)
++            innerTarget = colorConfig.failInner->m_vColors.front();
++        if (!colorConfig.failFont->m_bIsFallback)
++            fontTarget = colorConfig.failFont->m_vColors.front();
++    } else if (checkWaiting) {
++        if (!colorConfig.checkInner->m_bIsFallback)
++            innerTarget = colorConfig.checkInner->m_vColors.front();
++        if (!colorConfig.checkFont->m_bIsFallback)
++            fontTarget = colorConfig.checkFont->m_vColors.front();
++    }
++
+     if (!BORDERLESS && *outerTarget != colorState.outer->goal())
+         *colorState.outer = *outerTarget;
+ 
+diff --git a/src/renderer/widgets/PasswordInputField.hpp b/src/renderer/widgets/PasswordInputField.hpp
+index 62e8ed9..bda1748 100644
+--- a/src/renderer/widgets/PasswordInputField.hpp
++++ b/src/renderer/widgets/PasswordInputField.hpp
+@@ -9,6 +9,7 @@
+ #include "../../config/ConfigDataValues.hpp"
+ #include "../../helpers/AnimatedVariable.hpp"
+ #include <hyprutils/math/Vector2D.hpp>
++#include <chrono>
+ #include <vector>
+ #include <any>
+ #include <unordered_map>
+@@ -60,6 +61,11 @@ class CPasswordInputField : public IWidget {
+     uint64_t                 configFailTimeoutMs = 2000;
+ 
+     int                      outThick, rounding;
++    int                      textPadLeft       = 0;
++    int                      failShake         = 0;
++    size_t                   lastShakeAttempts = 0;
++    std::chrono::steady_clock::time_point shakeStart{};
++    bool                     shaking           = false;
+ 
+     struct {
+         PHLANIMVAR<float> currentAmount;
+@@ -85,6 +91,7 @@ class CPasswordInputField : public IWidget {
+ 
+         std::string   currentText    = "";
+         size_t        failedAttempts = 0;
++        CHyprColor    lastFontColor{};
+     } placeholder;
+ 
+     struct {
+@@ -98,9 +105,13 @@ class CPasswordInputField : public IWidget {
+         CGradientValueData* outer = nullptr;
+         CHyprColor          inner;
+         CHyprColor          font;
+-        CGradientValueData* fail  = nullptr;
+-        CGradientValueData* check = nullptr;
+-        CGradientValueData* caps  = nullptr;
++        CGradientValueData* fail       = nullptr;
++        CGradientValueData* check      = nullptr;
++        CGradientValueData* failInner  = nullptr;
++        CGradientValueData* checkInner = nullptr;
++        CGradientValueData* failFont   = nullptr;
++        CGradientValueData* checkFont  = nullptr;
++        CGradientValueData* caps       = nullptr;
+         CGradientValueData* num   = nullptr;
+         CGradientValueData* both  = nullptr;
+ 
+diff --git a/src/renderer/widgets/Shadowable.cpp b/src/renderer/widgets/Shadowable.cpp
+index 0461964..8e25fa0 100644
+--- a/src/renderer/widgets/Shadowable.cpp
++++ b/src/renderer/widgets/Shadowable.cpp
+@@ -41,14 +41,14 @@ void CShadowable::markShadowDirty() {
+     g_pRenderer->popFb();
+ }
+ 
+-bool CShadowable::draw(const IWidget::SRenderData& data) {
++bool CShadowable::draw(const IWidget::SRenderData& data, const Vector2D& offset) {
+     if (!m_widget || passes == 0)
+         return true;
+ 
+     if (!shadowFB.isAllocated() || ignoreDraw)
+         return true;
+ 
+-    CBox box = {0, 0, viewport.x, viewport.y};
++    CBox box = {offset.x, offset.y, viewport.x, viewport.y};
+     g_pRenderer->renderTexture(box, shadowFB.m_cTex, data.opacity, 0, HYPRUTILS_TRANSFORM_NORMAL);
+     return true;
+ }
+diff --git a/src/renderer/widgets/Shadowable.hpp b/src/renderer/widgets/Shadowable.hpp
+index e6eb246..22904a0 100644
+--- a/src/renderer/widgets/Shadowable.hpp
++++ b/src/renderer/widgets/Shadowable.hpp
+@@ -17,7 +17,7 @@ class CShadowable {
+ 
+     // instantly re-renders the shadow using the widget's draw() method
+     void         markShadowDirty();
+-    virtual bool draw(const IWidget::SRenderData& data);
++    virtual bool draw(const IWidget::SRenderData& data, const Vector2D& offset = {});
+ 
+   private:
+     AWP<IWidget> m_widget;
