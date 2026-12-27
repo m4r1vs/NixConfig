@@ -28,11 +28,18 @@ What to know about GTK 4 here:
   hostname,
   mascot,
 }: let
+  # From the edge of the display to the cards. Twice the gap of a window, as edges
+  # in the same place look odd
+  edge = 16;
+  # Left of them, for their shadow. Together with `edge` it sets their width
+  side = 12;
+
   shadow = "0 1px 3px alpha(black, 0.36), 0 4px 10px alpha(black, 0.24)";
   # Overshoots, like the springs of Material
   spring = duration: strength: "${toString duration}ms cubic-bezier(0.34, ${toString strength}, 0.64, 1)";
 
-  image = name: size: ''background: url("${dir}/${name}.svg") center / ${toString size}px ${toString size}px no-repeat;'';
+  px = n: "${toString n}px";
+  image = name: size: ''background: url("${dir}/${name}.svg") center / ${px size} ${px size} no-repeat;'';
   recolored = name: ''background-image: -gtk-recolor(url("${dir}/${name}-symbolic.svg"));'';
   # `selectors` as one, each with something behind it
   each = selectors: suffix: lib.concatMapStringsSep ", " (selector: selector + suffix) selectors;
@@ -65,10 +72,10 @@ in
 
     /* --- Cards. Radii: 28 outside, 12 of padding, 16 inside --- */
     .notification-background {
-      margin: 4px 8px 12px 20px;
+      margin: 4px ${px edge} 12px ${px side};
     }
     .floating-notifications scrolledwindow {
-      padding-top: 4px;
+      padding-top: ${px (edge - 4)};
     }
     .notification {
       --card: @surface;
@@ -184,7 +191,7 @@ in
     }
     /* That of a group is outside the margin of its cards */
     .notification-group-close-button .close-button {
-      margin: 13px 19px 0 0;
+      margin: 13px ${px (edge + 11)} 0 0;
     }
     .close-button:hover {
       border-radius: 11px;
@@ -319,10 +326,10 @@ in
 
     /* --- Control center: its title is a pill --- */
     .control-center {
-      padding: 8px 0 0 0;
+      padding-top: ${px edge};
     }
     .widget-title {
-      margin: 0 8px 12px 20px;
+      margin: 0 ${px edge} 12px ${px side};
       padding: 10px 10px 10px 26px;
       border-radius: 34px;
       background: @primary-container;
@@ -388,7 +395,7 @@ in
       font-weight: 800;
     }
     .notification-group-count.badge {
-      margin: 10px 0 0 26px;
+      margin: 10px 0 0 ${px (side + 6)};
       border: 3px solid @surface;
       border-radius: 14px;
       background-clip: padding-box;
@@ -402,7 +409,7 @@ in
     /* --- Expanded group: a connected list --- */
     .notification-group-headers,
     .notification-group-buttons {
-      margin: 4px 0 8px 20px;
+      margin: 4px 0 8px ${px side};
       padding: 6px;
       border-radius: 20px;
       background: @surface;
@@ -413,7 +420,7 @@ in
       padding: 6px 8px 6px 12px;
     }
     .notification-group-buttons {
-      margin-right: 8px;
+      margin-right: ${px edge};
     }
     .notification-group-icon {
       margin-right: 4px;
