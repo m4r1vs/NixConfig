@@ -491,10 +491,10 @@ index df1ba59..2dc17e7 100644
      Mat3x3             projection;
  
 diff --git a/src/renderer/Shaders.hpp b/src/renderer/Shaders.hpp
-index 08b1356..4d40f80 100644
+index 08b1356..3fbf945 100644
 --- a/src/renderer/Shaders.hpp
 +++ b/src/renderer/Shaders.hpp
-@@ -129,6 +129,118 @@ void main() {
+@@ -129,6 +129,122 @@ void main() {
      gl_FragColor = pixColor * alpha;
  })#";
  
@@ -516,20 +516,21 @@ index 08b1356..4d40f80 100644
 +uniform float knobH;
 +uniform float alpha;
 +
-+float waveY(float x, float x0, float xEnd) {
-+    float span    = max(xEnd - x0, 1.0);
-+    float edgeIn  = smoothstep(0.0, min(wavelengthPx * 0.45, span * 0.35), x - x0);
-+    float edgeOut = smoothstep(0.0, min(wavelengthPx * 0.55, span * 0.35), xEnd - x);
-+    float edge    = edgeIn * edgeOut;
++float waveY(float x, float x0, float xEnd, float W) {
++    float span      = max(xEnd - x0, 0.0);
++    float shortFade = smoothstep(wavelengthPx * 0.25, wavelengthPx * 1.15, span);
++    float edgeIn    = smoothstep(0.0, wavelengthPx * 0.45, x - x0);
++    float edgeOut   = smoothstep(0.0, wavelengthPx * 0.55, xEnd - x);
++    float edge      = shortFade * edgeIn * edgeOut;
 +
 +    float k = 6.2831853 / max(wavelengthPx, 1.0);
-+    float u = (x - x0) / span;
++    float u = (x - x0) / max(W, 1.0);
 +
 +    // Expressive Pixel music-visualizer energy envelope:
 +    // traveling bass/vocal swells + counter-rippling shimmer + ~118 BPM groove
 +    float groove  = pow(0.5 + 0.5 * sin(timeSec * 3.9), 1.5);
-+    float pocket1 = 0.5 + 0.5 * sin(u * 5.0 - timeSec * 2.8);
-+    float pocket2 = 0.5 + 0.5 * sin(u * 9.2 + timeSec * 4.4 + 1.3);
++    float pocket1 = 0.5 + 0.5 * sin(u * 8.0 - timeSec * 2.8);
++    float pocket2 = 0.5 + 0.5 * sin(u * 14.5 + timeSec * 4.4 + 1.3);
 +    float env     = 0.34 + 0.50 * pocket1 + 0.28 * pocket2 + 0.22 * groove;
 +
 +    float primary  = sin(x * k - phase);
@@ -557,33 +558,36 @@ index 08b1356..4d40f80 100644
 +    float halfS = strokePx * 0.5;
 +    float aa    = 0.7;
 +
-+    float x0 = halfS + 1.0;
-+    float x1 = W - halfS - 1.0;
-+    float xp = mix(x0, x1, clamp(progress, 0.0, 1.0));
++    float halfKnob = knobW * 0.5;
++    float pad      = max(halfS, halfKnob) + 1.0;
++    float x0       = pad;
++    float x1       = W - pad;
++    float xp       = mix(x0, x1, clamp(progress, 0.0, 1.0));
 +
-+    float halfKnob   = knobW * 0.5;
 +    float activeEnd  = xp - halfKnob - gapPx;
 +    float trackStart = xp + halfKnob + gapPx;
 +
-+    float trackCov = 0.0;
-+    if (trackStart < x1 - 1.0) {
++    float trackSpan = x1 - trackStart;
++    float trackCov  = 0.0;
++    if (trackSpan > 0.0) {
 +        float dTrack = sdSegment(p, vec2(trackStart, yc), vec2(x1, yc)) - halfS;
-+        trackCov     = 1.0 - smoothstep(-aa, aa, dTrack);
++        trackCov     = (1.0 - smoothstep(-aa, aa, dTrack)) * smoothstep(0.0, strokePx * 0.9, trackSpan);
 +    }
 +
-+    float activeCov = 0.0;
-+    if (activeEnd > x0 + 1.0) {
++    float activeSpan = activeEnd - x0;
++    float activeCov  = 0.0;
++    if (activeSpan > 0.0) {
 +        float xc  = clamp(p.x, x0, activeEnd);
 +        float eps = 0.4;
 +        for (int i = 0; i < 3; ++i) {
-+            float wy   = yc + waveY(xc, x0, activeEnd);
-+            float dydx = (waveY(xc + eps, x0, activeEnd) - waveY(xc - eps, x0, activeEnd)) / (2.0 * eps);
++            float wy   = yc + waveY(xc, x0, activeEnd, W);
++            float dydx = (waveY(xc + eps, x0, activeEnd, W) - waveY(xc - eps, x0, activeEnd, W)) / (2.0 * eps);
 +            float dx   = ((xc - p.x) + (wy - p.y) * dydx) / (1.0 + dydx * dydx);
 +            xc         = clamp(xc - dx, x0, activeEnd);
 +        }
-+        float wy    = yc + waveY(xc, x0, activeEnd);
++        float wy    = yc + waveY(xc, x0, activeEnd, W);
 +        float dWave = length(p - vec2(xc, wy)) - halfS;
-+        activeCov   = 1.0 - smoothstep(-aa, aa, dWave);
++        activeCov   = (1.0 - smoothstep(-aa, aa, dWave)) * smoothstep(0.0, strokePx * 0.9, activeSpan);
 +    }
 +
 +    float knobCov = 0.0;
@@ -593,9 +597,9 @@ index 08b1356..4d40f80 100644
 +    }
 +
 +    float dotCov = 0.0;
-+    if (x1 - xp > halfKnob + gapPx) {
++    if (trackSpan > 0.0) {
 +        float dDot = length(p - vec2(x1, yc)) - (strokePx * 0.34);
-+        dotCov     = 1.0 - smoothstep(-aa, aa, dDot);
++        dotCov     = (1.0 - smoothstep(-aa, aa, dDot)) * smoothstep(0.0, strokePx * 0.9, trackSpan);
 +    }
 +
 +    float fgCov = max(max(activeCov, knobCov), dotCov);
