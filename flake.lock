@@ -553,6 +553,22 @@
         "type": "github"
       }
     },
+    "m3-expressive": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796470578,
+        "narHash": "sha256-tzu22II2o7KGlJhDtySVwM9EFUdWdnxE68JQ6bBeObg=",
+        "owner": "abhixv",
+        "repo": "google-m3-expressive-design-skill",
+        "rev": "63db553e433dc98d9ed953f0be73796248825b4f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "abhixv",
+        "repo": "google-m3-expressive-design-skill",
+        "type": "github"
+      }
+    },
     "niks3": {
       "inputs": {
         "nixpkgs": "nixpkgs_2",
@@ -878,6 +894,7 @@
         "hyprland-which-key": "hyprland-which-key",
         "keypress-visualizer": "keypress-visualizer",
         "light-yazi": "light-yazi",
+        "m3-expressive": "m3-expressive",
         "niks3": "niks3",
         "nix-amd-ai": "nix-amd-ai",
         "nix-darwin": "nix-darwin",

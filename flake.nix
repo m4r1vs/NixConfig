@@ -30,6 +30,11 @@
       url = "github:modem-dev/hunk";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    m3-expressive = {
+      # Material Design 3 / M3 Expressive agent skill (tokens, component specs, visuals)
+      url = "github:abhixv/google-m3-expressive-design-skill";
+      flake = false;
+    };
     gitlab-mcp = {
       # GitLab MCP server (built via importNpmLock; upstream flake's npmDepsHash is stale)
       url = "github:zereight/gitlab-mcp";

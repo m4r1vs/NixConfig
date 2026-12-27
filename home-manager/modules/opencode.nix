@@ -127,6 +127,7 @@ in {
         # Read from the source tree: referencing the built package forces a
         # bun2nix IFD, which breaks evaluating Linux hosts from darwin.
         hunk = "${inputs.hunk}/packages/hunk/skills/hunk-review/SKILL.md";
+        m3-expressive = "${inputs.m3-expressive}/skills/m3-expressive";
       };
       settings =
         {
