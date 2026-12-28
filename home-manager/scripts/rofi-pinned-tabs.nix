@@ -55,7 +55,7 @@
         ${windowClassCases}
       esac
       if [ -n "$win_class" ]; then
-        hyprctl dispatch focuswindow "class:^($win_class)$" >/dev/null 2>&1 || true
+        hyprctl dispatch "hl.dsp.focus({ window = 'class:^($win_class)$' })" >/dev/null 2>&1 || true
       fi
     '';
 in {
