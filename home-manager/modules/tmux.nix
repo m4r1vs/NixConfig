@@ -241,6 +241,13 @@ in {
             set -ga update-environment HYPRLAND_INSTANCE_SIGNATURE
           ''}
 
+          # update-environment only applies when a client attaches, so a session kept
+          # the SSH_CONNECTION of an SSH client that left while a local one stayed.
+          # Switching a client to its own session applies it again. run-shell -C
+          # because set-hook commands do not expand formats in -c and -t. The switch also
+          # leaves the prefix table, which has to survive if the prefix triggered this.
+          set-hook -g client-active 'run-shell -C "switch-client -c \"#{hook_client}\" -t \"=#{client_session}\" #{?client_prefix,; switch-client -c \"#{hook_client}\" -T prefix,}"'
+
           # Theme all tmux UI elements from the wallpaper palette (@minimal-tmux-bg = primary,
           # @secondary-color = secondary) sourced from ~/.theme/tmux/colors.conf.
           set -g pane-border-style "fg=brightblack"
