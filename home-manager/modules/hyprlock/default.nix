@@ -2,8 +2,8 @@
 Lock screen in the style of Material 3 Expressive ("Each Its Own"), matching
 rofi, Waybar and swaync: crisp wallpaper without blur, floating Flexoki surfaces
 with soft shadows, and distinct M3 shapes for each widget (tab + leaf for date
-and weather, SwayNC-twin 28px media card with 4-lobe cookie album art and wavy
-progress bar, Waybar-scalloped battery panel on laptops, soft-square user badge
+and weather, media card in the colors of the album like the Spotify notifications
+plus a wavy progress bar, Waybar-scalloped battery panel on laptops, soft-square user badge
 with 8-lobe cookie, and a Rofi-twin @primary-container password pill with a
 4-lobe clover badge that swaps to a 9-point error burst and shakes on auth fail).
 
@@ -30,6 +30,7 @@ with lib; let
   # they all finish - a hanging command keeps the dismissed lock screen alive.
   capped = cmd: "${pkgs.coreutils}/bin/timeout -k 1 4 ${cmd}";
 
+  artDir = "${config.xdg.cacheHome}/hyprlock-art/card";
   themeDir = "${config.home.homeDirectory}/.theme/hyprlock/current";
   pad = 24;
 
@@ -52,7 +53,7 @@ in {
   };
 
   config = mkIf cfg.enable {
-    # Recomputes the media labels and SwayNC-twin media card PNG whenever a
+    # Recomputes the texts and images of the media card whenever a
     # player changes (and keeps the timecode/progress files fresh every 1s only
     # while hyprlock is running), signaling hyprlock via our async-signal-safe
     # SIGUSR2 eventfd handler when track or playback state changes.
@@ -71,37 +72,36 @@ in {
           mkdir -p -m 700 "$DIR"
 
           state_sig() {
-            local title="" artist="" card="" play=""
-            [ -r "$DIR/title" ] && IFS= read -r title < "$DIR/title" || true
-            [ -r "$DIR/artist" ] && IFS= read -r artist < "$DIR/artist" || true
+            local text="" card="" play=""
+            [ -r "$DIR/text" ] && text=$(<"$DIR/text") || true
             [ -r "$DIR/.cardkey" ] && IFS= read -r card < "$DIR/.cardkey" || true
             [ -r "$DIR/progress" ] && read -r _ play _ < "$DIR/progress" || true
-            printf '%s|%s|%s|%s' "$title" "$artist" "$card" "$play"
+            printf '%s|%s|%s' "$text" "$card" "$play"
           }
 
+          # Tells hyprlock about anything new but the progress. Both the ticker below
+          # and the watcher call it, so whoever finds a new song has to report it.
           update() {
-            local notify="''${1:-0}" before="" after=""
-            if [ "$notify" = "1" ]; then
-              before=$(state_sig)
-            fi
-            ${scripts.mpris-hyprlock} --write-cache "$DIR" || true
-            if [ "$notify" = "1" ]; then
-              after=$(state_sig)
-              if [ "$after" != "$before" ]; then
+            (
+              ${pkgs.util-linux}/bin/flock 9
+              ${scripts.mpris-hyprlock} --write-cache "$DIR" || true
+              sig=$(state_sig)
+              if [ "$sig" != "$(cat "$DIR/.notified" 2>/dev/null)" ]; then
+                printf '%s' "$sig" > "$DIR/.notified"
                 ${pkgs.procps}/bin/pkill -USR2 -x hyprlock >/dev/null 2>&1 || true
               fi
-            fi
+            ) 9>"$DIR/.lock"
           }
 
-          update 1
+          update
 
           # While locked and playing, refresh timecode & progress sync every 1s
-          # (the media card PNG stays cached; hyprlock polls time/progress at 1s).
+          # (the images of the card stay cached; hyprlock polls time/progress at 1s).
           (
             while sleep 1; do
               if ${pkgs.procps}/bin/pgrep -x hyprlock >/dev/null 2>&1 \
-                && [ -s "$DIR/title" ]; then
-                update 0
+                && [ -s "$DIR/text" ]; then
+                update
               fi
             done
           ) &
@@ -116,7 +116,7 @@ in {
               sig*)
                 # Players emit bursts of changes; update once per burst
                 while read -r -t 0.15 _; do :; done
-                update 1
+                update
                 ;;
             esac
           done < <(
@@ -193,6 +193,8 @@ in {
             "inputFieldFade, 1, 2.0, m3effects"
             "inputFieldDots, 1, 2.5, m3spatial"
             "inputFieldWidth, 1, 3.5, m3spatial"
+            "labelTransition, 1, 5.5, m3spatial"
+            "imageTransition, 1, 6, m3effects"
           ];
         };
 
@@ -216,9 +218,11 @@ in {
               position = "0, 146";
               zindex = 1;
             }
-            # SwayNC-twin floating media card (1x1 transparent PNG when idle)
+            # Media card like the Spotify notifications: the card in the main color
+            # of the cover, the cover, and the badge of the player on top of it
+            # (1x1 transparent PNGs when idle)
             {
-              path = "${config.xdg.cacheHome}/hyprlock-art/current";
+              path = "${artDir}/card.png";
               size = 104 + 2 * pad;
               rounding = 0;
               border_size = 0;
@@ -226,7 +230,32 @@ in {
               halign = "left";
               valign = "top";
               position = "0, 0";
+              transition = "fade";
               zindex = 1;
+            }
+            {
+              path = "${artDir}/cover.png";
+              size = 80;
+              rounding = 16; # 28 of the card without the padding of 12
+              border_size = 0;
+              reload_time = 2;
+              halign = "left";
+              valign = "top";
+              position = "${toString (pad + 12)}, -${toString (pad + 12)}";
+              transition = "wave";
+              zindex = 2;
+            }
+            {
+              path = "${artDir}/badge.png";
+              size = 26;
+              rounding = 0;
+              border_size = 0;
+              reload_time = 2;
+              halign = "left";
+              valign = "top";
+              position = "${toString (pad + 63)}, -${toString (pad + 69)}";
+              transition = "fade";
+              zindex = 3;
             }
             # Soft-square user badge with 8-lobe cookie + vector person icon
             {
@@ -282,9 +311,13 @@ in {
 
         label =
           [
-            # Hero editorial clock
+            # Hero editorial clock. With `transition = "wave"` new letters push the
+            # old ones down and out, and what stays the same stays in place, so
+            # only the digits that change move
             {
               text = ''<span font_features="tnum=1">$TIME</span>'';
+              transition = "wave";
+              transition_distance = 0.5; # not down to the date
               font_family = "Clock BoldSerif";
               color = "$clock_color";
               font_size = 116;
@@ -301,6 +334,7 @@ in {
             # Date inside the left Tab
             {
               text = "cmd[update:60000] ${capped "${scripts.weather-status} --date-pango"}";
+              transition = "wave";
               font_family = "SFProDisplay Nerd Font";
               color = "$on_surface";
               font_size = 14;
@@ -313,6 +347,7 @@ in {
             # Weather inside the right Leaf
             {
               text = "cmd[update:600000] ${capped "${scripts.weather-status} --weather-pango"}";
+              transition = "wave";
               font_family = "SFProDisplay Nerd Font";
               color = "$on_primary_container";
               font_size = 14;
@@ -322,39 +357,32 @@ in {
               position = "92, 146";
               zindex = 2;
             }
-            # Media card labels (empty when no player is active)
+            # Media card labels (empty when no player is active). The song is one
+            # label of up to three lines, centered above the progress wave
             {
-              text = "cmd[update:2000:true] ${capped "${scripts.mpris-hyprlock} --read title"}";
+              text = "cmd[update:2000:true] ${capped "${scripts.mpris-hyprlock} --read text"}";
               font_family = "SFProDisplay Nerd Font";
               color = "$on_surface";
-              font_size = 15;
-              text_align = "left";
-              halign = "left";
-              valign = "top";
-              position = "132, -43";
-              zindex = 2;
-            }
-            {
-              text = "cmd[update:2000:true] ${capped "${scripts.mpris-hyprlock} --read artist"}";
-              font_family = "SFProDisplay Nerd Font";
-              color = "$on_surface_variant";
               font_size = 13;
               text_align = "left";
               halign = "left";
-              valign = "top";
-              position = "132, -67";
-              zindex = 2;
+              valign = "top_center";
+              position = "${toString (pad + 106)}, -${toString (pad + 40)}";
+              max_width = 294;
+              transition = "wave";
+              transition_distance = 0.7; # the lines are close to each other
+              zindex = 4;
             }
             {
               text = "cmd[update:1000:true] ${capped "${scripts.mpris-hyprlock} --read time"}";
               font_family = "SFProDisplay Nerd Font";
               color = "$on_surface_variant";
-              font_size = 11;
+              font_size = 10;
               text_align = "left";
               halign = "left";
               valign = "top_center";
-              position = "366, -104";
-              zindex = 2;
+              position = "${toString (pad + 324)}, -${toString (pad + 83)}";
+              zindex = 4;
             }
             # Username inside the bottom-left soft-square badge
             {
@@ -373,6 +401,7 @@ in {
             # Battery percentage centered inside the top-right scalloped panel
             {
               text = "cmd[update:30000] ${capped "${scripts.battery-status} --pango"}";
+              transition = "wave";
               font_family = "SFProDisplay Nerd Font";
               color = "$on_secondary_container";
               font_size = 13;
@@ -441,10 +470,11 @@ in {
         wavy-progress = [
           {
             monitor = "";
-            size = "224, 22";
-            position = "132, -93";
+            size = "206, 22";
+            position = "${toString (pad + 106)}, -${toString (pad + 72)}";
             halign = "left";
             valign = "top";
+            # The state file has the colors of the album
             color = "$primary";
             track_color = "$secondary_container";
             stroke = 4.2;
@@ -456,7 +486,7 @@ in {
             knob_height = 14.0;
             state_file = "$XDG_RUNTIME_DIR/hyprlock-mpris/progress";
             reload_time = 1;
-            zindex = 3;
+            zindex = 4;
           }
         ];
       };
