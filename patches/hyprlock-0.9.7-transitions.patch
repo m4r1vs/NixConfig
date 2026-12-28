@@ -1,0 +1,2176 @@
+diff --git a/src/config/ConfigManager.cpp b/src/config/ConfigManager.cpp
+index 4a2a39a..389e295 100644
+--- a/src/config/ConfigManager.cpp
++++ b/src/config/ConfigManager.cpp
+@@ -307,6 +307,7 @@ void CConfigManager::init() {
+     m_config.addSpecialConfigValue("image", "fail_path", Hyprlang::STRING{""});
+     m_config.addSpecialConfigValue("image", "check_path", Hyprlang::STRING{""});
+     m_config.addSpecialConfigValue("image", "fail_shake", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("image", "transition", Hyprlang::STRING{"none"});
+     m_config.addSpecialConfigValue("image", "zindex", Hyprlang::INT{0});
+     SHADOWABLE("image");
+     CLICKABLE("image");
+@@ -362,6 +363,10 @@ void CConfigManager::init() {
+     m_config.addSpecialConfigValue("label", "valign", Hyprlang::STRING{"center"});
+     m_config.addSpecialConfigValue("label", "rotate", Hyprlang::FLOAT{0});
+     m_config.addSpecialConfigValue("label", "text_align", Hyprlang::STRING{""});
++    m_config.addSpecialConfigValue("label", "max_width", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("label", "transition", Hyprlang::STRING{"none"});
++    m_config.addSpecialConfigValue("label", "transition_stagger", Hyprlang::FLOAT{24.0});
++    m_config.addSpecialConfigValue("label", "transition_distance", Hyprlang::FLOAT{0.9});
+     m_config.addSpecialConfigValue("label", "zindex", Hyprlang::INT{0});
+     SHADOWABLE("label");
+     CLICKABLE("label");
+@@ -410,6 +415,10 @@ void CConfigManager::init() {
+     m_AnimationTree.createNode("fadeIn", "fade");
+     m_AnimationTree.createNode("fadeOut", "fade");
+ 
++    // contents that change
++    m_AnimationTree.createNode("labelTransition", "global");
++    m_AnimationTree.createNode("imageTransition", "global");
++
+     // set config for root node
+     m_AnimationTree.setConfigForNode("global", 1, 8.f, "default");
+     m_AnimationTree.setConfigForNode("inputFieldColors", 1, 8.f, "linear");
+@@ -510,6 +519,7 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
+                 {"fail_path", m_config.getSpecialConfigValue("image", "fail_path", k.c_str())},
+                 {"check_path", m_config.getSpecialConfigValue("image", "check_path", k.c_str())},
+                 {"fail_shake", m_config.getSpecialConfigValue("image", "fail_shake", k.c_str())},
++                {"transition", m_config.getSpecialConfigValue("image", "transition", k.c_str())},
+                 {"zindex", m_config.getSpecialConfigValue("image", "zindex", k.c_str())},
+                 SHADOWABLE("image"),
+                 CLICKABLE("image"),
+@@ -583,6 +593,10 @@ std::vector<CConfigManager::SWidgetConfig> CConfigManager::getWidgetConfigs() {
+                 {"valign", m_config.getSpecialConfigValue("label", "valign", k.c_str())},
+                 {"rotate", m_config.getSpecialConfigValue("label", "rotate", k.c_str())},
+                 {"text_align", m_config.getSpecialConfigValue("label", "text_align", k.c_str())},
++                {"max_width", m_config.getSpecialConfigValue("label", "max_width", k.c_str())},
++                {"transition", m_config.getSpecialConfigValue("label", "transition", k.c_str())},
++                {"transition_stagger", m_config.getSpecialConfigValue("label", "transition_stagger", k.c_str())},
++                {"transition_distance", m_config.getSpecialConfigValue("label", "transition_distance", k.c_str())},
+                 {"zindex", m_config.getSpecialConfigValue("label", "zindex", k.c_str())},
+                 SHADOWABLE("label"),
+                 CLICKABLE("label"),
+diff --git a/src/renderer/AsyncResourceManager.cpp b/src/renderer/AsyncResourceManager.cpp
+index f3d63b5..8a2a72e 100644
+--- a/src/renderer/AsyncResourceManager.cpp
++++ b/src/renderer/AsyncResourceManager.cpp
+@@ -1,6 +1,7 @@
+ #include "AsyncResourceManager.hpp"
+ 
+ #include "./resources/TextCmdResource.hpp"
++#include "./widgets/Image.hpp"
+ #include "../helpers/Log.hpp"
+ #include "../helpers/MiscFunctions.hpp"
+ #include "../core/hyprlock.hpp"
+@@ -72,6 +73,23 @@ ResourceID CAsyncResourceManager::requestTextCmd(const CTextResource::STextResou
+     return RESOURCEID;
+ }
+ 
++ResourceID CAsyncResourceManager::requestGlyphText(const CTextResource::STextResourceData& params, const CGlyphTextResource::SOptions& options, size_t revision,
++                                                   const AWP<IWidget>& widget) {
++    const size_t OPTIONSHASH = std::hash<int>{}(options.maxWidth) * 31 + options.letters + (options.knownKey << 5);
++    const auto   RESOURCEID  = scopeResourceID(options.cmd ? 6 : 5, resourceIDForTextRequest(params) ^ (revision << 32) ^ (OPTIONSHASH << 4));
++    if (request(RESOURCEID, widget)) {
++        Log::logger->log(Log::TRACE, "Reusing glyph text resource \"{}\" revision {} (resourceID: {})", params.text, revision, RESOURCEID);
++        return RESOURCEID;
++    }
++
++    auto                                 resource = makeAtomicShared<CGlyphTextResource>(CTextResource::STextResourceData{params}, options);
++    CAtomicSharedPointer<IAsyncResource> resourceGeneric{resource};
++
++    Log::logger->log(Log::TRACE, "Requesting glyph text resource \"{}\" revision {} (resourceID: {})", params.text, revision, RESOURCEID);
++    enqueue(RESOURCEID, resourceGeneric, widget);
++    return RESOURCEID;
++}
++
+ ResourceID CAsyncResourceManager::requestImage(const std::string& path, size_t revision, const AWP<IWidget>& widget) {
+     const auto RESOURCEID = resourceIDForImageRequest(path, revision);
+     if (request(RESOURCEID, widget)) {
+@@ -104,7 +122,7 @@ void CAsyncResourceManager::enqueueStaticAssets() {
+             if (path.empty() || path == "screenshot")
+                 continue;
+ 
+-            requestImage(path, 0, nullptr);
++            requestImage(path, c.type == "image" ? CImage::imageRevision(path, std::any_cast<Hyprlang::INT>(c.values.at("reload_time"))) : 0, nullptr);
+ 
+             if (c.type == "image") {
+                 for (const auto* key : {"fail_path", "check_path"}) {
+@@ -353,6 +371,9 @@ void CAsyncResourceManager::onResourceFinished(ResourceID id) {
+     }
+     glTexImage2D(GL_TEXTURE_2D, 0, glIFormat, texture->m_vSize.x, texture->m_vSize.y, 0, glFormat, glType, RESOURCE->m_asset.cairoSurface->data());
+ 
++    if (const auto* GLYPHTEXT = dynamic_cast<CGlyphTextResource*>(RESOURCE.get()); GLYPHTEXT)
++        texture->m_glyphs = GLYPHTEXT->m_glyphs;
++
+     m_assets[id].texture = texture;
+ 
+     for (const auto& widget : WIDGETS) {
+@@ -360,7 +381,8 @@ void CAsyncResourceManager::onResourceFinished(ResourceID id) {
+             w->onAssetUpdate(id, texture);
+     }
+ 
+-    g_pHyprlock->renderAllOutputs();
++    if (!texture->m_glyphs || !texture->m_glyphs->unchanged)
++        g_pHyprlock->renderAllOutputs();
+ 
+     if (!m_gathered && !g_pHyprlock->m_bImmediateRender) {
+         m_resourcesMutex.lock();
+diff --git a/src/renderer/AsyncResourceManager.hpp b/src/renderer/AsyncResourceManager.hpp
+index 78c892e..bb05f67 100644
+--- a/src/renderer/AsyncResourceManager.hpp
++++ b/src/renderer/AsyncResourceManager.hpp
+@@ -4,6 +4,7 @@
+ #include "./Texture.hpp"
+ #include "./Screencopy.hpp"
+ #include "./widgets/IWidget.hpp"
++#include "./resources/GlyphTextResource.hpp"
+ 
+ #include <hyprgraphics/resource/AsyncResourceGatherer.hpp>
+ #include <hyprgraphics/resource/resources/AsyncResource.hpp>
+@@ -44,6 +45,8 @@ class CAsyncResourceManager {
+     ResourceID requestText(const CTextResource::STextResourceData& params, const AWP<IWidget>& widget);
+     // Same as requestText but substitute the text with what launching sh -c request.text returns.
+     ResourceID    requestTextCmd(const CTextResource::STextResourceData& params, size_t revision, const AWP<IWidget>& widget);
++    // Same as the two above, for labels with a transition or a maximum width. The texture has `m_glyphs`.
++    ResourceID    requestGlyphText(const CTextResource::STextResourceData& params, const CGlyphTextResource::SOptions& options, size_t revision, const AWP<IWidget>& widget);
+     ResourceID    requestImage(const std::string& path, size_t revision, const AWP<IWidget>& widget);
+ 
+     ASP<CTexture> getAssetByID(ResourceID id);
+diff --git a/src/renderer/Framebuffer.cpp b/src/renderer/Framebuffer.cpp
+index 6b58578..664dd35 100644
+--- a/src/renderer/Framebuffer.cpp
++++ b/src/renderer/Framebuffer.cpp
+@@ -122,3 +122,14 @@ CFramebuffer::~CFramebuffer() {
+ bool CFramebuffer::isAllocated() const {
+     return m_iFb != (GLuint)-1;
+ }
++
++void CFramebuffer::swap(CFramebuffer& other) {
++    std::swap(m_vSize, other.m_vSize);
++    std::swap(m_iFb, other.m_iFb);
++    std::swap(m_pStencilTex, other.m_pStencilTex);
++    std::swap(m_cTex.m_iType, other.m_cTex.m_iType);
++    std::swap(m_cTex.m_iTarget, other.m_cTex.m_iTarget);
++    std::swap(m_cTex.m_bAllocated, other.m_cTex.m_bAllocated);
++    std::swap(m_cTex.m_iTexID, other.m_cTex.m_iTexID);
++    std::swap(m_cTex.m_vSize, other.m_cTex.m_vSize);
++}
+diff --git a/src/renderer/Framebuffer.hpp b/src/renderer/Framebuffer.hpp
+index 136f643..5c132ba 100644
+--- a/src/renderer/Framebuffer.hpp
++++ b/src/renderer/Framebuffer.hpp
+@@ -13,6 +13,7 @@ class CFramebuffer {
+     void          bind() const;
+     void          destroyBuffer();
+     bool          isAllocated() const;
++    void          swap(CFramebuffer& other);
+ 
+     Vector2D      m_vSize;
+ 
+diff --git a/src/renderer/Renderer.cpp b/src/renderer/Renderer.cpp
+index d430164..e748299 100644
+--- a/src/renderer/Renderer.cpp
++++ b/src/renderer/Renderer.cpp
+@@ -26,6 +26,31 @@ inline const float fullVerts[] = {
+     0, 1, // bottom left
+ };
+ 
++// For what the lock screen can do without: returns 0 instead of aborting
++static GLuint createOptionalProgram(const std::string& vert, const std::string& frag) {
++    const auto PROG = glCreateProgram();
++    for (const auto& [type, src] : {std::pair<GLenum, const std::string&>{GL_VERTEX_SHADER, vert}, {GL_FRAGMENT_SHADER, frag}}) {
++        const auto SHADER = glCreateShader(type);
++        const auto SOURCE = src.c_str();
++        glShaderSource(SHADER, 1, &SOURCE, nullptr);
++        glCompileShader(SHADER);
++        glAttachShader(PROG, SHADER);
++        glDeleteShader(SHADER); // once the program is gone
++    }
++    glLinkProgram(PROG);
++
++    GLint ok = GL_FALSE;
++    glGetProgramiv(PROG, GL_LINK_STATUS, &ok);
++    if (ok == GL_TRUE)
++        return PROG;
++
++    char log[512] = {};
++    glGetProgramInfoLog(PROG, sizeof(log) - 1, nullptr, log);
++    Log::logger->log(Log::ERR, "Transitions are disabled, the driver rejected a shader: {}", log);
++    glDeleteProgram(PROG);
++    return 0;
++}
++
+ static GLuint compileShader(const GLuint& type, std::string src) {
+     auto shader = glCreateShader(type);
+ 
+@@ -215,6 +240,8 @@ CRenderer::CRenderer() {
+     wavyShader.knobH         = glGetUniformLocation(prog, "knobH");
+     wavyShader.alpha         = glGetUniformLocation(prog, "alpha");
+ 
++    initTransitionShaders();
++
+     g_pAnimationManager->createAnimation(0.f, opacity, g_pConfigManager->m_AnimationTree.getConfig("fadeIn"));
+ }
+ 
+@@ -348,6 +375,140 @@ void CRenderer::renderBorder(const CBox& box, const CGradientValueData& gradient
+ }
+ 
+ void CRenderer::renderTexture(const CBox& box, const CTexture& tex, float a, int rounding, std::optional<eTransform> tr) {
++    renderTextureInternal(box, tex, a, rounding, tr, fullVerts);
++}
++
++void CRenderer::renderTextureRegion(const CBox& box, const CTexture& tex, const CBox& src, float a) {
++    if (tex.m_vSize.x <= 0 || tex.m_vSize.y <= 0)
++        return;
++
++    const float L = src.x / tex.m_vSize.x, R = (src.x + src.w) / tex.m_vSize.x;
++    const float T = src.y / tex.m_vSize.y, B = (src.y + src.h) / tex.m_vSize.y;
++    const float TEXCOORDS[] = {R, T, L, T, R, B, L, B};
++    renderTextureInternal(box, tex, a, 0, {}, TEXCOORDS);
++}
++
++void CRenderer::initTransitionShaders() {
++    if (const auto PROG = createOptionalProgram(SPRITEVERTSRC, SPRITEFRAGSRC); PROG) {
++        spriteShader.program  = PROG;
++        spriteShader.proj     = glGetUniformLocation(PROG, "proj");
++        spriteShader.tex      = glGetUniformLocation(PROG, "tex");
++        spriteShader.prev     = glGetUniformLocation(PROG, "prev");
++        spriteShader.alpha    = glGetUniformLocation(PROG, "alpha");
++        spriteShader.pos      = glGetAttribLocation(PROG, "pos");
++        spriteShader.texcoord = glGetAttribLocation(PROG, "texcoord");
++        spriteShader.params   = glGetAttribLocation(PROG, "params");
++    }
++
++    if (const auto PROG = createOptionalProgram(IMAGETRANSITIONVERTSRC, IMAGETRANSITIONFRAGSRC); PROG) {
++        imageTransitionShader.program  = PROG;
++        imageTransitionShader.proj     = glGetUniformLocation(PROG, "proj");
++        imageTransitionShader.tex      = glGetUniformLocation(PROG, "tex");
++        imageTransitionShader.prev     = glGetUniformLocation(PROG, "prev");
++        imageTransitionShader.topLeft  = glGetUniformLocation(PROG, "topLeft");
++        imageTransitionShader.fullSize = glGetUniformLocation(PROG, "fullSize");
++        imageTransitionShader.hasPrev  = glGetUniformLocation(PROG, "hasPrev");
++        imageTransitionShader.radius   = glGetUniformLocation(PROG, "radius");
++        imageTransitionShader.push     = glGetUniformLocation(PROG, "push");
++        imageTransitionShader.alpha    = glGetUniformLocation(PROG, "alpha");
++        imageTransitionShader.pos      = glGetAttribLocation(PROG, "pos");
++        imageTransitionShader.progress = glGetAttribLocation(PROG, "progress");
++    }
++}
++
++bool CRenderer::transitionsSupported() const {
++    return spriteShader.program && imageTransitionShader.program;
++}
++
++void CRenderer::renderSprites(const std::vector<SSpriteVertex>& vertices, const CTexture& tex, const CTexture& prev, float a) {
++    if (!spriteShader.program || vertices.empty())
++        return;
++
++    glActiveTexture(GL_TEXTURE1);
++    glBindTexture(GL_TEXTURE_2D, prev.m_iTexID);
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, tex.m_iTexID);
++
++    glUseProgram(spriteShader.program);
++    Mat3x3 glMatrix = projection.copy().multiply(projMatrix);
++    glUniformMatrix3fv(spriteShader.proj, 1, GL_TRUE, glMatrix.getMatrix().data());
++    glUniform1i(spriteShader.tex, 0);
++    glUniform1i(spriteShader.prev, 1);
++    glUniform1f(spriteShader.alpha, a);
++
++    constexpr GLsizei STRIDE = sizeof(SSpriteVertex);
++    glVertexAttribPointer(spriteShader.pos, 2, GL_FLOAT, GL_FALSE, STRIDE, &vertices[0].x);
++    glVertexAttribPointer(spriteShader.texcoord, 4, GL_FLOAT, GL_FALSE, STRIDE, &vertices[0].u);
++    glVertexAttribPointer(spriteShader.params, 2, GL_FLOAT, GL_FALSE, STRIDE, &vertices[0].alpha);
++    for (const GLint attrib : {spriteShader.pos, spriteShader.texcoord, spriteShader.params}) {
++        glEnableVertexAttribArray(attrib);
++    }
++
++    glDrawArrays(GL_TRIANGLES, 0, vertices.size());
++
++    for (const GLint attrib : {spriteShader.pos, spriteShader.texcoord, spriteShader.params}) {
++        glDisableVertexAttribArray(attrib);
++    }
++
++    glActiveTexture(GL_TEXTURE1);
++    glBindTexture(GL_TEXTURE_2D, 0);
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, 0);
++}
++
++void CRenderer::renderImageTransition(const CBox& box, const CTexture& tex, const SImageTransition& transition, float a, std::optional<eTransform> tr) {
++    if (!imageTransitionShader.program || transition.progress.empty()) {
++        renderTexture(box, tex, a, transition.rounding, tr);
++        return;
++    }
++
++    const auto ROUNDEDBOX = box.copy().round();
++    Mat3x3     matrix     = projMatrix.projectBox(ROUNDEDBOX, tr.value_or(HYPRUTILS_TRANSFORM_FLIPPED_180), box.rot);
++    Mat3x3     glMatrix   = projection.copy().multiply(matrix);
++
++    glActiveTexture(GL_TEXTURE1);
++    glBindTexture(GL_TEXTURE_2D, transition.prev ? transition.prev->m_iTexID : 0);
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, tex.m_iTexID);
++
++    glUseProgram(imageTransitionShader.program);
++    glUniformMatrix3fv(imageTransitionShader.proj, 1, GL_TRUE, glMatrix.getMatrix().data());
++    glUniform1i(imageTransitionShader.tex, 0);
++    glUniform1i(imageTransitionShader.prev, 1);
++    glUniform2f(imageTransitionShader.topLeft, ROUNDEDBOX.x, ROUNDEDBOX.y);
++    glUniform2f(imageTransitionShader.fullSize, ROUNDEDBOX.w, ROUNDEDBOX.h);
++    glUniform1f(imageTransitionShader.radius, transition.rounding);
++    glUniform1f(imageTransitionShader.hasPrev, transition.prev ? 1.F : 0.F);
++    glUniform1f(imageTransitionShader.push, transition.push ? 1.F : 0.F);
++    glUniform1f(imageTransitionShader.alpha, a);
++
++    // x, y, progress for the upper and lower end of each column
++    std::vector<float> vertices;
++    const size_t       COLUMNS = std::max<size_t>(transition.progress.size(), 2);
++    for (size_t i = 0; i < COLUMNS; i++) {
++        const float X = (float)i / (COLUMNS - 1);
++        const float P = std::clamp(transition.progress[std::min(i, transition.progress.size() - 1)], 0.F, 1.F);
++        vertices.insert(vertices.end(), {X, 0.F, P, X, 1.F, P});
++    }
++
++    constexpr GLsizei STRIDE = 3 * sizeof(float);
++    glVertexAttribPointer(imageTransitionShader.pos, 2, GL_FLOAT, GL_FALSE, STRIDE, vertices.data());
++    glVertexAttribPointer(imageTransitionShader.progress, 1, GL_FLOAT, GL_FALSE, STRIDE, vertices.data() + 2);
++    glEnableVertexAttribArray(imageTransitionShader.pos);
++    glEnableVertexAttribArray(imageTransitionShader.progress);
++
++    glDrawArrays(GL_TRIANGLE_STRIP, 0, COLUMNS * 2);
++
++    glDisableVertexAttribArray(imageTransitionShader.pos);
++    glDisableVertexAttribArray(imageTransitionShader.progress);
++
++    for (const GLenum unit : {GL_TEXTURE1, GL_TEXTURE0}) {
++        glActiveTexture(unit);
++        glBindTexture(GL_TEXTURE_2D, 0);
++    }
++}
++
++void CRenderer::renderTextureInternal(const CBox& box, const CTexture& tex, float a, int rounding, std::optional<eTransform> tr, const float* texcoords) {
+     const auto ROUNDEDBOX = box.copy().round();
+     Mat3x3     matrix     = projMatrix.projectBox(ROUNDEDBOX, tr.value_or(HYPRUTILS_TRANSFORM_FLIPPED_180), box.rot);
+     Mat3x3     glMatrix   = projection.copy().multiply(matrix);
+@@ -375,7 +536,7 @@ void CRenderer::renderTexture(const CBox& box, const CTexture& tex, float a, int
+     glUniform1i(shader->applyTint, 0);
+ 
+     glVertexAttribPointer(shader->posAttrib, 2, GL_FLOAT, GL_FALSE, 0, fullVerts);
+-    glVertexAttribPointer(shader->texAttrib, 2, GL_FLOAT, GL_FALSE, 0, fullVerts);
++    glVertexAttribPointer(shader->texAttrib, 2, GL_FLOAT, GL_FALSE, 0, texcoords);
+ 
+     glEnableVertexAttribArray(shader->posAttrib);
+     glEnableVertexAttribArray(shader->texAttrib);
+diff --git a/src/renderer/Renderer.hpp b/src/renderer/Renderer.hpp
+index 2dc17e7..3a3cee5 100644
+--- a/src/renderer/Renderer.hpp
++++ b/src/renderer/Renderer.hpp
+@@ -47,6 +47,25 @@ class CRenderer {
+ 
+     void            renderRect(const CBox& box, const CHyprColor& col, int rounding = 0);
+     void            renderWavyProgress(const CBox& box, const SWavyProgressParams& params);
++    // A corner of a letter on its way, in pixels of the output. `prev` is what it looked like before.
++    struct SSpriteVertex {
++        float x, y, u, v, prevU, prevV, alpha, mix;
++    };
++
++    struct SImageTransition {
++        const CTexture*    prev = nullptr; // null if the image has no predecessor in this box
++        std::vector<float> progress = {1.F}; // from the left to the right edge, 0 to 1
++        bool               push     = false; // the new image pushes the old one down
++        int                rounding = 0;     // of the box, which stays in place
++    };
++
++    // Whether the driver took the shaders below. Contents change without a transition if not.
++    bool            transitionsSupported() const;
++    void            renderSprites(const std::vector<SSpriteVertex>& vertices, const CTexture& tex, const CTexture& prev, float a);
++    void            renderImageTransition(const CBox& box, const CTexture& tex, const SImageTransition& transition, float a, std::optional<eTransform> tr = {});
++    // `src` is the part of the texture to render, in its pixels
++    void            renderTextureRegion(const CBox& box, const CTexture& tex, const CBox& src, float a);
++
+     void            renderBorder(const CBox& box, const CGradientValueData& gradient, int thickness, int rounding = 0, float alpha = 1.0);
+     void            renderTexture(const CBox& box, const CTexture& tex, float a = 1.0, int rounding = 0, std::optional<eTransform> tr = {});
+     void renderTextureMix(const CBox& box, const CTexture& tex, const CTexture& tex2, float a = 1.0, float mixFactor = 0.0, int rounding = 0, std::optional<eTransform> tr = {});
+@@ -97,6 +116,35 @@ class CRenderer {
+         GLint  alpha        = -1;
+     } wavyShader;
+ 
++    struct {
++        GLuint program  = 0;
++        GLint  proj     = -1;
++        GLint  tex      = -1;
++        GLint  prev     = -1;
++        GLint  alpha    = -1;
++        GLint  pos      = -1;
++        GLint  texcoord = -1;
++        GLint  params   = -1;
++    } spriteShader;
++
++    struct {
++        GLuint program  = 0;
++        GLint  proj     = -1;
++        GLint  tex      = -1;
++        GLint  prev     = -1;
++        GLint  topLeft  = -1;
++        GLint  fullSize = -1;
++        GLint  hasPrev  = -1;
++        GLint  radius   = -1;
++        GLint  push     = -1;
++        GLint  alpha    = -1;
++        GLint  pos      = -1;
++        GLint  progress = -1;
++    } imageTransitionShader;
++
++    void               initTransitionShaders();
++    void               renderTextureInternal(const CBox& box, const CTexture& tex, float a, int rounding, std::optional<eTransform> tr, const float* texcoords);
++
+     Mat3x3             projMatrix = Mat3x3::identity();
+     Mat3x3             projection;
+ 
+diff --git a/src/renderer/Shaders.hpp b/src/renderer/Shaders.hpp
+index 3fbf945..8ddc52e 100644
+--- a/src/renderer/Shaders.hpp
++++ b/src/renderer/Shaders.hpp
+@@ -245,6 +245,82 @@ void main() {
+     gl_FragColor = outCol * alpha;
+ })#";
+ 
++// Letters of a text on their way, see Transition.hpp
++inline const std::string SPRITEVERTSRC = R"#(
++uniform mat3 proj;
++attribute vec2 pos;
++attribute vec4 texcoord;
++attribute vec2 params;
++varying vec4 v_texcoord;
++varying vec2 v_params;
++
++void main() {
++    gl_Position = vec4(proj * vec3(pos, 1.0), 1.0);
++    v_texcoord  = texcoord;
++    v_params    = params;
++})#";
++
++inline const std::string SPRITEFRAGSRC = R"#(
++precision highp float;
++varying vec4 v_texcoord; // now, before
++varying vec2 v_params;   // alpha, mix
++uniform sampler2D tex;
++uniform sampler2D prev;
++uniform float alpha;
++
++void main() {
++    gl_FragColor = mix(texture2D(prev, v_texcoord.zw), texture2D(tex, v_texcoord.xy), v_params.y) * v_params.x * alpha;
++})#";
++
++// An image that replaces another one
++inline const std::string IMAGETRANSITIONVERTSRC = R"#(
++uniform mat3 proj;
++attribute vec2 pos;
++attribute float progress;
++varying vec2 v_texcoord;
++varying float v_progress;
++
++void main() {
++    gl_Position = vec4(proj * vec3(pos, 1.0), 1.0);
++    v_texcoord  = pos;
++    v_progress  = progress;
++})#";
++
++inline const std::string IMAGETRANSITIONFRAGSRC = R"#(
++precision highp float;
++varying vec2 v_texcoord;
++varying float v_progress;
++uniform sampler2D tex;
++uniform sampler2D prev;
++uniform vec2 topLeft;
++uniform vec2 fullSize;
++uniform float radius;
++uniform float hasPrev;
++uniform float push;
++uniform float alpha;
++
++const float SOFT = 0.12; // of the edge between both images
++
++void main() {
++    vec4 color;
++    if (hasPrev < 0.5)
++        color = texture2D(tex, v_texcoord);
++    else if (push < 0.5)
++        color = mix(texture2D(prev, v_texcoord), texture2D(tex, v_texcoord), v_progress);
++    else {
++        // The new image comes down with its lower edge at v_progress, and blends into the old one there
++        float edge = mix(-SOFT, 1.0 + SOFT, v_progress);
++        vec4  next = texture2D(tex, vec2(v_texcoord.x, clamp(v_texcoord.y + 1.0 - v_progress, 0.0, 1.0)));
++        vec4  last = texture2D(prev, vec2(v_texcoord.x, clamp(v_texcoord.y - v_progress, 0.0, 1.0)));
++        color      = mix(next, last, smoothstep(edge - SOFT, edge + SOFT, v_texcoord.y));
++    }
++    if (radius > 0.0) {
++    )#" +
++    ROUNDED_SHADER_FUNC("color") + R"#(
++    }
++    gl_FragColor = color * alpha;
++})#";
++
+ inline const std::string TEXMIXFRAGSRCRGBA = R"#(
+ precision highp float;
+ varying vec2 v_texcoord; // is in 0-1
+diff --git a/src/renderer/Texture.cpp b/src/renderer/Texture.cpp
+index 796d146..ddd4645 100644
+--- a/src/renderer/Texture.cpp
++++ b/src/renderer/Texture.cpp
+@@ -1,4 +1,5 @@
+ #include "Texture.hpp"
++#include "resources/GlyphTextResource.hpp"
+ 
+ CTexture::CTexture() {
+     ; // naffin'
+diff --git a/src/renderer/Texture.hpp b/src/renderer/Texture.hpp
+index c2cab65..1efcf8f 100644
+--- a/src/renderer/Texture.hpp
++++ b/src/renderer/Texture.hpp
+@@ -1,8 +1,11 @@
+ #pragma once
+ 
+ #include <GLES3/gl32.h>
++#include "../defines.hpp"
+ #include "../helpers/Math.hpp"
+ 
++struct STextGlyphs;
++
+ enum TEXTURETYPE {
+     TEXTURE_INVALID,  // Invalid
+     TEXTURE_RGBA,     // 4 channels
+@@ -23,4 +26,7 @@ class CTexture {
+     bool        m_bAllocated = false;
+     GLuint      m_iTexID     = 0;
+     Vector2D    m_vSize;
++
++    // set for the texts of labels with a transition
++    ASP<const STextGlyphs> m_glyphs;
+ };
+\ No newline at end of file
+diff --git a/src/renderer/Transition.cpp b/src/renderer/Transition.cpp
+new file mode 100644
+index 0000000..28222cc
+--- /dev/null
++++ b/src/renderer/Transition.cpp
+@@ -0,0 +1,402 @@
++#include "Transition.hpp"
++
++#include "Renderer.hpp"
++#include "../config/ConfigManager.hpp"
++#include "../core/AnimationManager.hpp"
++#include "../helpers/Log.hpp"
++#include "resources/GlyphTextResource.hpp"
++#include <algorithm>
++#include <cmath>
++#include <map>
++
++constexpr size_t MAX_SPRITES    = 768; // letters that are visible at once, if a text changes again and again
++constexpr float  MAX_WAVE_STEPS = 18;  // a long text is not slower than one with so many letters
++
++using FloatMs = std::chrono::duration<float, std::milli>;
++
++static TransitionTime after(const TransitionTime& t, float ms) {
++    return t + std::chrono::duration_cast<std::chrono::steady_clock::duration>(FloatMs(ms));
++}
++
++eTransitionType parseTransitionType(const std::string& type) {
++    if (type == "fade")
++        return TRANSITION_FADE;
++    if (type == "wave")
++        return TRANSITION_WAVE;
++    if (!type.empty() && type != "none")
++        Log::logger->log(Log::ERR, "Unknown transition \"{}\", expected none, fade or wave", type);
++    return TRANSITION_NONE;
++}
++
++STransitionTiming STransitionTiming::get(const std::string& animation) {
++    static const auto ANIMATIONSENABLED = g_pConfigManager->getValue<Hyprlang::INT>("animations:enabled");
++
++    STransitionTiming timing;
++    const auto        CONFIG = g_pConfigManager->m_AnimationTree.getConfig(animation);
++    const auto        VALUES = CONFIG ? CONFIG->pValues.lock() : nullptr;
++    if (!*ANIMATIONSENABLED || !VALUES || !VALUES->internalEnabled)
++        return timing;
++
++    timing.ms    = std::clamp(VALUES->internalSpeed * 100.F, 0.F, 10000.F);
++    timing.curve = g_pAnimationManager->getBezier(VALUES->internalBezier);
++    return timing;
++}
++
++float STransitionTiming::ease(float t) const {
++    if (t <= 0)
++        return 0;
++    if (t >= 1 || !curve)
++        return 1;
++    return curve->getYForPoint(t);
++}
++
++//
++void CTransition::start(const std::string& animation, float extraMs) {
++    m_timing  = STransitionTiming::get(animation);
++    m_extraMs = extraMs;
++    m_start   = std::chrono::steady_clock::now();
++    m_active  = m_timing.ms > 0;
++}
++
++void CTransition::stop() {
++    m_active = false;
++}
++
++bool CTransition::active() {
++    if (m_active && std::chrono::steady_clock::now() >= after(m_start, m_timing.ms + m_extraMs))
++        m_active = false;
++    return m_active;
++}
++
++float CTransition::value() const {
++    return valueDelayed(0);
++}
++
++float CTransition::valueDelayed(float delayMs) const {
++    if (!m_active)
++        return 1;
++    return m_timing.ease((FloatMs(std::chrono::steady_clock::now() - m_start).count() - delayMs) / m_timing.ms);
++}
++
++float CTransition::durationMs() const {
++    return m_timing.ms;
++}
++
++//
++namespace {
++    struct SWord {
++        size_t   begin = 0, end = 0, line = 0;
++        uint64_t key   = 0;
++    };
++}
++
++static std::vector<SWord> splitWords(const STextGlyphs& text) {
++    std::vector<SWord> words;
++    for (size_t i = 0; i < text.cells.size(); i++) {
++        if (words.empty() || text.cells[i].word != text.cells[i - 1].word)
++            words.emplace_back(SWord{.begin = i, .end = i, .line = text.cells[i].line});
++        auto& w = words.back();
++        w.end   = i + 1;
++        w.key   = (w.key ^ text.cells[i].key) * 0x100000001b3ULL;
++    }
++    return words;
++}
++
++/*
++    Finds the letters of `to` that are already there in `from`. Only what a reader sees as
++    unchanged counts: whole words, and within numbers of the same form the digits that are
++    equal ("09:59" and "10:00" share the colon, "17:44" and "17:45" all but the last digit).
++    Two titles that happen to have an "e" in the same place share nothing.
++*/
++static std::vector<int> matchLetters(const STextGlyphs& from, const STextGlyphs& to) {
++    std::vector<int> match(to.cells.size(), -1);
++    const auto       A = splitWords(from), B = splitWords(to);
++    const size_t     N = A.size(), M = B.size();
++
++    // longest common subsequence of words, at most MAX_CELLS squared
++    std::vector<uint16_t> lcs((N + 1) * (M + 1), 0);
++    const auto            AT = [&](size_t i, size_t j) -> uint16_t& { return lcs[i * (M + 1) + j]; };
++    // The artist of one song is not the album of the next
++    const bool            SAMELINES = from.lines == to.lines;
++    const auto            SAME = [&](const SWord& a, const SWord& b) { return a.key == b.key && (!SAMELINES || a.line == b.line) && a.end - a.begin == b.end - b.begin; };
++    for (size_t i = N; i-- > 0;) {
++        for (size_t j = M; j-- > 0;) {
++            AT(i, j) = SAME(A[i], B[j]) ? AT(i + 1, j + 1) + 1 : std::max(AT(i + 1, j), AT(i, j + 1));
++        }
++    }
++
++    const auto MATCHNUMBER = [&](const SWord& a, const SWord& b) {
++        if (a.end - a.begin != b.end - b.begin)
++            return;
++        bool number = false;
++        for (size_t k = 0; k < a.end - a.begin; k++) {
++            const auto &X = from.cells[a.begin + k], &Y = to.cells[b.begin + k];
++            if (X.digit != Y.digit || (!X.digit && X.key != Y.key))
++                return;
++            number = number || X.digit;
++        }
++        for (size_t k = 0; number && k < a.end - a.begin; k++) {
++            if (from.cells[a.begin + k].key == to.cells[b.begin + k].key)
++                match[b.begin + k] = a.begin + k;
++        }
++    };
++
++    size_t i = 0, j = 0, gapA = 0, gapB = 0;
++    while (i <= N && j <= M) {
++        const bool END = i == N || j == M;
++        if (END || (SAME(A[i], B[j]) && AT(i, j) == AT(i + 1, j + 1) + 1)) {
++            // the words that were replaced since the last common one
++            const size_t ENDA = END ? N : i, ENDB = END ? M : j;
++            for (size_t a = gapA, b = gapB; a < ENDA && b < ENDB; a++, b++) {
++                MATCHNUMBER(A[a], B[b]);
++            }
++            if (END)
++                break;
++            for (size_t k = 0; k < A[i].end - A[i].begin; k++) {
++                match[B[j].begin + k] = A[i].begin + k;
++            }
++            gapA = ++i;
++            gapB = ++j;
++        } else if (AT(i + 1, j) >= AT(i, j + 1))
++            i++;
++        else
++            j++;
++    }
++
++    return match;
++}
++
++CTextTransition::SState CTextTransition::at(const SSprite& s, const TransitionTime& now) const {
++    const float T = m_timing.ms > 0 ? FloatMs(now - s.start).count() / m_timing.ms : 1.F;
++    const float E = m_timing.ease(T);
++    SState      state;
++    state.progress = std::clamp(E, 0.F, 1.F); // the curve may overshoot, colors must not
++    state.pos      = s.from + (s.to - s.from) * E;
++    state.alpha    = s.fromAlpha + (s.toAlpha - s.fromAlpha) * state.progress;
++    if (T >= 1)
++        state = {.pos = s.to, .alpha = s.toAlpha, .progress = 1};
++    return state;
++}
++
++void CTextTransition::start(const SText& from, const SText& to, const SStyle& style) {
++    const auto TIMING = STransitionTiming::get("labelTransition");
++    if (style.type == TRANSITION_NONE || TIMING.ms <= 0 || !from.glyphs || !to.glyphs || !from.texture || !to.texture || !g_pRenderer->transitionsSupported()) {
++        stop();
++        return;
++    }
++
++    const auto NOW     = std::chrono::steady_clock::now();
++    const bool RUNNING = active();
++    const auto DOWN    = Vector2D{0.0, style.type == TRANSITION_WAVE ? -style.distance * std::max(from.glyphs->em, to.glyphs->em) : 0.0};
++
++    // Where the old text is right now
++    std::vector<SState> oldState(from.glyphs->cells.size());
++    std::vector<int>    oldSprite(from.glyphs->cells.size(), -1);
++    std::vector<SSprite> next;
++
++    const auto           PLACE = [](const SText& text, const STextGlyphs::SCell& cell) { return text.pos + Vector2D{cell.pos.x, -cell.pos.y}; };
++
++    if (RUNNING) {
++        for (size_t i = 0; i < m_sprites.size(); i++) {
++            const auto& S = m_sprites[i];
++            if (S.cell >= 0 && (size_t)S.cell < oldState.size()) {
++                oldState[S.cell]  = at(S, NOW);
++                oldSprite[S.cell] = i;
++            } else if (S.cell < 0 && at(S, NOW).alpha > 0) {
++                next.emplace_back(S); // already on its way out
++            }
++        }
++    }
++
++    const bool FROMSTILL = !RUNNING;
++    for (size_t i = 0; i < oldState.size() && FROMSTILL; i++) {
++        oldState[i] = {.pos = PLACE(from, from.glyphs->cells[i]), .alpha = 1, .progress = 1};
++    }
++
++    m_timing = TIMING;
++
++    const auto WHOLE = [](const SText& text) { return CBox{{}, text.glyphs->textSize}; };
++
++    if (!from.glyphs->complete || !to.glyphs->complete) {
++        // too long for letters
++        next.clear();
++        next.emplace_back(SSprite{.texture = from.texture, .src = WHOLE(from), .from = from.pos, .to = from.pos, .fromAlpha = 1, .toAlpha = 0, .start = NOW});
++        next.emplace_back(SSprite{.texture = to.texture, .src = WHOLE(to), .from = to.pos, .to = to.pos, .fromAlpha = 0, .toAlpha = 1, .start = NOW});
++        m_sprites = std::move(next);
++        m_start   = NOW;
++        m_end     = after(NOW, m_timing.ms);
++        return;
++    }
++
++    const auto        MATCH = matchLetters(*from.glyphs, *to.glyphs);
++    std::vector<bool> kept(from.glyphs->cells.size(), false);
++    for (const int m : MATCH) {
++        if (m >= 0)
++            kept[m] = true;
++    }
++
++    // The wave runs through the text in reading direction. Both texts share it by position rather
++    // than by index, since a letter is pushed out by the one that comes in above it.
++    const bool   RTL     = to.glyphs->cells.empty() ? from.glyphs->rtl : to.glyphs->rtl;
++    const auto   ALONG   = [RTL](const SText& text, const STextGlyphs::SCell& cell) { return (RTL ? -1.0 : 1.0) * (text.pos.x + cell.penX); };
++    const auto   ADVANCE = [](const SText& text) { return text.glyphs->textSize.x / std::max<size_t>(1, text.glyphs->cells.size()); };
++    const double LETTER  = std::max({1.0, from.glyphs->cells.empty() ? 0.0 : ADVANCE(from), to.glyphs->cells.empty() ? 0.0 : ADVANCE(to)});
++
++    double       first = INFINITY, last = -INFINITY;
++    for (size_t i = 0; i < kept.size(); i++) {
++        if (!kept[i]) {
++            first = std::min(first, ALONG(from, from.glyphs->cells[i]));
++            last  = std::max(last, ALONG(from, from.glyphs->cells[i]));
++        }
++    }
++    for (size_t i = 0; i < MATCH.size(); i++) {
++        if (MATCH[i] < 0) {
++            first = std::min(first, ALONG(to, to.glyphs->cells[i]));
++            last  = std::max(last, ALONG(to, to.glyphs->cells[i]));
++        }
++    }
++    const double STEPS     = last > first ? (last - first) / LETTER : 0.0;
++    const float  STAGGER   = style.type == TRANSITION_WAVE ? style.staggerMs * std::min(1.0, MAX_WAVE_STEPS / std::max(STEPS, 1.0)) : 0.F;
++    const auto   DELAYED   = [&](double along) {
++        return after(NOW, std::isfinite(first) ? std::clamp((along - first) / LETTER, 0.0, std::max(STEPS, 0.0)) * STAGGER : 0.0);
++    };
++
++    // The old letters go
++    for (size_t i = 0; i < kept.size(); i++) {
++        const auto& CELL = from.glyphs->cells[i];
++        if (kept[i] || oldState[i].alpha <= 0)
++            continue;
++        SSprite s;
++        if (oldSprite[i] >= 0)
++            s = m_sprites[oldSprite[i]];
++        else {
++            s.texture = from.texture;
++            s.src     = CELL.src;
++        }
++        if (oldState[i].progress > 0.5F)
++            s.prevTexture = nullptr;
++        else if (s.prevTexture) {
++            s.texture     = s.prevTexture;
++            s.src         = s.prevSrc;
++            s.prevTexture = nullptr;
++        }
++        s.from      = oldState[i].pos;
++        s.to        = PLACE(from, CELL) + DOWN;
++        s.fromAlpha = oldState[i].alpha;
++        s.toAlpha   = 0;
++        s.start     = RUNNING && oldState[i].alpha < 1 ? NOW : DELAYED(ALONG(from, CELL));
++        s.cell      = -1;
++        next.emplace_back(std::move(s));
++    }
++
++    if (next.size() + MATCH.size() > MAX_SPRITES)
++        next.erase(next.begin(), next.begin() + std::min(next.size(), next.size() + MATCH.size() - MAX_SPRITES));
++
++    // The new ones come, or move to their new place
++    for (size_t i = 0; i < MATCH.size(); i++) {
++        const auto& CELL = to.glyphs->cells[i];
++        SSprite     s;
++        s.texture = to.texture;
++        s.src     = CELL.src;
++        s.to      = PLACE(to, CELL);
++        s.toAlpha = 1;
++        s.cell    = i;
++        s.start   = DELAYED(ALONG(to, CELL));
++
++        if (MATCH[i] >= 0) {
++            const auto& OLD   = from.glyphs->cells[MATCH[i]];
++            const auto& STATE = oldState[MATCH[i]];
++            // The pictures of a letter differ by the fraction of a pixel where it starts
++            s.from      = STATE.pos + Vector2D{(OLD.penX - OLD.pos.x) - (CELL.penX - CELL.pos.x), 0.0};
++            s.fromAlpha = STATE.alpha;
++            if (OLD.colorKey != CELL.colorKey) {
++                s.prevTexture = from.texture;
++                s.prevSrc     = OLD.src;
++            }
++            if (RUNNING) {
++                s.start = NOW;
++                // Still on its way to the same place and color: let it finish
++                const auto& BEFORE = m_sprites[oldSprite[MATCH[i]]];
++                if (OLD.colorKey == CELL.colorKey && std::abs(BEFORE.to.x - s.to.x) < 1 && std::abs(BEFORE.to.y - s.to.y) < 1) {
++                    s.prevTexture = BEFORE.prevTexture;
++                    s.prevSrc     = BEFORE.prevSrc;
++                    s.from        = BEFORE.from;
++                    s.fromAlpha   = BEFORE.fromAlpha;
++                    s.start       = BEFORE.start;
++                }
++            }
++        } else {
++            s.from      = s.to - DOWN;
++            s.fromAlpha = 0;
++        }
++        next.emplace_back(std::move(s));
++    }
++
++    m_sprites = std::move(next);
++    m_start   = NOW;
++    m_end     = NOW;
++    for (const auto& s : m_sprites) {
++        m_end = std::max(m_end, after(s.start, m_timing.ms));
++    }
++}
++
++void CTextTransition::stop() {
++    m_sprites.clear();
++}
++
++bool CTextTransition::active() {
++    if (!m_sprites.empty() && std::chrono::steady_clock::now() >= m_end)
++        stop();
++    return !m_sprites.empty();
++}
++
++float CTextTransition::progress() const {
++    const float TOTAL = FloatMs(m_end - m_start).count();
++    return TOTAL > 0 ? std::clamp(FloatMs(std::chrono::steady_clock::now() - m_start).count() / TOTAL, 0.F, 1.F) : 1.F;
++}
++
++void CTextTransition::draw(float alpha) {
++    const auto                                                     NOW = std::chrono::steady_clock::now();
++    std::vector<CRenderer::SSpriteVertex>                          vertices;
++    const CTexture *                                               texture = nullptr, *prev = nullptr;
++
++    const auto FLUSH = [&]() {
++        if (!vertices.empty())
++            g_pRenderer->renderSprites(vertices, *texture, prev ? *prev : *texture, alpha);
++        vertices.clear();
++    };
++
++    for (const auto& s : m_sprites) {
++        const auto STATE = at(s, NOW);
++        if (STATE.alpha <= 0.002F)
++            continue;
++
++        if (s.texture.get() != texture || s.prevTexture.get() != prev) {
++            FLUSH();
++            texture = s.texture.get();
++            prev    = s.prevTexture.get();
++        }
++
++        const Vector2D SIZE = texture->m_vSize, PREVSIZE = prev ? prev->m_vSize : SIZE;
++        const Vector2D PREVPOS = prev ? s.prevSrc.pos() : s.src.pos();
++        const auto     VERTEX = [&](double x, double y) {
++            vertices.emplace_back(CRenderer::SSpriteVertex{
++                    .x     = (float)(STATE.pos.x + x),
++                    .y     = (float)(STATE.pos.y - y),
++                    .u     = (float)((s.src.x + x) / SIZE.x),
++                    .v     = (float)((s.src.y + y) / SIZE.y),
++                    .prevU = (float)((PREVPOS.x + x) / PREVSIZE.x),
++                    .prevV = (float)((PREVPOS.y + y) / PREVSIZE.y),
++                    .alpha = STATE.alpha,
++                    .mix   = prev ? STATE.progress : 1.F,
++            });
++        };
++        VERTEX(0, 0);
++        VERTEX(s.src.w, 0);
++        VERTEX(0, s.src.h);
++        VERTEX(0, s.src.h);
++        VERTEX(s.src.w, 0);
++        VERTEX(s.src.w, s.src.h);
++    }
++    FLUSH();
++}
+diff --git a/src/renderer/Transition.hpp b/src/renderer/Transition.hpp
+new file mode 100644
+index 0000000..a365aad
+--- /dev/null
++++ b/src/renderer/Transition.hpp
+@@ -0,0 +1,105 @@
++#pragma once
++
++#include "../defines.hpp"
++#include "../helpers/Math.hpp"
++#include "Texture.hpp"
++#include <chrono>
++#include <hyprutils/animation/BezierCurve.hpp>
++#include <string>
++#include <vector>
++
++struct STextGlyphs;
++
++/*
++    What a widget does when its content changes, set with its `transition` option:
++
++    none  the new content replaces the old one
++    fade  the old content fades into the new one
++    wave  the new content comes in from the top and pushes the old one down and out,
++          from left to right, so that each letter is a little ahead of the next
++
++    Speed and curve come from `animation = labelTransition, …` and `imageTransition`.
++    Nothing here runs or draws while no transition is active.
++*/
++enum eTransitionType : uint8_t {
++    TRANSITION_NONE = 0,
++    TRANSITION_FADE,
++    TRANSITION_WAVE,
++};
++
++eTransitionType parseTransitionType(const std::string& type);
++
++struct STransitionTiming {
++    float                                               ms = 0; // 0 if animations are disabled
++    SP<Hyprutils::Animation::CBezierCurve>              curve;
++
++    static STransitionTiming                            get(const std::string& animation);
++
++    // The position on the curve, exactly 1 at the end
++    float ease(float t) const;
++};
++
++using TransitionTime = std::chrono::steady_clock::time_point;
++
++// One run of a transition, for things that change as a whole
++class CTransition {
++  public:
++    void  start(const std::string& animation, float extraMs = 0);
++    void  stop();
++    bool  active();
++    float value() const;                    // eased
++    float valueDelayed(float delayMs) const; // eased, for a part that starts later
++    float durationMs() const;
++
++  private:
++    STransitionTiming m_timing;
++    TransitionTime    m_start;
++    float             m_extraMs = 0;
++    bool              m_active  = false;
++};
++
++// Turns one text into another, letter by letter
++class CTextTransition {
++  public:
++    struct SText {
++        ASP<CTexture>          texture;
++        ASP<const STextGlyphs> glyphs;
++        Vector2D               pos; // top left corner on the output, y points up
++    };
++
++    struct SStyle {
++        eTransitionType type      = TRANSITION_NONE;
++        float           staggerMs = 0; // between a letter and the next one
++        float           distance  = 0; // how far letters move, in em
++    };
++
++    // May be called while a transition is running, which then continues from what is visible
++    void  start(const SText& from, const SText& to, const SStyle& style);
++    void  stop();
++    bool  active();
++    void  draw(float alpha);
++    // of the whole text, for its shadow
++    float progress() const;
++
++  private:
++    struct SSprite {
++        ASP<CTexture>  texture, prevTexture;   // the latter if its color changes on the way
++        CBox           src, prevSrc;
++        Vector2D       from, to;               // top left corner on the output, y points up
++        float          fromAlpha = 0, toAlpha = 0;
++        TransitionTime start;
++        int            cell = -1;              // in the text that is coming in, -1 if on the way out
++    };
++
++    struct SState {
++        Vector2D pos;
++        float    alpha    = 0;
++        float    progress = 0;
++    };
++
++    SState               at(const SSprite& sprite, const TransitionTime& now) const;
++
++    std::vector<SSprite> m_sprites;
++    STransitionTiming    m_timing;
++    TransitionTime       m_start, m_end;
++};
+diff --git a/src/renderer/resources/GlyphTextResource.cpp b/src/renderer/resources/GlyphTextResource.cpp
+new file mode 100644
+index 0000000..f451a7b
+--- /dev/null
++++ b/src/renderer/resources/GlyphTextResource.cpp
+@@ -0,0 +1,335 @@
++#include "GlyphTextResource.hpp"
++
++#include "../../config/ConfigManager.hpp"
++#include "../../helpers/Color.hpp"
++#include "../../helpers/MiscFunctions.hpp"
++#include <algorithm>
++#include <cmath>
++#include <functional>
++#include <pango/pangocairo.h>
++#include <string_view>
++
++using namespace Hyprgraphics;
++
++constexpr size_t MAX_BYTES   = 16384; // of text, including markup
++constexpr size_t MAX_CELLS   = 256;   // more letters than that fade as a whole
++constexpr int    MAX_WIDTH   = 8192;  // of the text, below the texture size limit of any GPU
++constexpr int    MAX_HEIGHT  = 4096;
++constexpr int    ATLAS_WIDTH = 2048;  // letters wrap at this width, unless the text is wider
++constexpr int    CELL_GAP    = 2;     // so that no neighbor bleeds in with linear filtering
++
++static uint64_t combine(uint64_t seed, uint64_t v) {
++    return seed ^ (v + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2));
++}
++
++namespace {
++    // A letter while it is laid out. The font belongs to the layout.
++    struct SLetter {
++        PangoFont*       font   = nullptr;
++        PangoGlyphInfo*  glyphs = nullptr;
++        int              count  = 0;
++        double           x = 0, y = 0; // origin on the baseline, in pixels
++        CHyprColor       color;
++        STextGlyphs::SCell cell;
++    };
++}
++
++CGlyphTextResource::CGlyphTextResource(CTextResource::STextResourceData&& data, const SOptions& options) : m_data(std::move(data)), m_options(options) {
++    ;
++}
++
++// Collects the letters of a run in reading order
++static void collectRun(PangoLayoutIter* iter, PangoLayoutRun* run, const char* text, const Vector2D& origin, const CHyprColor& baseColor, size_t& word, size_t line, std::vector<SLetter>& out,
++                       bool& tooMany) {
++    PangoFont* font = run->item->analysis.font;
++    if (!font)
++        return;
++
++    CHyprColor color = baseColor;
++    for (GSList* l = run->item->analysis.extra_attrs; l; l = l->next) {
++        const auto* ATTR = (PangoAttribute*)l->data;
++        if (ATTR->klass->type == PANGO_ATTR_FOREGROUND) {
++            const auto& C = ((PangoAttrColor*)ATTR)->color;
++            color         = CHyprColor(C.red / 65535.F, C.green / 65535.F, C.blue / 65535.F, color.a);
++        } else if (ATTR->klass->type == PANGO_ATTR_FOREGROUND_ALPHA)
++            color.a = ((PangoAttrInt*)ATTR)->value / 65535.F;
++    }
++
++    PangoFontDescription* desc     = pango_font_describe_with_absolute_size(font);
++    const uint64_t        FONTHASH = pango_font_description_hash(desc);
++    pango_font_description_free(desc);
++
++    PangoRectangle runLogical;
++    pango_layout_iter_get_run_extents(iter, nullptr, &runLogical);
++    const int            BASELINE = pango_layout_iter_get_baseline(iter) - run->y_offset;
++
++    PangoGlyphItemIter   it;
++    for (gboolean ok = pango_glyph_item_iter_init_start(&it, run, text); ok; ok = pango_glyph_item_iter_next_cluster(&it)) {
++        // end_glyph is exclusive, and before start_glyph if the run goes right to left
++        const int FIRST = it.start_glyph < it.end_glyph ? it.start_glyph : it.end_glyph + 1;
++        const int LAST  = it.start_glyph < it.end_glyph ? it.end_glyph : it.start_glyph + 1;
++        if (FIRST < 0 || LAST > run->glyphs->num_glyphs || FIRST >= LAST)
++            continue;
++
++        const gunichar CH = g_utf8_get_char_validated(text + it.start_index, -1);
++        if (CH == (gunichar)-1 || CH == (gunichar)-2 || g_unichar_isspace(CH)) {
++            word++;
++            continue;
++        }
++
++        // Its own word, so that "Weeknd" stays when it becomes "Weeknd, Grande"
++        const bool SEPARATOR = g_unichar_ispunct(CH) && CH != '\'' && CH != 0x2019 && CH != '-';
++
++        if (out.size() >= MAX_CELLS) {
++            tooMany = true;
++            return;
++        }
++
++        int before = 0;
++        for (int i = 0; i < FIRST; i++) {
++            before += run->glyphs->glyphs[i].geometry.width;
++        }
++
++        SLetter letter;
++        letter.font   = font;
++        letter.color  = color;
++        letter.glyphs = &run->glyphs->glyphs[FIRST];
++        letter.count  = LAST - FIRST;
++
++        PangoGlyphString glyphs{.num_glyphs = letter.count, .glyphs = letter.glyphs, .log_clusters = &run->glyphs->log_clusters[FIRST], .space = 0};
++        PangoRectangle   ink;
++        pango_glyph_string_extents(&glyphs, font, &ink, nullptr);
++        if (ink.width <= 0 || ink.height <= 0)
++            continue;
++
++        letter.x = (double)(runLogical.x + before) / PANGO_SCALE - origin.x;
++        letter.y = (double)BASELINE / PANGO_SCALE - origin.y;
++
++        // whole pixels, so that the letter looks the same as in the whole text
++        const double X0 = std::floor(letter.x + (double)ink.x / PANGO_SCALE) - 1;
++        const double Y0 = std::floor(letter.y + (double)ink.y / PANGO_SCALE) - 1;
++        const double X1 = std::ceil(letter.x + (double)(ink.x + ink.width) / PANGO_SCALE) + 1;
++        const double Y1 = std::ceil(letter.y + (double)(ink.y + ink.height) / PANGO_SCALE) + 1;
++
++        uint64_t     key = FONTHASH;
++        for (int i = 0; i < letter.count; i++) {
++            key = combine(key, letter.glyphs[i].glyph);
++        }
++
++        letter.cell = {
++            .src      = {0, 0, X1 - X0, Y1 - Y0},
++            .pos      = {X0, Y0},
++            .penX     = letter.x,
++            .key      = key,
++            .colorKey = combine(color.getAsHex(), 1),
++            .word     = SEPARATOR ? ++word : word,
++            .line     = line,
++            .digit    = (bool)g_unichar_isdigit(CH),
++        };
++        if (SEPARATOR)
++            word++;
++        out.emplace_back(letter);
++    }
++}
++
++// Finds a place for each letter below the text and returns the height that is needed
++static int placeLetters(std::vector<SLetter>& letters, int width, int top) {
++    int x = 0, y = top + CELL_GAP, rowHeight = 0;
++    for (auto& l : letters) {
++        const int W = l.cell.src.w, H = l.cell.src.h;
++        if (x > 0 && x + W > width) {
++            x = 0;
++            y += rowHeight + CELL_GAP;
++            rowHeight = 0;
++        }
++        l.cell.src.x = x;
++        l.cell.src.y = y;
++        x += W + CELL_GAP;
++        rowHeight = std::max(rowHeight, H);
++    }
++    return y + rowHeight;
++}
++
++// Not with pango_cairo_show_glyph_string(), which draws with the alpha of the last run of the last layout
++static void drawLetter(cairo_t* cairo, const SLetter& letter, const Vector2D& origin) {
++    std::vector<cairo_glyph_t> glyphs;
++    double                     x = origin.x;
++    for (int i = 0; i < letter.count; i++) {
++        const auto& G = letter.glyphs[i];
++        if (G.glyph & PANGO_GLYPH_UNKNOWN_FLAG) {
++            // the box with a code for a character that no font has
++            int              cluster = 0;
++            PangoGlyphString box{.num_glyphs = 1, .glyphs = &letter.glyphs[i], .log_clusters = &cluster, .space = 0};
++            cairo_move_to(cairo, x, origin.y);
++            pango_cairo_show_glyph_string(cairo, letter.font, &box);
++        } else if (G.glyph != PANGO_GLYPH_EMPTY)
++            glyphs.emplace_back(cairo_glyph_t{.index = G.glyph, .x = x + (double)G.geometry.x_offset / PANGO_SCALE, .y = origin.y + (double)G.geometry.y_offset / PANGO_SCALE});
++        x += (double)G.geometry.width / PANGO_SCALE;
++    }
++
++    auto* scaledFont = PANGO_IS_CAIRO_FONT(letter.font) ? pango_cairo_font_get_scaled_font(PANGO_CAIRO_FONT(letter.font)) : nullptr;
++    if (!scaledFont || glyphs.empty())
++        return;
++    cairo_set_scaled_font(cairo, scaledFont);
++    cairo_show_glyphs(cairo, glyphs.data(), glyphs.size());
++}
++
++void CGlyphTextResource::render() {
++    static const auto TRIM = g_pConfigManager->getValue<Hyprlang::INT>("general:text_trim");
++
++    m_glyphs = makeAtomicShared<STextGlyphs>();
++
++    std::string text = m_options.cmd ? spawnSync(m_data.text) : m_data.text;
++
++    if (m_options.cmd && *TRIM) {
++        text.erase(0, text.find_first_not_of(" \n\r\t"));
++        text.erase(text.find_last_not_of(" \n\r\t") + 1);
++    }
++
++    if (text.size() > MAX_BYTES)
++        text.resize(MAX_BYTES);
++
++    if (!g_utf8_validate(text.c_str(), text.size(), nullptr)) {
++        char* valid = g_utf8_make_valid(text.c_str(), text.size());
++        text        = valid;
++        g_free(valid);
++    }
++
++    const auto RGB = m_data.color.asRgb();
++    const auto COLOR = CHyprColor(RGB.r, RGB.g, RGB.b, 1.F);
++
++    uint64_t   key = std::hash<std::string>{}(text);
++    for (const uint64_t v : {(uint64_t)std::hash<std::string>{}(m_data.font), (uint64_t)m_data.fontSize, (uint64_t)COLOR.getAsHex(), (uint64_t)m_data.align,
++                             (uint64_t)m_options.maxWidth}) {
++        key = combine(key, v);
++    }
++    key            = key == 0 ? 1 : key; // 0 stands for no text yet
++    m_glyphs->key  = key;
++
++    if (key == m_options.knownKey) {
++        m_glyphs->unchanged  = true;
++        m_asset.cairoSurface = makeShared<CCairoSurface>(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1));
++        m_asset.pixelSize    = {1, 1};
++        return;
++    }
++
++    // Layout, the same as in Hyprgraphics::CTextResource
++    cairo_surface_t*      measureSurface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
++    cairo_t*              measure        = cairo_create(measureSurface);
++    PangoLayout*          layout         = pango_cairo_create_layout(measure);
++
++    PangoFontDescription* fontDesc = pango_font_description_from_string(m_data.font.c_str());
++    pango_font_description_set_size(fontDesc, m_data.fontSize * PANGO_SCALE);
++    pango_font_description_set_weight(fontDesc, static_cast<PangoWeight>(m_data.weight));
++    pango_font_description_set_style(fontDesc, m_data.italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
++    pango_layout_set_font_description(layout, fontDesc);
++    pango_font_description_free(fontDesc);
++
++    cairo_font_options_t* fontOptions = cairo_font_options_create();
++    cairo_font_options_set_antialias(fontOptions, m_data.antialias);
++    cairo_font_options_set_hint_style(fontOptions, m_data.hintStyle);
++    pango_cairo_context_set_font_options(pango_layout_get_context(layout), fontOptions);
++    cairo_font_options_destroy(fontOptions);
++
++    pango_layout_set_alignment(layout,
++                               m_data.align == CTextResource::TEXT_ALIGN_CENTER    ? PANGO_ALIGN_CENTER :
++                                   m_data.align == CTextResource::TEXT_ALIGN_RIGHT ? PANGO_ALIGN_RIGHT :
++                                                                                     PANGO_ALIGN_LEFT);
++
++    PangoAttrList* attrs  = nullptr;
++    char*          plain  = nullptr;
++    GError*        gError = nullptr;
++    if (pango_parse_markup(text.c_str(), -1, 0, &attrs, &plain, nullptr, &gError)) {
++        pango_layout_set_text(layout, plain, -1);
++        g_free(plain);
++        pango_layout_set_attributes(layout, attrs);
++        pango_attr_list_unref(attrs);
++    } else {
++        g_error_free(gError);
++        pango_layout_set_text(layout, text.c_str(), -1);
++    }
++
++    PangoRectangle logical;
++    pango_layout_get_pixel_extents(layout, nullptr, &logical);
++
++    const int MAXWIDTH = m_options.maxWidth > 0 ? std::min(m_options.maxWidth, MAX_WIDTH) : MAX_WIDTH;
++    if (logical.width > MAXWIDTH) {
++        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
++        pango_layout_set_width(layout, MAXWIDTH * PANGO_SCALE);
++        pango_layout_get_pixel_extents(layout, nullptr, &logical);
++    }
++
++    const int            WIDTH  = std::clamp(logical.width, 1, MAX_WIDTH);
++    const int            HEIGHT = std::clamp(logical.height, 1, MAX_HEIGHT);
++    const Vector2D       ORIGIN = {(double)logical.x, (double)logical.y};
++
++    std::vector<SLetter> letters;
++    bool                 tooMany = !m_options.letters;
++
++    if (m_options.letters) {
++        const char*      TEXT = pango_layout_get_text(layout);
++        size_t           word = 0, line = 0;
++        PangoLayoutIter* iter = pango_layout_get_iter(layout);
++        do {
++            if (auto* run = pango_layout_iter_get_run(iter); run)
++                collectRun(iter, run, TEXT, ORIGIN, COLOR, word, line, letters, tooMany);
++            else { // the end of a line
++                word++;
++                line++;
++            }
++        } while (!tooMany && pango_layout_iter_next_run(iter));
++        pango_layout_iter_free(iter);
++
++        auto* LINE = pango_layout_get_line_readonly(layout, 0);
++        m_glyphs->rtl    = LINE && pango_layout_line_get_resolved_direction(LINE) == PANGO_DIRECTION_RTL;
++    }
++
++    int surfaceWidth = WIDTH, surfaceHeight = HEIGHT;
++    if (!tooMany && !letters.empty()) {
++        for (const auto& l : letters) {
++            surfaceWidth = std::max(surfaceWidth, (int)l.cell.src.w);
++        }
++        surfaceWidth = std::max(surfaceWidth, std::min(ATLAS_WIDTH, WIDTH * 2));
++        surfaceHeight = placeLetters(letters, surfaceWidth, HEIGHT);
++        if (surfaceWidth > MAX_WIDTH || surfaceHeight > 2 * MAX_HEIGHT) {
++            tooMany       = true;
++            surfaceWidth  = WIDTH;
++            surfaceHeight = HEIGHT;
++        }
++    }
++
++    m_asset.cairoSurface = makeShared<CCairoSurface>(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, surfaceWidth, surfaceHeight));
++    m_asset.pixelSize    = {surfaceWidth, surfaceHeight};
++    cairo_t* cairo       = cairo_create(m_asset.cairoSurface->cairo());
++
++    cairo_save(cairo);
++    cairo_rectangle(cairo, 0, 0, WIDTH, HEIGHT);
++    cairo_clip(cairo);
++    cairo_set_source_rgba(cairo, RGB.r, RGB.g, RGB.b, 1.F);
++    cairo_move_to(cairo, -ORIGIN.x, -ORIGIN.y);
++    pango_cairo_show_layout(cairo, layout);
++    cairo_restore(cairo);
++
++    if (!tooMany) {
++        for (auto& l : letters) {
++            cairo_save(cairo);
++            cairo_rectangle(cairo, l.cell.src.x, l.cell.src.y, l.cell.src.w, l.cell.src.h);
++            cairo_clip(cairo);
++            cairo_set_source_rgba(cairo, l.color.r, l.color.g, l.color.b, l.color.a);
++            drawLetter(cairo, l, Vector2D{l.x, l.y} - l.cell.pos + l.cell.src.pos());
++            cairo_restore(cairo);
++            m_glyphs->cells.emplace_back(l.cell);
++        }
++    }
++
++    cairo_surface_flush(m_asset.cairoSurface->cairo());
++    cairo_destroy(cairo);
++    m_glyphs->complete = !tooMany;
++    m_glyphs->textSize = {(double)WIDTH, (double)HEIGHT};
++    m_glyphs->lines    = pango_layout_get_line_count(layout);
++    m_glyphs->em       = m_data.fontSize * 96.0 / 72.0;
++
++    g_object_unref(layout);
++    cairo_destroy(measure);
++    cairo_surface_destroy(measureSurface);
++}
+diff --git a/src/renderer/resources/GlyphTextResource.hpp b/src/renderer/resources/GlyphTextResource.hpp
+new file mode 100644
+index 0000000..5273d50
+--- /dev/null
++++ b/src/renderer/resources/GlyphTextResource.hpp
+@@ -0,0 +1,57 @@
++#pragma once
++
++#include "../../defines.hpp"
++#include "../../helpers/Math.hpp"
++#include <hyprgraphics/resource/resources/AsyncResource.hpp>
++#include <hyprgraphics/resource/resources/TextResource.hpp>
++#include <cstdint>
++#include <vector>
++
++// Where a text's letters are, so that CTextTransition can move them one by one.
++// A "letter" is a glyph cluster: whatever the font draws as one unit, such as an
++// emoji sequence, a ligature or a base character with its combining marks.
++struct STextGlyphs {
++    struct SCell {
++        CBox     src;             // its picture in the texture, below the whole text
++        Vector2D pos;             // top left corner of that picture in the text
++        double   penX     = 0;    // where the letter starts in the text
++        uint64_t key      = 0;    // equal if two letters look the same, apart from their color
++        uint64_t colorKey = 0;
++        size_t   word     = 0;
++        size_t   line     = 0;
++        bool     digit    = false;
++    };
++
++    std::vector<SCell> cells; // in reading order, without whitespace
++    Vector2D           textSize;
++    double             em        = 0;
++    size_t             lines     = 1;
++    uint64_t           key       = 0;     // of everything that has an influence on the picture
++    bool               unchanged = false; // still the text of `knownKey`, nothing was rendered
++    bool               complete  = false; // false if the text is too long to be animated by letter
++    bool               rtl       = false;
++};
++
++// Renders the same picture as Hyprgraphics::CTextResource, followed by one picture
++// for each letter. Everything is bounded, since the text can come from anywhere
++// (e.g. the title of a song), and runs on the thread of the resource gatherer.
++class CGlyphTextResource : public Hyprgraphics::IAsyncResource {
++  public:
++    struct SOptions {
++        bool     cmd      = false; // the text is a command that prints the real one
++        int      maxWidth = 0;     // in pixels, longer lines end with an ellipsis
++        uint64_t knownKey = 0;     // do nothing if the text turns out to be this one
++        bool     letters  = true;  // false if only the whole text is needed
++    };
++
++    CGlyphTextResource(Hyprgraphics::CTextResource::STextResourceData&& data, const SOptions& options);
++    virtual ~CGlyphTextResource() = default;
++
++    virtual void       render();
++
++    ASP<STextGlyphs>   m_glyphs;
++
++  private:
++    Hyprgraphics::CTextResource::STextResourceData m_data;
++    SOptions                                       m_options;
++};
+diff --git a/src/renderer/widgets/Image.cpp b/src/renderer/widgets/Image.cpp
+index 89e59f2..32537cf 100644
+--- a/src/renderer/widgets/Image.cpp
++++ b/src/renderer/widgets/Image.cpp
+@@ -11,6 +11,10 @@
+ #include <hyprlang.hpp>
+ #include <hyprutils/math/Vector2D.hpp>
+ 
++constexpr double MAX_FB_SIZE  = 8192;
++constexpr size_t WAVE_COLUMNS = 24;
++constexpr float  WAVE_DELAY   = 0.25; // how much later the right edge starts, in durations of the transition
++
+ CImage::~CImage() {
+     reset();
+ }
+@@ -53,10 +57,7 @@ void CImage::onTimerUpdate() {
+             return;
+ 
+         modificationTime = MTIME;
+-        if (OLDPATH == path)
+-            m_imageRevision++;
+-        else
+-            m_imageRevision = 0;
++        m_imageRevision  = imageRevision(path, reloadTime);
+     } catch (std::exception& e) {
+         path = OLDPATH;
+         Log::logger->log(Log::ERR, "{}", e.what());
+@@ -69,6 +70,17 @@ void CImage::onTimerUpdate() {
+     g_asyncResourceManager->requestImage(path, m_imageRevision, widget);
+ }
+ 
++size_t CImage::imageRevision(const std::string& path, int reloadTime) {
++    if (reloadTime < 0)
++        return 0;
++
++    std::error_code ec;
++    const auto      MTIME = std::filesystem::last_write_time(absolutePath(path, ""), ec);
++    // the lower half ends up in the resource id
++    const uint64_t  COUNT = ec ? 0 : MTIME.time_since_epoch().count();
++    return (COUNT ^ (COUNT >> 32)) & 0xFFFFFFFF;
++}
++
+ void CImage::plantTimer() {
+     if (imageTimer) {
+         imageTimer->cancel();
+@@ -112,6 +124,7 @@ void CImage::configure(const std::unordered_map<std::string, std::any>& props, c
+         failShake      = std::any_cast<Hyprlang::INT>(props.at("fail_shake"));
+         if (failShake > 0)
+             failShake = std::max(1, (int)std::round(failShake * SCALE));
++        transitionType = parseTransitionType(std::any_cast<Hyprlang::STRING>(props.at("transition")));
+         reloadTime     = std::any_cast<Hyprlang::INT>(props.at("reload_time"));
+         reloadCommand  = std::any_cast<Hyprlang::STRING>(props.at("reload_cmd"));
+         onclickCommand = std::any_cast<Hyprlang::STRING>(props.at("onclick"));
+@@ -121,7 +134,8 @@ void CImage::configure(const std::unordered_map<std::string, std::any>& props, c
+         RASSERT(false, "Missing propperty for CImage: {}", e.what()); //
+     }
+ 
+-    resourceID = g_asyncResourceManager->requestImage(path, m_imageRevision, nullptr);
++    m_imageRevision = imageRevision(path, reloadTime);
++    resourceID      = g_asyncResourceManager->requestImage(path, m_imageRevision, nullptr);
+     if (!failPath.empty())
+         failResourceID = g_asyncResourceManager->requestImage(failPath, 0, nullptr);
+     if (!checkPath.empty())
+@@ -149,6 +163,9 @@ void CImage::reset() {
+     imageFB.destroyBuffer();
+     failFB.destroyBuffer();
+     checkFB.destroyBuffer();
++    previousFB.destroyBuffer();
++    transition.stop();
++    contentChanged = false;
+ 
+     if (asset && reloadTime > -1) // Don't unload asset if it's a static image
+         g_asyncResourceManager->unload(asset);
+@@ -183,7 +200,7 @@ void CImage::bakeImageFB(CFramebuffer& fb, CTexture& srcAsset) {
+     borderBox.round();
+ 
+     const Vector2D FBSIZE      = angle == 0 ? borderBox.size() : borderBox.size() + Vector2D{2.0, 2.0};
+-    const int      ROUND       = roundingForBox(texbox, rounding);
++    const int      ROUND       = &fb == &imageFB && isWave() ? 0 : roundingForBox(texbox, rounding);
+     const int      BORDERROUND = roundingForBorderBox(borderBox, rounding, border);
+ 
+     fb.alloc(FBSIZE.x, FBSIZE.y, true);
+@@ -199,6 +216,90 @@ void CImage::bakeImageFB(CFramebuffer& fb, CTexture& srcAsset) {
+     g_pRenderer->popFb();
+ }
+ 
++// Framebuffers that can't be created end the program
++bool CImage::canBake(const CTexture& srcAsset) const {
++    const auto& SIZE = srcAsset.m_vSize;
++    if (SIZE.x < 1 || SIZE.y < 1)
++        return false;
++    return std::max(SIZE.x, SIZE.y) * size / std::min(SIZE.x, SIZE.y) + 2 * border + 2 <= MAX_FB_SIZE;
++}
++
++bool CImage::isWave() const {
++    return transitionType == TRANSITION_WAVE && border <= 0 && angle == 0;
++}
++
++int CImage::frameRounding(const CBox& box) const {
++    return isWave() ? roundingForBox(box, rounding) : 0;
++}
++
++void CImage::renderImage(const CBox& box, float opacity, bool rounded, std::optional<eTransform> tr) {
++    const auto TRANSFORM = tr.value_or(HYPRUTILS_TRANSFORM_FLIPPED_180);
++    const bool MOVING    = transition.active() && previousFB.isAllocated();
++
++    const int  ROUND     = rounded ? frameRounding(box) : 0;
++
++    if (!MOVING) {
++        g_pRenderer->renderTexture(box, imageFB.m_cTex, opacity, ROUND, TRANSFORM);
++        return;
++    }
++
++    CRenderer::SImageTransition params;
++    params.rounding = ROUND;
++
++    // Images of different shapes can't share a box: one fades out and the other in
++    const auto &NEW = imageFB.m_vSize, &OLD = previousFB.m_vSize;
++    if (std::abs(NEW.x * OLD.y - NEW.y * OLD.x) > 0.02 * NEW.x * OLD.y) {
++        const float P = std::clamp(transition.value(), 0.F, 1.F);
++        if (!tr) { // only one of them has a place in a framebuffer
++            CBox oldBox = {posFromHVAlign(viewport, OLD, configPos, halign, valign, angle), OLD};
++            oldBox.round();
++            oldBox.rot = angle;
++            g_pRenderer->renderTexture(oldBox, previousFB.m_cTex, opacity * (1.F - P), rounded ? frameRounding(oldBox) : 0, TRANSFORM);
++        }
++        g_pRenderer->renderTexture(box, imageFB.m_cTex, opacity * P, ROUND, TRANSFORM);
++        return;
++    }
++
++    params.prev = &previousFB.m_cTex;
++    params.push = isWave();
++    params.progress.clear();
++    // The left edge is ahead of the right one, like the letters of a text
++    for (size_t i = 0; i < WAVE_COLUMNS; i++) {
++        const float DELAY = params.push ? WAVE_DELAY * transition.durationMs() * i / (WAVE_COLUMNS - 1) : 0.F;
++        params.progress.emplace_back(transition.valueDelayed(DELAY));
++    }
++
++    g_pRenderer->renderImageTransition(box, imageFB.m_cTex, params, opacity, TRANSFORM);
++}
++
++// imageFB is outdated: what is visible right now fades into the new asset
++void CImage::startTransition() {
++    const auto TIMING = STransitionTiming::get("imageTransition");
++
++    if (!g_pRenderer->transitionsSupported() || TIMING.ms <= 0) {
++        transition.stop();
++        imageFB.destroyBuffer();
++        return;
++    }
++
++    CFramebuffer visible;
++    if (transition.active() && previousFB.isAllocated()) {
++        visible.alloc(imageFB.m_vSize.x, imageFB.m_vSize.y, true);
++        g_pRenderer->pushFb(visible.m_iFb);
++        glClearColor(0.0, 0.0, 0.0, 0.0);
++        glClear(GL_COLOR_BUFFER_BIT);
++        renderImage({{}, imageFB.m_vSize}, 1.0, false, HYPRUTILS_TRANSFORM_NORMAL);
++        g_pRenderer->popFb();
++    } else
++        visible.swap(imageFB);
++
++    imageFB.destroyBuffer();
++    previousFB.destroyBuffer();
++    previousFB.swap(visible);
++
++    transition.start("imageTransition", isWave() ? WAVE_DELAY * TIMING.ms : 0);
++}
++
+ bool CImage::draw(const SRenderData& data) {
+     const bool USEFAIL  = failResourceID != 0 && g_pAuth && g_pAuth->m_bDisplayFailText && g_pHyprlock->getPasswordBufferDisplayLen() == 0;
+     const bool USECHECK = !USEFAIL && checkResourceID != 0 && g_pAuth && g_pAuth->checkWaiting();
+@@ -226,16 +327,33 @@ bool CImage::draw(const SRenderData& data) {
+     if (!*activeAsset)
+         return true;
+ 
+-    if ((*activeAsset)->m_iType == TEXTURE_INVALID) {
++    if ((*activeAsset)->m_iType == TEXTURE_INVALID || !canBake(**activeAsset)) {
+         g_asyncResourceManager->unload(*activeAsset);
+         *activeAsset = nullptr;
+         *activeID    = 0;
+         return false;
+     }
+ 
++    if (contentChanged) {
++        contentChanged = false;
++        startTransition();
++    }
++
+     if (!activeFB->isAllocated())
+         bakeImageFB(*activeFB, **activeAsset);
+ 
++    if (shadow.isRenderingShadow()) {
++        CBox still = {posFromHVAlign(viewport, activeFB->m_cTex.m_vSize, configPos, halign, valign, angle), activeFB->m_cTex.m_vSize};
++        still.round();
++        still.rot = angle;
++        g_pRenderer->renderTexture(still, activeFB->m_cTex, data.opacity, activeFB == &imageFB ? frameRounding(still) : 0, HYPRUTILS_TRANSFORM_FLIPPED_180);
++        return false;
++    }
++
++    const bool MOVING = transition.active();
++    if (!MOVING && previousFB.isAllocated())
++        previousFB.destroyBuffer();
++
+     double shakeDx = 0.0;
+     if (failShake > 0 && g_pAuth) {
+         const size_t ATTEMPTS = g_pAuth->getFailedAttempts();
+@@ -260,10 +378,13 @@ bool CImage::draw(const SRenderData& data) {
+ 
+     if (firstRender) {
+         firstRender = false;
+-        shadow.markShadowDirty();
++        if (MOVING)
++            shadow.startShadowTransition();
++        else
++            shadow.markShadowDirty();
+     }
+ 
+-    shadow.draw(data, {shakeDx, 0.0});
++    shadow.draw(data, {shakeDx, 0.0}, MOVING ? std::clamp(transition.value(), 0.F, 1.F) : 1.F);
+ 
+     pos = posFromHVAlign(viewport, tex->m_vSize, configPos, halign, valign, angle);
+ 
+@@ -272,9 +393,12 @@ bool CImage::draw(const SRenderData& data) {
+ 
+     texbox.round();
+     texbox.rot = angle;
+-    g_pRenderer->renderTexture(texbox, *tex, data.opacity, 0, HYPRUTILS_TRANSFORM_FLIPPED_180);
++    if (activeFB == &imageFB)
++        renderImage(texbox, data.opacity);
++    else
++        g_pRenderer->renderTexture(texbox, *tex, data.opacity, 0, HYPRUTILS_TRANSFORM_FLIPPED_180);
+ 
+-    return shaking || data.opacity < 1.0;
++    return shaking || MOVING || data.opacity < 1.0;
+ }
+ 
+ void CImage::onAssetUpdate(ResourceID id, ASP<CTexture> newAsset) {
+@@ -287,7 +411,10 @@ void CImage::onAssetUpdate(ResourceID id, ASP<CTexture> newAsset) {
+         Log::logger->log(Log::ERR, "New image asset has an invalid texture!");
+     } else {
+         g_asyncResourceManager->unload(asset);
+-        imageFB.destroyBuffer();
++        if (transitionType != TRANSITION_NONE && imageFB.isAllocated())
++            contentChanged = true; // the next draw() still needs imageFB
++        else
++            imageFB.destroyBuffer();
+ 
+         asset       = newAsset;
+         resourceID  = id;
+diff --git a/src/renderer/widgets/Image.hpp b/src/renderer/widgets/Image.hpp
+index 5871878..a3df0d1 100644
+--- a/src/renderer/widgets/Image.hpp
++++ b/src/renderer/widgets/Image.hpp
+@@ -7,6 +7,8 @@
+ #include "../../config/ConfigDataValues.hpp"
+ #include "../../core/Timer.hpp"
+ #include "Shadowable.hpp"
++#include "../Transition.hpp"
++#include <optional>
+ #include <chrono>
+ #include <string>
+ #include <filesystem>
+@@ -37,6 +39,10 @@ class CImage : public IWidget {
+     void         onTimerUpdate();
+     void         plantTimer();
+ 
++    // For the resource manager, which caches images: differs for each version of a file that is reloaded.
++    // A counter would give the first version to the widgets of an output that is new or changed its scale.
++    static size_t imageRevision(const std::string& path, int reloadTime);
++
+   private:
+     AWP<CImage>                     m_self;
+ 
+@@ -45,6 +51,20 @@ class CImage : public IWidget {
+     CFramebuffer                    checkFB;
+ 
+     void                            bakeImageFB(CFramebuffer& fb, CTexture& srcAsset);
++    bool                            canBake(const CTexture& srcAsset) const;
++
++    // `transition`: from what was visible before in previousFB to imageFB
++    void                            startTransition();
++    void                            renderImage(const CBox& box, float opacity, bool rounded = true, std::optional<eTransform> tr = {});
++    eTransitionType                 transitionType = TRANSITION_NONE;
++    CTransition                     transition;
++    CFramebuffer                    previousFB;
++    bool                            contentChanged = false;
++
++    // In a wave the images move through a frame that stays in place, so they have no round corners
++    // in the framebuffers. With a border or rotated, they fade instead.
++    bool                            isWave() const;
++    int                             frameRounding(const CBox& box) const;
+ 
+     int                             size      = 0;
+     int                             rounding  = 0;
+diff --git a/src/renderer/widgets/Label.cpp b/src/renderer/widgets/Label.cpp
+index 1b62169..6db71b4 100644
+--- a/src/renderer/widgets/Label.cpp
++++ b/src/renderer/widgets/Label.cpp
+@@ -46,13 +46,43 @@ void CLabel::onTimerUpdate() {
+     request.text      = label.formatted;
+     m_pendingResource = true;
+ 
+-    AWP<IWidget> widget(m_self);
+-    if (label.cmd) {
+-        // Don't increment by one to avoid clashes with multiple widget using the same label command.
++    // Don't increment by one to avoid clashes with multiple widget using the same label command.
++    if (label.cmd)
+         m_dynamicRevision += (label.updateEveryMs == 0) ? 1 : label.updateEveryMs;
+-        g_asyncResourceManager->requestTextCmd(request, m_dynamicRevision, widget.lock());
+-    } else
+-        g_asyncResourceManager->requestText(request, widget.lock());
++
++    requestLabel(m_self);
++}
++
++void CLabel::requestLabel(const AWP<IWidget>& widget) {
++    const auto WIDGET = widget.lock();
++
++    ResourceID id = 0;
++    if (transitionStyle.type != TRANSITION_NONE || maxWidth > 0) {
++        const CGlyphTextResource::SOptions OPTIONS = {
++            .cmd      = label.cmd,
++            .maxWidth = maxWidth,
++            .knownKey = asset && asset->m_glyphs ? asset->m_glyphs->key : 0,
++            .letters  = transitionStyle.type != TRANSITION_NONE,
++        };
++        id = g_asyncResourceManager->requestGlyphText(request, OPTIONS, label.cmd ? m_dynamicRevision : 0, WIDGET);
++    } else if (label.cmd)
++        id = g_asyncResourceManager->requestTextCmd(request, m_dynamicRevision, WIDGET);
++    else
++        id = g_asyncResourceManager->requestText(request, WIDGET);
++
++    if (!WIDGET)
++        resourceID = id; // fetched by the first draw()
++}
++
++Vector2D CLabel::textSize(const CTexture& texture) {
++    return texture.m_glyphs ? texture.m_glyphs->textSize : texture.m_vSize;
++}
++
++CTextTransition::SText CLabel::placedText(const ASP<CTexture>& texture) const {
++    const auto SIZE = textSize(*texture);
++    // rounded like renderTexture() does it
++    const auto BOX = CBox{posFromHVAlign(viewport, SIZE, configPos, halign, valign), SIZE}.round();
++    return {.texture = texture, .glyphs = texture->m_glyphs, .pos = {BOX.x, BOX.y + BOX.h}};
+ }
+ 
+ void CLabel::plantTimer() {
+@@ -85,6 +115,12 @@ void CLabel::configure(const std::unordered_map<std::string, std::any>& props, c
+         m_angle        = m_angle * M_PI / 180.0;
+         onclickCommand = std::any_cast<Hyprlang::STRING>(props.at("onclick"));
+ 
++        maxWidth       = std::max(0, (int)std::round(std::any_cast<Hyprlang::INT>(props.at("max_width")) * SCALE));
++
++        transitionStyle.type      = parseTransitionType(std::any_cast<Hyprlang::STRING>(props.at("transition")));
++        transitionStyle.staggerMs = std::clamp(std::any_cast<Hyprlang::FLOAT>(props.at("transition_stagger")), 0.F, 1000.F);
++        transitionStyle.distance  = std::clamp(std::any_cast<Hyprlang::FLOAT>(props.at("transition_distance")), -4.F, 4.F);
++
+         std::string textAlign  = std::any_cast<Hyprlang::STRING>(props.at("text_align"));
+         std::string fontFamily = std::any_cast<Hyprlang::STRING>(props.at("font_family"));
+         CHyprColor  labelColor = std::any_cast<Hyprlang::INT>(props.at("color"));
+@@ -109,10 +145,7 @@ void CLabel::configure(const std::unordered_map<std::string, std::any>& props, c
+ 
+     pos = configPos; // Label size not known yet
+ 
+-    if (label.cmd) {
+-        resourceID = g_asyncResourceManager->requestTextCmd(request, m_dynamicRevision, nullptr);
+-    } else
+-        resourceID = g_asyncResourceManager->requestText(request, nullptr);
++    requestLabel({});
+ 
+     plantTimer();
+ }
+@@ -126,6 +159,8 @@ void CLabel::reset() {
+     if (g_pHyprlock->isTerminating())
+         return;
+ 
++    transition.stop();
++
+     if (asset)
+         g_asyncResourceManager->unload(asset);
+ 
+@@ -142,21 +177,38 @@ bool CLabel::draw(const SRenderData& data) {
+             return true;
+     }
+ 
++    const auto SIZE = textSize(*asset);
++
++    // calc pos
++    pos = posFromHVAlign(viewport, SIZE, configPos, halign, valign, m_angle);
++
++    CBox box = {pos.x, pos.y, SIZE.x, SIZE.y};
++    box.rot  = m_angle;
++
++    if (shadow.isRenderingShadow()) {
++        g_pRenderer->renderTextureRegion(box, *asset, {{}, SIZE}, data.opacity * m_alpha);
++        return false;
++    }
++
++    const bool MOVING = transition.active();
++
+     if (updateShadow) {
+         updateShadow = false;
+-        shadow.markShadowDirty();
++        // The blur is too expensive for every frame, so the old shadow fades into the new one
++        if (MOVING)
++            shadow.startShadowTransition();
++        else
++            shadow.markShadowDirty();
+     }
+ 
+-    shadow.draw(data);
++    shadow.draw(data, {}, MOVING ? transition.progress() : 1.F);
+ 
+-    // calc pos
+-    pos = posFromHVAlign(viewport, asset->m_vSize, configPos, halign, valign, m_angle);
+-
+-    CBox box = {pos.x, pos.y, asset->m_vSize.x, asset->m_vSize.y};
+-    box.rot  = m_angle;
+-    g_pRenderer->renderTexture(box, *asset, data.opacity * m_alpha);
++    if (MOVING)
++        transition.draw(data.opacity * m_alpha);
++    else
++        g_pRenderer->renderTextureRegion(box, *asset, {{}, SIZE}, data.opacity * m_alpha);
+ 
+-    return false;
++    return MOVING;
+ }
+ 
+ void CLabel::onAssetUpdate(ResourceID id, ASP<CTexture> newAsset) {
+@@ -168,7 +220,13 @@ void CLabel::onAssetUpdate(ResourceID id, ASP<CTexture> newAsset) {
+     else if (newAsset->m_iType == TEXTURE_INVALID) {
+         g_asyncResourceManager->unload(newAsset);
+         Log::logger->log(Log::ERR, "New image asset has an invalid texture!");
++    } else if (newAsset->m_glyphs && newAsset->m_glyphs->unchanged) {
++        g_asyncResourceManager->unload(newAsset);
+     } else {
++        // rotated labels change at once
++        if (asset && m_angle == 0 && transitionStyle.type != TRANSITION_NONE)
++            transition.start(placedText(asset), placedText(newAsset), transitionStyle);
++
+         // new asset is ready :D
+         g_asyncResourceManager->unload(asset);
+         asset        = newAsset;
+@@ -182,8 +240,8 @@ CBox CLabel::getBoundingBoxWl() const {
+         return CBox{};
+ 
+     return {
+-        Vector2D{pos.x, viewport.y - pos.y - asset->m_vSize.y},
+-        asset->m_vSize,
++        Vector2D{pos.x, viewport.y - pos.y - textSize(*asset).y},
++        textSize(*asset),
+     };
+ }
+ 
+diff --git a/src/renderer/widgets/Label.hpp b/src/renderer/widgets/Label.hpp
+index 62dbcbf..8a00ed0 100644
+--- a/src/renderer/widgets/Label.hpp
++++ b/src/renderer/widgets/Label.hpp
+@@ -3,6 +3,7 @@
+ #include "../../defines.hpp"
+ #include "IWidget.hpp"
+ #include "Shadowable.hpp"
++#include "../Transition.hpp"
+ #include "../../core/Timer.hpp"
+ #include <hyprgraphics/resource/resources/AsyncResource.hpp>
+ #include <hyprgraphics/resource/resources/TextResource.hpp>
+@@ -35,6 +36,11 @@ class CLabel : public IWidget {
+     void         plantTimer();
+ 
+   private:
++    // Texts with a transition have pictures of their letters below them in the texture
++    static Vector2D                                textSize(const CTexture& texture);
++    CTextTransition::SText                         placedText(const ASP<CTexture>& texture) const;
++    void                                           requestLabel(const AWP<IWidget>& widget);
++
+     AWP<CLabel>                                    m_self;
+ 
+     std::string                                    labelPreFormat;
+@@ -64,4 +70,8 @@ class CLabel : public IWidget {
+ 
+     CShadowable                                    shadow;
+     bool                                           updateShadow = true;
++
++    int                                            maxWidth = 0;
++    CTextTransition::SStyle                        transitionStyle;
++    CTextTransition                                transition;
+ };
+diff --git a/src/renderer/widgets/Shadowable.cpp b/src/renderer/widgets/Shadowable.cpp
+index 8e25fa0..91b26ae 100644
+--- a/src/renderer/widgets/Shadowable.cpp
++++ b/src/renderer/widgets/Shadowable.cpp
+@@ -16,6 +16,20 @@ void CShadowable::configure(AWP<IWidget> widget_, const std::unordered_map<std::
+     boostA = std::any_cast<Hyprlang::FLOAT>(props.at("shadow_boost"));
+ }
+ 
++bool CShadowable::isRenderingShadow() const {
++    return ignoreDraw;
++}
++
++void CShadowable::startShadowTransition() {
++    if (passes == 0)
++        return;
++
++    if (shadowFBs[current].isAllocated())
++        current = 1 - current;
++
++    markShadowDirty();
++}
++
+ void CShadowable::markShadowDirty() {
+     const auto WIDGET = m_widget.lock();
+ 
+@@ -25,6 +39,8 @@ void CShadowable::markShadowDirty() {
+     if (passes == 0)
+         return;
+ 
++    auto& shadowFB = shadowFBs[current];
++
+     if (!shadowFB.isAllocated())
+         shadowFB.alloc(viewport.x, viewport.y, true);
+ 
+@@ -41,14 +57,23 @@ void CShadowable::markShadowDirty() {
+     g_pRenderer->popFb();
+ }
+ 
+-bool CShadowable::draw(const IWidget::SRenderData& data, const Vector2D& offset) {
++bool CShadowable::draw(const IWidget::SRenderData& data, const Vector2D& offset, float progress) {
+     if (!m_widget || passes == 0)
+         return true;
+ 
++    auto& shadowFB = shadowFBs[current];
++    auto& previous = shadowFBs[1 - current];
++
+     if (!shadowFB.isAllocated() || ignoreDraw)
+         return true;
+ 
++    if (progress >= 1 && previous.isAllocated())
++        previous.destroyBuffer();
++
+     CBox box = {offset.x, offset.y, viewport.x, viewport.y};
+-    g_pRenderer->renderTexture(box, shadowFB.m_cTex, data.opacity, 0, HYPRUTILS_TRANSFORM_NORMAL);
++    if (previous.isAllocated())
++        g_pRenderer->renderTextureMix(box, previous.m_cTex, shadowFB.m_cTex, data.opacity, progress, 0, HYPRUTILS_TRANSFORM_NORMAL);
++    else
++        g_pRenderer->renderTexture(box, shadowFB.m_cTex, data.opacity, 0, HYPRUTILS_TRANSFORM_NORMAL);
+     return true;
+ }
+diff --git a/src/renderer/widgets/Shadowable.hpp b/src/renderer/widgets/Shadowable.hpp
+index 22904a0..7407a11 100644
+--- a/src/renderer/widgets/Shadowable.hpp
++++ b/src/renderer/widgets/Shadowable.hpp
+@@ -17,7 +17,11 @@ class CShadowable {
+ 
+     // instantly re-renders the shadow using the widget's draw() method
+     void         markShadowDirty();
+-    virtual bool draw(const IWidget::SRenderData& data, const Vector2D& offset = {});
++    // same, but keeps the current shadow to fade from it into the new one
++    void         startShadowTransition();
++    // true while the widget is drawn for its shadow, as it looks at rest
++    bool         isRenderingShadow() const;
++    virtual bool draw(const IWidget::SRenderData& data, const Vector2D& offset = {}, float progress = 1.0);
+ 
+   private:
+     AWP<IWidget> m_widget;
+@@ -30,5 +34,6 @@ class CShadowable {
+     // to avoid recursive shadows
+     bool         ignoreDraw = false;
+ 
+-    CFramebuffer shadowFB;
++    CFramebuffer  shadowFBs[2]; // the second one is only there during a transition
++    size_t        current = 0;
+ };
+diff --git a/src/renderer/widgets/WavyProgress.cpp b/src/renderer/widgets/WavyProgress.cpp
+index 8691c39..5d32487 100644
+--- a/src/renderer/widgets/WavyProgress.cpp
++++ b/src/renderer/widgets/WavyProgress.cpp
+@@ -28,14 +28,43 @@ static void onWavyTimer(AWP<CWavyProgress> ref) {
+     }
+ }
+ 
++static CHyprColor mixColors(const CHyprColor& a, const CHyprColor& b, float t) {
++    return {(float)(a.r + (b.r - a.r) * t), (float)(a.g + (b.g - a.g) * t), (float)(a.b + (b.b - a.b) * t), (float)(a.a + (b.a - a.a) * t)};
++}
++
++// "rrggbb", or the fallback
++static CHyprColor parseHexColor(const std::string& hex, const CHyprColor& fallback) {
++    if (hex.size() != 6 || hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
++        return fallback;
++    return {0xFF000000ULL | std::stoull(hex, nullptr, 16)};
++}
++
++CWavyProgress::SColors CWavyProgress::currentColors() const {
++    const float T = std::clamp(colorTransition.value(), 0.F, 1.F);
++    return {.active = mixColors(fromColors.active, toColors.active, T), .track = mixColors(fromColors.track, toColors.track, T)};
++}
++
++void CWavyProgress::setColors(const SColors& colors, bool animate) {
++    if (colors == toColors)
++        return;
++
++    fromColors = currentColors();
++    toColors   = colors;
++    if (animate)
++        colorTransition.start("imageTransition");
++    else
++        colorTransition.stop();
++}
++
+ void CWavyProgress::onTimerUpdate() {
+     const bool prevVisible = visible;
+     const bool prevPlaying = playing;
+     const float prevProg   = targetProgress;
++    const auto  prevColors = toColors;
+ 
+     readStateFile();
+ 
+-    if (visible != prevVisible || playing != prevPlaying || std::abs(targetProgress - prevProg) > 0.002f)
++    if (visible != prevVisible || playing != prevPlaying || std::abs(targetProgress - prevProg) > 0.002f || !(toColors == prevColors))
+         g_pHyprlock->renderOutput(stringPort);
+ }
+ 
+@@ -82,12 +111,15 @@ void CWavyProgress::readStateFile() {
+         return;
+     }
+     iss >> dur;
++    std::string active, track;
++    iss >> active >> track;
+ 
+     const bool wasVisible = visible;
+     visible               = true;
+     playing               = (play != 0);
+     targetProgress        = std::clamp(prog, 0.0f, 1.0f);
+     durationSec           = std::max(0.0f, dur);
++    setColors({.active = parseHexColor(active, activeColor), .track = parseHexColor(track, trackColor)}, wasVisible);
+ 
+     if (!wasVisible) {
+         currProgress = targetProgress;
+@@ -135,6 +167,8 @@ void CWavyProgress::configure(const std::unordered_map<std::string, std::any>& p
+         RASSERT(false, "Missing property for CWavyProgress: {}", e.what());
+     }
+ 
++    fromColors = toColors = {.active = activeColor, .track = trackColor};
++
+     pos = posFromHVAlign(viewport, size, pos, halign, valign);
+ 
+     if (!stateFile.empty()) {
+@@ -203,8 +237,10 @@ bool CWavyProgress::draw(const SRenderData& data) {
+     const float easedAmp = ampScale * ampScale * (3.0f - 2.0f * ampScale);
+ 
+     CRenderer::SWavyProgressParams params;
+-    params.activeColor  = activeColor;
+-    params.trackColor   = trackColor;
++    const bool RECOLORING = colorTransition.active();
++    const auto COLORS     = currentColors();
++    params.activeColor    = COLORS.active;
++    params.trackColor     = COLORS.track;
+     params.progress     = currProgress;
+     params.phase        = phase;
+     params.timeSec      = animTime;
+@@ -221,7 +257,7 @@ bool CWavyProgress::draw(const SRenderData& data) {
+ 
+     const bool animatingAmp  = std::abs(ampScale - targetAmp) > 0.001f;
+     const bool animatingSeek = std::abs(targetProgress - currProgress) > 0.001f;
+-    return playing || animatingAmp || animatingSeek || data.opacity < 1.0f;
++    return playing || animatingAmp || animatingSeek || RECOLORING || data.opacity < 1.0f;
+ }
+ 
+ void CWavyProgress::onAssetUpdate(ResourceID id, ASP<CTexture> newAsset) {
+diff --git a/src/renderer/widgets/WavyProgress.hpp b/src/renderer/widgets/WavyProgress.hpp
+index ca519f5..e8f3e0f 100644
+--- a/src/renderer/widgets/WavyProgress.hpp
++++ b/src/renderer/widgets/WavyProgress.hpp
+@@ -5,6 +5,7 @@
+ #include "../../helpers/Color.hpp"
+ #include "../../helpers/Math.hpp"
+ #include "../../core/Timer.hpp"
++#include "../Transition.hpp"
+ #include <any>
+ #include <chrono>
+ #include <filesystem>
+@@ -43,6 +44,16 @@ class CWavyProgress : public IWidget {
+     CHyprColor                            activeColor;
+     CHyprColor                            trackColor;
+ 
++    // The state file may have its own colors, which fade into each other with imageTransition
++    struct SColors {
++        CHyprColor active, track;
++        bool       operator==(const SColors&) const = default;
++    };
++    void                                  setColors(const SColors& colors, bool animate);
++    SColors                               currentColors() const;
++    SColors                               fromColors, toColors;
++    CTransition                           colorTransition;
++
+     float                                 stroke     = 4.4f;
+     float                                 amplitude  = 3.2f;
+     float                                 wavelength = 22.0f;
