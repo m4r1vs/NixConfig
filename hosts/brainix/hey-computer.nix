@@ -18,7 +18,6 @@
   hcBin = "${hcPkg}/bin/hey-computer";
 
   hasKeyringSecret = builtins.pathExists ../../secrets/brainix-keyring-password.age;
-  hasGeminiKey = builtins.pathExists ../../secrets/gemini-api-key.age;
   hasAndroidKey = builtins.pathExists ../../secrets/hey-computer-android-keystore.age && builtins.pathExists ../../secrets/hey-computer-android-keystore-pass.age;
   hasGitlabPat = builtins.pathExists ../../secrets/gitlab-pat.age;
 
@@ -402,9 +401,6 @@ in {
     // lib.optionalAttrs hasGitlabPat {
       gitlab-pat = hcSecret ../../secrets/gitlab-pat.age;
     }
-    // lib.optionalAttrs hasGeminiKey {
-      gemini-api-key = rootSecret ../../secrets/gemini-api-key.age;
-    }
     // lib.optionalAttrs hasKeyringSecret {
       brainix-keyring-password = rootSecret ../../secrets/brainix-keyring-password.age;
     }
@@ -605,13 +601,6 @@ in {
       agent = {
         model = "gemini-helium";
         thought_level = "low";
-      };
-
-      # SEC-8: automated work uses the Gemini API key via local gemini-key-proxy,
-      # never the human OAuth session.
-      automation = lib.mkIf hasGeminiKey {
-        base_url = "http://127.0.0.1:${toString config.configured.geminiKeyProxy.port}";
-        fallback_model = "gemini-4-hydrogen";
       };
 
       profiles = {

@@ -5,7 +5,6 @@
   systemArgs,
   ...
 }: let
-  hasGeminiKey = builtins.pathExists ../../secrets/gemini-api-key.age;
   hcBin = "${config.services.hey-computer.package}/bin/hey-computer";
 
   hcSshConfigFile = pkgs.writeText "hey-computer-ssh-config" ''
@@ -183,10 +182,6 @@ in {
 
   configured = {
     nixCache.enable = true;
-    geminiKeyProxy = lib.mkIf hasGeminiKey {
-      enable = true;
-      keyFile = config.age.secrets.gemini-api-key.path;
-    };
 
     server = {
       enable = true;

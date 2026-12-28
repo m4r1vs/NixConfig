@@ -81,23 +81,19 @@ Defined in [`nixos-modules/server/services/netbird-gitlab.nix`](../services/netb
 
 ### 0. Pre-Push Secrets Rekeying (**BEFORE pushing `NixConfig` to `main`**)
 
-`brainix` must be able to decrypt every `age.secrets.*` entry on first activation (including host-only `gemini-api-key.age`, which is encrypted exclusively for `worknix` and `brainix` host SSH keys — never Marius's user key). Run these four steps **before** pushing `NixConfig` to `main` so `comin` never hits a decryption failure on boot:
+`brainix` must be able to decrypt every `age.secrets.*` entry on first activation. Run these steps **before** pushing `NixConfig` to `main` so `comin` never hits a decryption failure on boot:
 
 1. **Rekey all Marius-encrypted secrets to `brainix`'s host SSH key:**
    ```bash
    cd /home/mn/NixConfig/secrets && agenix -r
    ```
-2. **On `worknix`, rekey host-only `gemini-api-key.age` using `worknix`'s host SSH key:**
-   ```bash
-   cd /home/mn/NixConfig/secrets && sudo agenix -r -i /etc/ssh/ssh_host_ed25519_key
-   ```
-3. **Create `brainix-keyring-password.age` (auto-enables `hey-computer-keyring.service` right away — or optionally defer until after initial bring-up):**
+2. **Create `brainix-keyring-password.age` (auto-enables `hey-computer-keyring.service` right away — or optionally defer until after initial bring-up):**
    Generate a strong single-line random password and save a copy in 1Password:
    ```bash
    cd /home/mn/NixConfig/secrets && agenix -e brainix-keyring-password.age
    ```
    `hosts/brainix/hey-computer.nix` automatically enables `age.secrets.brainix-keyring-password` and `services.hey-computer.headlessKeyring` as soon as `secrets/brainix-keyring-password.age` exists.
-4. **Commit & push the rekeyed `.age` files BEFORE `comin` activates `brainix`:**
+3. **Commit & push the rekeyed `.age` files BEFORE `comin` activates `brainix`:**
    ```bash
    cd /home/mn/NixConfig
    git add secrets/*.age
@@ -204,8 +200,8 @@ Because workstation agenix secrets stay intact throughout M3b and the 48h M3c so
 Only after 48h of clean centralized operation across `brainix`, `worknix`, `desknix`, and `nixbook`:
 - [ ] Confirm `brainix` Morning Brief, Pre-Daily, Pre-Meeting, Evening Wrap-Up, and Newsboat Reload ran cleanly with zero errors.
 - [ ] Confirm WhatsApp/Signal read-only bridge, Obsidian sync, and `hc-sandbox-runner` worked cleanly.
-- [ ] Remove `worknix` from server-only secrets in `secrets/secrets.nix` (`hey-computer-whatsapp-allow.age`, `hey-computer-signal-allow.age`, `hey-computer-signal-account.age`, `hey-computer-notification-senders.age`, `gemini-api-key.age`; keep `gitlab-pat.age` on `worknix`/`nixbook` and `google-workspace-client-secret.age` only if still needed locally).
-- [ ] Rekey with `cd secrets && agenix -r`, remove unused `age.secrets.*` and `configured.geminiKeyProxy` from `hosts/worknix/default.nix`.
+- [ ] Remove `worknix` from server-only secrets in `secrets/secrets.nix` (`hey-computer-whatsapp-allow.age`, `hey-computer-signal-allow.age`, `hey-computer-signal-account.age`, `hey-computer-notification-senders.age`; keep `gitlab-pat.age` on `worknix`/`nixbook` and `google-workspace-client-secret.age` only if still needed locally).
+- [ ] Rekey with `cd secrets && agenix -r`, remove unused `age.secrets.*` from `hosts/worknix/default.nix`.
 - [ ] Clean up stale local `~/.local/state/hey-computer-bridge` on `worknix`.
 
 ---
@@ -245,11 +241,11 @@ ssh brainix sudo bash -s < hosts/brainix/verify-sec-audit.sh
 | **SEC-1** | Mandatory mTLS on `api.hc.niveri.dev`, TLS 1.3 only, loopback-only `8443`/`8444`, key-only `sshd` |
 | **SEC-2** | Passkey-gated `hc.niveri.dev`, spoofed mTLS headers rejected, zero `$proxy_add_x_forwarded_for` |
 | **SEC-3** | `ca.key` mode `0600` (`hey-computer`), public `ca.crt` mode `0644` with zero private key material |
-| **SEC-4** | Automated turns route through `127.0.0.1:8765` (API key); zero `host_exec` on automated turns |
+| **SEC-4** | Automated and restricted turns enforce `LanePolicy` isolation; zero `host_exec` on automated turns |
 | **SEC-5** | Non-root `NoNewPrivileges=yes`, `ProtectSystem=strict`, `permissions.deny` blocks privileged CLIs |
 | **SEC-6** | Zero host NetBird routes, zero `[mcp.grafana]`, `grafana`/`dex` SNI probes fail closed |
 | **SEC-7** | `hc-sandbox` user cannot read server state/vault; `hc-sandbox.slice` enforces cgroups v2 caps; `/run/nb-gitlab/ssh.sock` is `0660 hc-sandbox` |
-| **SEC-8** | `gemini-api-key` & `brainix-keyring-password` are `0400 root:root`; proxy blocks `Origin` (`403`) |
+| **SEC-8** | `brainix-keyring-password` is `0400 root:root` (unreadable by `hey-computer`); ambient API-key env vars stripped from agent & sandboxes |
 | **SEC-9** | `/etc/hey-computer/bridge.toml` (`0444`) enforces `read_only = true` & `desktop_dir = ""`; state isolated via `InaccessiblePaths` |
 | **SEC-10** | Zero secret patterns in `/nix/store` configs; state/bridge/vault/sandbox dirs strictly mode `0700` |
 

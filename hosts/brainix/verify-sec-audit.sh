@@ -154,14 +154,14 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# SEC-4: Automated-Turn Isolation (No host_exec / No OAuth Reuse)
+# SEC-4: Automated-Turn Isolation (No host_exec / Audit Log)
 # ---------------------------------------------------------------------------
 echo "--- SEC-4: Automated-Turn Isolation ---"
 
-if [ -n "$HC_CONFIG" ] && grep -q 'base_url = "http://127\.0\.0\.1:8765"' "$HC_CONFIG"; then
-  pass "SEC-4: Automated work routes through loopback gemini-key-proxy (127.0.0.1:8765)"
+if [ -n "$HC_CONFIG" ] && ! grep -qE '^\[automation\]' "$HC_CONFIG"; then
+  pass "SEC-4: Single OAuth agent configured (no [automation] API-key section)"
 else
-  fail "SEC-4: Server config missing automation.base_url = http://127.0.0.1:8765"
+  fail "SEC-4: Server config still contains [automation] or is unreadable"
 fi
 
 if [ -S "$SOCKET" ] && command -v hey-computer >/dev/null 2>&1; then
@@ -183,7 +183,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "--- SEC-5: Service Hardening & Permissions Deny ---"
 
-for unit in hey-computer.service hey-computer-messenger-bridge.service livesync-cli.service hc-sandbox-runner.service nb-gitlab-ssh-proxy.service gemini-key-proxy.service; do
+for unit in hey-computer.service hey-computer-messenger-bridge.service livesync-cli.service hc-sandbox-runner.service nb-gitlab-ssh-proxy.service; do
   if ! systemctl cat "$unit" >/dev/null 2>&1; then
     warn "SEC-5: Unit $unit not installed"
     continue
@@ -285,20 +285,9 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# SEC-8: OAuth vs API-Key Separation & Secret Ownership
+# SEC-8: Secret Ownership & Keyring Isolation
 # ---------------------------------------------------------------------------
-echo "--- SEC-8: OAuth vs API-Key Separation ---"
-
-if [ -f /run/agenix/gemini-api-key ]; then
-  g_meta=$(stat -c '%a %U:%G' /run/agenix/gemini-api-key)
-  if [ "$g_meta" = "400 root:root" ] && ! sudo -u hey-computer test -r /run/agenix/gemini-api-key 2>/dev/null; then
-    pass "SEC-8: /run/agenix/gemini-api-key is 0400 root:root and unreadable by hey-computer"
-  else
-    fail "SEC-8: /run/agenix/gemini-api-key unsafe permissions/access (${g_meta})"
-  fi
-else
-  warn "SEC-8: /run/agenix/gemini-api-key not present"
-fi
+echo "--- SEC-8: Secret Ownership & Keyring Isolation ---"
 
 if [ -f /run/agenix/brainix-keyring-password ]; then
   k_meta=$(stat -c '%a %U:%G' /run/agenix/brainix-keyring-password)
@@ -309,13 +298,6 @@ if [ -f /run/agenix/brainix-keyring-password ]; then
   fi
 else
   warn "SEC-8: /run/agenix/brainix-keyring-password not created yet (pending M3b agenix -e)"
-fi
-
-proxy_origin_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' 'http://127.0.0.1:8765/v1beta/models' 2>/dev/null || echo "000")
-if [ "$proxy_origin_code" = "403" ]; then
-  pass "SEC-8: gemini-key-proxy rejects browser Origin header (HTTP 403)"
-else
-  warn "SEC-8: gemini-key-proxy Origin probe returned HTTP ${proxy_origin_code} (expected 403)"
 fi
 
 # ---------------------------------------------------------------------------

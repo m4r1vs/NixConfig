@@ -233,7 +233,7 @@ in {
     };
   in
     {
-      # Server-only hey-computer / messenger bridge / gemini-api-key secrets are
+      # Server-only hey-computer / messenger bridge secrets are
       # intentionally omitted on worknix in Host Node mode (AC-5); worknix keys
       # stay in secrets/secrets.nix during the 48h soak so generation rollback
       # still decrypts cleanly.

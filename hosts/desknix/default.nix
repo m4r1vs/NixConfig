@@ -155,7 +155,7 @@
   home-manager.users.${systemArgs.username} = {
     services.configured.rclone-gdrive.enable = true;
     programs.configured = {
-      # Keep hey-computer interactive-only on desknix (no gemini-key-proxy / automation API key).
+      # Keep hey-computer proactive jobs server-only (brainix runs schedules).
       hey-computer.proactive.enable = false;
       hyprland.lgUltragear.modes = {
         sdr = "5120x2880@165.06";

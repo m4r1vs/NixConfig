@@ -45,12 +45,7 @@ in {
     marius
     nixbook
   ];
-  # Host keys only: the user's key is readable by every program the user runs.
-  "gemini-api-key.age".publicKeys = [
-    worknix
-    brainix
-  ];
-  # Boot-unlocked headless GNOME Keyring password for brainix OAuth lane (SEC-8).
+  # Boot-unlocked headless GNOME Keyring password for brainix OAuth agent (SEC-8).
   "brainix-keyring-password.age".publicKeys = [
     marius
     brainix

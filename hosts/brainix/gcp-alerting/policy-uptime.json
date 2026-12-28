@@ -1,7 +1,7 @@
 {
   "displayName": "brainix: Dashboard Unreachable (Uptime Check)",
   "documentation": {
-    "content": "The external HTTPS uptime check for `https://hc.niveri.dev/api/v1/auth/status` failed from multiple GCP regions for at least 3 minutes. This indicates a VM/network outage, Nginx/ACME TLS issue, or `hey-computer.service` downtime.\n\n**Runbook:**\n1. Check VM state: `gcloud compute instances describe brainix --zone=europe-west1-b --format='value(status)'`\n2. Inspect services via IAP SSH: `ssh brainix 'systemctl --failed; systemctl status nginx hey-computer hey-computer-messenger-bridge hc-sandbox-runner gemini-key-proxy'`",
+    "content": "The external HTTPS uptime check for `https://hc.niveri.dev/api/v1/auth/status` failed from multiple GCP regions for at least 3 minutes. This indicates a VM/network outage, Nginx/ACME TLS issue, or `hey-computer.service` downtime.\n\n**Runbook:**\n1. Check VM state: `gcloud compute instances describe brainix --zone=europe-west1-b --format='value(status)'`\n2. Inspect services via IAP SSH: `ssh brainix 'systemctl --failed; systemctl status nginx hey-computer hey-computer-messenger-bridge hc-sandbox-runner'`",
     "mimeType": "text/markdown"
   },
   "combiner": "OR",

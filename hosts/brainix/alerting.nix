@@ -132,7 +132,6 @@
         hey-computer.service
         hey-computer-messenger-bridge.service
         hc-sandbox-runner.service
-        ${lib.optionalString (config.configured.geminiKeyProxy.enable or false) "gemini-key-proxy.service"}
         ${lib.optionalString (config.services.hey-computer.headlessKeyring.enable or false) "hey-computer-keyring.service"}
       )
       # Skipped by systemd until the vault has been set up
