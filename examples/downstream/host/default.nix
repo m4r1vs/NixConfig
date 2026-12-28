@@ -82,7 +82,7 @@ the eval-hosts check fails here when a change would break them.
         startupApps = [
           {
             command = "true";
-            workspace = "name:0";
+            workspace = "name:0-obsidian";
           }
           {
             command = "true";
@@ -111,21 +111,21 @@ the eval-hosts check fails here when a change would break them.
         {
           _args = [
             "SUPER + code:49"
-            (lib.generators.mkLuaInline ''hl.dsp.focus({ workspace = "name:0" })'')
+            (lib.generators.mkLuaInline ''hl.dsp.focus({ workspace = "name:0-obsidian" })'')
             {description = "Switch to workspace 0";}
           ];
         }
       ];
       workspace_rule = [
         {
-          workspace = "name:0";
+          workspace = "name:0-obsidian";
           persistent = true;
         }
       ];
       window_rule = lib.mkAfter [
         {
           match.initial_class = "^(md.obsidian.Obsidian)$";
-          workspace = "name:0";
+          workspace = "name:0-obsidian";
         }
       ];
       on = [

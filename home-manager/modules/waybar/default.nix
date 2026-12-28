@@ -491,8 +491,8 @@ in {
               on-scroll-up = "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.focus({ workspace = \"m-1\" })'";
               on-scroll-down = "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.focus({ workspace = \"m+1\" })'";
               persistent-workspaces = {};
-              # Hyprland's own order: a named workspace such as name:0 has a
-              # negative id and sits left of workspace 1, as it does when cycling
+              # By number. Since Hyprland 0.57 a named workspace has no id and ends up
+              # on the right; a host that wants it on the left sorts by name instead
               sort-by = "id";
             };
 

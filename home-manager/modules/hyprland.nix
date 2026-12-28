@@ -179,8 +179,8 @@ in {
           workspace = mkOption {
             type = types.nullOr (types.either types.int types.str);
             default = null;
-            example = "name:0";
-            description = "The workspace the app opens on: a number, or a name such as name:0 or special:music.";
+            example = "name:0-obsidian";
+            description = "The workspace the app opens on: a number, or a name such as name:0-obsidian or special:music. A name cannot be just a number, Hyprland rejects name:0.";
           };
           match = mkOption {
             type = types.nullOr (types.attrsOf types.str);
