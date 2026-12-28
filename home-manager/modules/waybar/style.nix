@@ -273,7 +273,7 @@ in {
     #workspaces button.active,
     #workspaces button.urgent {
       min-width: ${px shape};
-      transition: background-size 380ms cubic-bezier(0.34, 1.7, 0.5, 1), min-width 300ms cubic-bezier(0.34, 1.5, 0.6, 1);
+      transition: background-size 380ms cubic-bezier(0.34, 1.7, 0.5, 1), min-width 300ms cubic-bezier(0.34, 1.5, 0.6, 1), margin 300ms cubic-bezier(0.34, 1.5, 0.6, 1);
     }
     #workspaces button.active {
       border-radius: ${px (segment / 2)};
@@ -286,6 +286,29 @@ in {
       color: @on-tertiary;
     }
     ${lib.concatMapStrings workspace (lib.genList toString 10)}
+    /* Workspaces 1 (top-right corner), 2 (top-right & bottom-left), and 3
+       (bottom corners) extend past the concentric inner circle of the 15px
+       pill ends. Give them breathing room only when active/urgent right
+       against a curved end of #workspaces-and-privacy, leaving the default
+       setup (1 first with others after it, 4–9/0 last) unchanged. */
+    #workspaces-and-privacy > widget:first-child #workspaces button.ws-2.active:first-child,
+    #workspaces-and-privacy > widget:first-child #workspaces button.ws-2.urgent:first-child {
+      margin-left: 4px;
+    }
+    #workspaces-and-privacy > widget:last-child #workspaces button.ws-1.active:last-child,
+    #workspaces-and-privacy > widget:last-child #workspaces button.ws-1.urgent:last-child,
+    #workspaces-and-privacy > widget:last-child #workspaces button.ws-2.active:last-child,
+    #workspaces-and-privacy > widget:last-child #workspaces button.ws-2.urgent:last-child {
+      margin-right: 4px;
+    }
+    #workspaces-and-privacy > widget:first-child #workspaces button.ws-3.active:first-child,
+    #workspaces-and-privacy > widget:first-child #workspaces button.ws-3.urgent:first-child {
+      margin-left: 3px;
+    }
+    #workspaces-and-privacy > widget:last-child #workspaces button.ws-3.active:last-child,
+    #workspaces-and-privacy > widget:last-child #workspaces button.ws-3.urgent:last-child {
+      margin-right: 3px;
+    }
     /* By eye, as the triangle is lower at its sides */
     #workspaces button.ws-3.active label,
     #workspaces button.ws-3.urgent label {
