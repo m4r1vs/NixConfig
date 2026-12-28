@@ -15,22 +15,43 @@ with lib; let
   # Wrapped so hyprlang doesn't parse the Lua arguments
   dpmsOn = pkgs.writeShellScript "hypridle-dpms-on" "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.dpms({ action = \"on\" })'";
   dpmsOff = pkgs.writeShellScript "hypridle-dpms-off" "${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'";
-  lockCmd =
-    if hasRgbTheme
-    then
-      pkgs.writeShellScript "hypridle-lock" ''
-        exec 8>"''${XDG_RUNTIME_DIR:-/tmp}/hypridle-lock.lock"
-        if ! ${pkgs.util-linux}/bin/flock -n 8; then
-          exit 0
-        fi
-        if ${pkgs.procps}/bin/pgrep -x hyprlock >/dev/null 2>&1; then
-          exit 0
-        fi
-        /run/current-system/sw/bin/rgb-theme dim 8>&- </dev/null >/dev/null 2>&1 &
-        ${lib.getExe config.programs.hyprlock.package} 8>&-
-        /run/current-system/sw/bin/rgb-theme apply 8>&- </dev/null >/dev/null 2>&1 &
-      ''
-    else "${pkgs.procps}/bin/pgrep -x hyprlock >/dev/null || ${lib.getExe config.programs.hyprlock.package}";
+  # hyprlock only exits with 0 after an unlock. If it crashes, the session stays
+  # locked with nothing to unlock it, so start it again (Hyprland accepts that
+  # through `misc.allow_session_lock_restore`). Unlike the lock at boot, this one
+  # never ends the session, because that would close all open windows.
+  lockCmd = pkgs.writeShellScript "hypridle-lock" ''
+    exec 8>"''${XDG_RUNTIME_DIR:-/tmp}/hypridle-lock.lock"
+    if ! ${pkgs.util-linux}/bin/flock -n 8; then
+      exit 0
+    fi
+    if ${pkgs.procps}/bin/pgrep -x hyprlock >/dev/null 2>&1; then
+      exit 0
+    fi
+    # As at boot: a signal before hyprlock has its handler must not kill it
+    trap "" USR2
+    ${optionalString hasRgbTheme "/run/current-system/sw/bin/rgb-theme dim 8>&- </dev/null >/dev/null 2>&1 &"}
+    failures=0
+    while :; do
+      started=$SECONDS
+      status=0
+      ${lib.getExe config.programs.hyprlock.package} 8>&- || status=$?
+      if [ "$status" -eq 0 ]; then
+        break
+      fi
+      # Give up only when it keeps failing right after the start
+      if [ $((SECONDS - started)) -ge 60 ]; then
+        failures=0
+      fi
+      failures=$((failures + 1))
+      if [ "$failures" -ge 5 ]; then
+        ${pkgs.util-linux}/bin/logger -t hypridle-lock "hyprlock exited with $status, giving up after $failures failures"
+        break
+      fi
+      ${pkgs.util-linux}/bin/logger -t hypridle-lock "hyprlock exited with $status, starting it again"
+      ${pkgs.coreutils}/bin/sleep 1
+    done
+    ${optionalString hasRgbTheme "/run/current-system/sw/bin/rgb-theme apply 8>&- </dev/null >/dev/null 2>&1 &"}
+  '';
   afterSleep = pkgs.writeShellScript "hypridle-after-sleep" ''
     ${dpmsOn}
     ${optionalString config.services.configured.hyprsunset.enable "${scripts.nightlight} sync >/dev/null 2>&1 || true"}

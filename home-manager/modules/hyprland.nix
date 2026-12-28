@@ -603,6 +603,8 @@ in {
               else "^ghostty\\.(.+)$";
             disable_splash_rendering = true;
             initial_workspace_tracking = 0;
+            # Lets hypridle's lock command start hyprlock again after a crash
+            allow_session_lock_restore = true;
             force_default_wallpaper = 0;
             bell_sound = "none";
           };
