@@ -62,6 +62,11 @@ in {
       default = cfg.isGraphical || cfg.isWSL;
       description = "Interactive dev machine that gets the full toolchain. Set to false on a graphical host of a non-developer.";
     };
+    hasBluetooth = mkOption {
+      type = types.bool;
+      default = cfg.isDesktop && cfg.isX86;
+      description = "Host has Bluetooth hardware and should enable BlueZ and Bluetooth UIs.";
+    };
     hasPowerProfiles = readOnly "power-profiles-daemon is enabled" (config.services.power-profiles-daemon.enable or false);
     hasNpuServer = readOnly "NPU transcription server is enabled" (config.configured.npu.server.enable or false);
     hasSttServer = readOnly "Local STT transcription server (NPU or Vulkan Whisper) is enabled" (

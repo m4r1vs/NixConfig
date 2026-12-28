@@ -509,7 +509,6 @@ in {
       gnome.gnome-keyring.enable = true;
       gvfs.enable = true;
       udisks2.enable = true;
-      blueman.enable = true;
 
       /*
       DNS per network link, which NetworkManager feeds. Changing networks swaps
@@ -713,7 +712,7 @@ in {
       # DDC/CI (/dev/i2c-*) for external monitor brightness control
       i2c.enable = true;
       wirelessRegulatoryDatabase = true;
-      bluetooth = {
+      bluetooth = lib.mkIf config.configured.host.hasBluetooth {
         enable = true;
         powerOnBoot = true;
         settings = {
@@ -730,9 +729,9 @@ in {
         };
       };
       # Bluetooth Xbox One / Series X|S controller driver (handles ERTM quirk);
-      # keyed on services.blueman.enable because NixOS's xpadneo module itself
+      # keyed on configured.host.hasBluetooth because NixOS's xpadneo module itself
       # defines hardware.bluetooth.enable, so referencing bluetooth.enable directly recurses.
-      xpadneo.enable = lib.mkDefault config.services.blueman.enable;
+      xpadneo.enable = lib.mkDefault config.configured.host.hasBluetooth;
     };
 
     virtualisation = lib.mkIf isX86 {

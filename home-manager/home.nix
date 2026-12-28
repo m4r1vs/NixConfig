@@ -42,32 +42,17 @@ in {
       sd-card-automount.enable = lib.mkDefault host.isDesktop;
     };
     awww.enable = host.windowManager == "hyprland";
-    blueman-applet.enable = host.isDesktop && osConfig.services.blueman.enable;
     mpris-proxy.enable = host.isDesktop;
     network-manager-applet.enable = host.isDesktop;
     polkit-gnome.enable = host.isDesktop;
   };
 
-  dconf.settings = lib.mkIf host.isDesktop (
-    {
-      "org/virt-manager/virt-manager/connections" = {
-        autoconnect = ["qemu:///system"];
-        uris = ["qemu:///system"];
-      };
-    }
-    // lib.optionalAttrs config.services.blueman-applet.enable {
-      # Disable Blueman's AutoConnect plugin: it polls powered-off headsets
-      # every 60s (waking the BT radio, spamming bluetoothd, and triggering
-      # libdbusmenu warnings in waybar). Modern headsets reconnect on their own.
-      "org/blueman/general".plugin-list = ["!AutoConnect"];
-      "org/blueman/plugins/autoconnect".services = lib.hm.gvariant.mkEmptyArray (
-        lib.hm.gvariant.type.tupleOf [
-          lib.hm.gvariant.type.string
-          lib.hm.gvariant.type.string
-        ]
-      );
-    }
-  );
+  dconf.settings = lib.mkIf host.isDesktop {
+    "org/virt-manager/virt-manager/connections" = {
+      autoconnect = ["qemu:///system"];
+      uris = ["qemu:///system"];
+    };
+  };
 
   programs = {
     configured = {
@@ -80,7 +65,7 @@ in {
       docker-darwin.enable = host.isDarwin;
       fastfetch.enable = true;
       fzf.enable = true;
-      galaxy-buds.enable = host.isDev && host.isDesktop && osConfig.services.blueman.enable;
+      galaxy-buds.enable = host.isDev && host.hasBluetooth;
       ghostty.enable = host.isGraphical || host.isWSL;
       git.enable = true;
       helium.enable = usesBrowser "helium";

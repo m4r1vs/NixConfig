@@ -337,14 +337,6 @@ in {
               "text/x-tex"
             ];
           };
-          blueman = lib.mkIf config.services.blueman-applet.enable {
-            name = "Bluetooth";
-            genericName = "Blueman";
-            icon = "blueman";
-            type = "Application";
-            categories = ["Settings"];
-            noDisplay = true;
-          };
           "${systemArgs.hostname}" = {
             name = "Marius' ${systemArgs.hostname}";
             genericName = "${osConfig.system.nixos.distroName} on ${systemArgs.hostname}";
@@ -551,7 +543,7 @@ in {
             type = "Application";
             categories = ["System"];
           };
-          rofi-bluetooth = lib.mkIf config.services.blueman-applet.enable {
+          rofi-bluetooth = lib.mkIf host.hasBluetooth {
             name = "Bluetooth Manager";
             genericName = "SUPER+Shift+B";
             comment = "Manage bluetooth connections";

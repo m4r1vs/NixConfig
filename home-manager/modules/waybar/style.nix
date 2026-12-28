@@ -40,7 +40,7 @@ What to know about GTK 3 here:
   roundLeft = ["media-and-volume"];
   roundRight = ["media-and-volume" "misc"];
   segments = ["cpu" "memory" "disk" "custom-coolant" "pulseaudio" "custom-media" "custom-weather" "custom-gcal" "battery"];
-  buttons = ["custom-netbird" "custom-powermode" "custom-notifications" "custom-caffeinate" "custom-gamemode"];
+  buttons = ["custom-netbird" "bluetooth" "custom-powermode" "custom-notifications" "custom-caffeinate" "custom-gamemode"];
 
   # What panels have of their shadow left and right in an image, see shapes.py
   shadow = 3;
@@ -385,6 +385,8 @@ in {
       background: @secondary-container;
       color: @on-secondary-container;
     }
+    #bluetooth.off,
+    #bluetooth.disabled,
     #custom-notifications.dnd-none,
     #custom-notifications.dnd-notification {
       color: @outline;

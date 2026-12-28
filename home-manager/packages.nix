@@ -96,6 +96,9 @@ in {
           wl-copy-files # cli to copy files to Wayland clipboard (used by yazi plugin)
           xdg-utils # xdg-open, etc.
         ]
+        ++ lib.optionals host.hasBluetooth [
+          overskride # Bluetooth GUI manager (GTK4/Wayland)
+        ]
         ++ (
           if isX86
           then [

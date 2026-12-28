@@ -1,6 +1,5 @@
 {
   config,
-  lib,
   systemArgs,
   ...
 }: {
@@ -138,8 +137,7 @@
     };
   };
 
-  hardware.bluetooth.enable = lib.mkForce false;
-  services.blueman.enable = lib.mkForce false;
+  configured.host.hasBluetooth = false;
   services.configured.auto-upgrade = {
     flake = "github:m4r1vs/NixConfig";
     prebuilt = true;

@@ -289,6 +289,7 @@ in {
               modules =
                 optional hasNetbird "custom/netbird"
                 ++ ["tray"]
+                ++ optional host.hasBluetooth "bluetooth"
                 ++ optional host.hasPowerProfiles "custom/powermode"
                 ++ [
                   "battery"
@@ -516,7 +517,7 @@ in {
                   "Shortwave" = " Shortwave";
                   "Signal" = "󰭻 Signal";
                   "Steam" = " Steam";
-                  "Bluetooth Devices" = "󰂯 Bluetooth Manager";
+                  "Overskride" = "󰂯 Overskride";
                   "(.*) - Obsidian (.*)" = "󰂺 $1";
                   "WhatsApp Electron :: (.*)" = " $1";
                 }
@@ -592,12 +593,25 @@ in {
               ];
             };
 
+            bluetooth = mkIf host.hasBluetooth {
+              format = "󰂯";
+              format-disabled = "󰂲";
+              format-off = "󰂲";
+              format-connected = "󰂱";
+              format-no-controller = "";
+              tooltip-format = "{controller_alias}\t{status}";
+              tooltip-format-connected = "{controller_alias}\t{num_connections} connected\n\n{device_enumerate}";
+              tooltip-format-enumerate-connected = "{device_alias}";
+              tooltip-format-enumerate-connected-battery = "{device_alias}\t{device_battery_percentage}%";
+              on-click = "${lib.getExe pkgs.overskride}";
+              on-click-right = "${scripts.rofi-launch} bluetooth";
+            };
+
             tray = {
               icon-size = 14;
               rotate = 0;
               spacing = 5;
               icons = {
-                "blueman" = "bluetooth";
                 "whatsapp" = "whatsapp";
                 "KDE Connect Indicator" = "kdeconnect";
                 "whatsapp-electron_status_icon_1" = "whatsapp";

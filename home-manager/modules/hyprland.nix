@@ -982,7 +982,7 @@ in {
               )
               9)
           )
-          ++ lib.optionals config.services.blueman-applet.enable [
+          ++ lib.optionals host.hasBluetooth [
             (bindd "SUPER + SHIFT + b" "Rofi Bluetooth" (exec "${scripts.rofi-launch} bluetooth"))
           ]
           ++ lib.optionals config.programs.configured.npu-dictate.enable [

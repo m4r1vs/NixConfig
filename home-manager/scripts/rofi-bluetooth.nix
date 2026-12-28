@@ -79,12 +79,12 @@
             return
           fi
 
-          # Connected ones first, then paired ones, then what a scan has found
-          local connected paired line mac name
+          # Connected ones first, then bonded ones, then what a scan has found
+          local connected bonded line mac name
           local -a macs=() known=() new=()
           local -A names=()
           connected=$(bt devices Connected)
-          paired=$(bt devices Paired)
+          bonded=$(bt devices Bonded)
           while read -r line; do
             [[ "$line" =~ ^Device\ ([0-9A-Fa-f:]{17})\ ?(.*)$ ]] || continue
             mac="''${BASH_REMATCH[1]}"
@@ -92,7 +92,7 @@
             names[$mac]="''${name:-$mac}"
             if [[ "$connected" == *"$mac"* ]]; then
               macs+=("$mac")
-            elif [[ "$paired" == *"$mac"* ]]; then
+            elif [[ "$bonded" == *"$mac"* ]]; then
               known+=("$mac")
             else
               new+=("$mac")
@@ -133,7 +133,11 @@
             exec {fd}<&-
             if [[ "$connected" == *"$mac"* ]]; then
               battery=$(device_battery "$info")
-              rofi_row "$(device_icon "$info")" "''${names[$mac]}" "Connected''${battery:+ · $battery}" info "device:$mac" active true
+              if is Bonded "$info"; then
+                rofi_row "$(device_icon "$info")" "''${names[$mac]}" "Connected''${battery:+ · $battery}" info "device:$mac" active true
+              else
+                rofi_row "$(device_icon "$info")" "''${names[$mac]}" "Connected · Unbonded" info "device:$mac" urgent true
+              fi
             else
               rofi_row "$(device_icon "$info")" "''${names[$mac]}" "Paired" info "device:$mac"
             fi
@@ -150,7 +154,7 @@
 
         # MAC [SELECTION]: connect, pair and trust a device
         device_menu() {
-          local mac="$1" info name icon battery row text
+          local mac="$1" info name icon battery row text prop
           info=$(bt info "$mac")
           name=$(device_name "$info")
           icon=$(device_icon "$info")
@@ -161,9 +165,9 @@
           printf '\000theme\037textbox-icon { content: "%s"; }\n' "''${rofi_icons[$icon]}"
           menu "''${battery:+$battery · }$mac" "''${2-}"
 
-          for row in "connect Connected" "link Paired" "trusted Trusted"; do
-            read -r icon text <<<"$row"
-            if is "$text" "$info"; then
+          for row in "connect Connected Connected" "link Paired Bonded" "trusted Trusted Trusted"; do
+            read -r icon text prop <<<"$row"
+            if is "$prop" "$info"; then
               rofi_row "$icon" "$text" "On" info "$text:$mac" active true
             else
               rofi_row "$icon" "$text" "Off" info "$text:$mac"
@@ -172,18 +176,59 @@
           rofi_row back "Back" "" info "back:$mac" urgent true
         }
 
-        # in_background COMMAND MAC: for as long as the device takes
+        notify_err() {
+          ${scripts.nixos-notify} -e -u normal -n nix-mascot-panicked -t 4000 -h string:synchronous:rofi-bluetooth "Bluetooth" "$1" || true
+        }
+
+        # Pair and store a persistent bond (BlueZ rejects HIDP for !bonded devices)
+        ensure_bonded() {
+          local mac="$1" info scan_pid i
+          info=$(bt info "$mac")
+          if is Bonded "$info"; then
+            return 0
+          fi
+          # A bare connect can leave Paired: yes, Bonded: no, causing `pair` to
+          # fail with org.bluez.Error.AlreadyExists until the stale entry is removed.
+          if is Paired "$info"; then
+            bluetoothctl remove "$mac" || return 1
+            bluetoothctl scan on </dev/null >/dev/null 2>&1 &
+            scan_pid=$!
+            for i in {1..20}; do
+              if [ -n "$(bt info "$mac")" ]; then break; fi
+              sleep 0.3
+            done
+            kill "$scan_pid" 2>/dev/null || true
+            wait "$scan_pid" 2>/dev/null || true
+          fi
+          timeout 30 bluetoothctl --agent NoInputNoOutput pair "$mac" || return 1
+          is Bonded "$(bt info "$mac")" || return 1
+          bluetoothctl trust "$mac" || true
+        }
+
+        # in_background ACTION MAC: for as long as the device takes
         in_background() {
-          local name verb="$1"
-          case "$1" in
-            connect) verb="connect to" ;;
-            pair) verb="pair with" ;;
-          esac
-          name=$(device_name "$(bt info "$2")")
+          local action="$1" mac="$2" name
+          name=$(device_name "$(bt info "$mac")")
           (
-            if ! bluetoothctl "$1" "$2"; then
-              ${scripts.nixos-notify} -e -u normal -n nix-mascot-panicked -t 4000 -h string:synchronous:rofi-bluetooth "Bluetooth" "Could not $verb ''${name:-$2}" || true
-            fi
+            case "$action" in
+              disconnect)
+                if ! timeout 15 bluetoothctl disconnect "$mac"; then
+                  notify_err "Could not disconnect ''${name:-$mac}"
+                fi
+                ;;
+              pair)
+                if ! ensure_bonded "$mac"; then
+                  notify_err "Could not pair with ''${name:-$mac}"
+                fi
+                ;;
+              connect)
+                if ! ensure_bonded "$mac"; then
+                  notify_err "Could not pair with ''${name:-$mac}"
+                elif ! is Connected "$(bt info "$mac")" && ! timeout 15 bluetoothctl connect "$mac"; then
+                  notify_err "Could not connect to ''${name:-$mac}"
+                fi
+                ;;
+            esac
           ) </dev/null >/dev/null 2>&1 &
         }
 
@@ -243,14 +288,15 @@
           device:*) device_menu "$mac" 0 ;;
           back:*) main_menu "$mac" ;;
           Connected:*)
-            if is Connected "$(bt info "$mac")"; then
+            info=$(bt info "$mac")
+            if is Connected "$info" && is Bonded "$info"; then
               in_background disconnect "$mac"
             else
               in_background connect "$mac"
             fi
             ;;
           Paired:*)
-            if is Paired "$(bt info "$mac")"; then
+            if is Bonded "$(bt info "$mac")"; then
               bt remove "$mac" >/dev/null
               main_menu
             else
