@@ -18,6 +18,12 @@
     else systemArgs.hostname;
   installable = "${flakeUri}#nixosConfigurations.${flakeAttr}.config.system.build.toplevel";
 
+  # What git fetches for `prebuilt`
+  gitUrl =
+    if lib.hasPrefix "github:" flakeUri
+    then "https://github.com/${lib.removePrefix "github:" flakeUri}"
+    else lib.removePrefix "git+" flakeUri;
+
   # CI adds the file .comin/<hostname> to deploy-<hostname>, on top of the commit
   # of main it was built from, see ci/advance-deploy-branch.sh
   downloadSystem = ''
@@ -28,7 +34,7 @@
 
     git init --quiet --bare "$TMP_DIR/repo"
     cd "$TMP_DIR/repo"
-    git remote add origin ${lib.escapeShellArg "https://github.com/${lib.removePrefix "github:" flakeUri}"}
+    git remote add origin ${lib.escapeShellArg gitUrl}
     git fetch --quiet --depth=2 --filter=blob:none origin main ${lib.escapeShellArg "deploy-${systemArgs.hostname}"}
 
     if [ "$(git rev-parse ${lib.escapeShellArg "origin/deploy-${systemArgs.hostname}^1"})" != "$(git rev-parse origin/main)" ]; then
@@ -144,7 +150,8 @@ in {
       downloading the finished system instead of updating flake.lock and
       building here. CI has to update the inputs of `flake`, build this host,
       upload it to a cache this host trusts and name the result in the branch
-      deploy-<hostname> (.github/workflows/workstations.yml). A manual rebuild
+      deploy-<hostname> (.github/workflows/workstations.yml). Root fetches a private `flake`
+      of the form git+ssh:// with whatever SSH key it has for that host. A manual rebuild
       does not depend on any of it'';
     bootHelper = lib.mkOption {
       type = lib.types.package;
@@ -168,8 +175,8 @@ in {
           message = "services.configured.auto-upgrade.flake may contain at most one '#'.";
         }
         {
-          assertion = cfg.prebuilt -> cfg.flake != null && builtins.match "github:[^/#]+/[^/#]+" cfg.flake != null && config.configured.nixCache.enable;
-          message = "services.configured.auto-upgrade.prebuilt needs a flake of the form github:owner/repo and configured.nixCache.enable.";
+          assertion = cfg.prebuilt -> cfg.flake != null && builtins.match "github:[^/#]+/[^/#]+|git\\+(ssh|https)://[^?#]+" cfg.flake != null && config.configured.nixCache.enable;
+          message = "services.configured.auto-upgrade.prebuilt needs a flake of the form github:owner/repo or git+ssh://host/path and configured.nixCache.enable.";
         }
       ];
 

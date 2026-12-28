@@ -79,6 +79,8 @@ in {
   "nix-cache-api-token.age".publicKeys = nixCacheServerKeys;
   "nix-cache-signing-key.age".publicKeys = nixCacheServerKeys;
   "nix-cache-htpasswd.age".publicKeys = nixCacheServerKeys;
+  # The login of yannix, whose repository has the password
+  "nix-cache-htpasswd-yannix.age".publicKeys = nixCacheServerKeys;
   # Read-only password for the cache, on every host that uses it
   "nix-cache-netrc.age".publicKeys = [
     marius

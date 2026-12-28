@@ -1,0 +1,184 @@
+# Builds yannix, whose configuration is in the private repository
+# tjarkosharko/linuxpad, and uploads it to our Nix cache. The workflow there calls
+# this one on every push and once a week. Then this updates flake.lock first, so
+# that yannix follows our main, and publishes the update once it is built. See
+# nixos-modules/server/docs/NIX-CACHE.md.
+#
+# Our hosts trust what the cache has signed, so nothing from the other repository
+# may run outside of Nix's sandbox in the job `build`: the scripts are ours, the
+# flake cannot set options of Nix or add caches, and there are no inputs. niks3
+# accepts uploads from this file on main only (hosts/nixner/nix-cache.nix).
+name: Build yannix
+
+on:
+  workflow_call:
+    secrets:
+      NIX_CACHE_READ_PASSWORD: {required: true}
+
+permissions: {}
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      # Only set if there was an update
+      updated: ${{ steps.update.outputs.commit }}
+      commit: ${{ steps.update.outputs.commit || steps.head.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+          path: host
+      - id: head
+        working-directory: host
+        run: echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'push'
+        with:
+          repository: m4r1vs/NixConfig
+          ref: main
+          path: ours
+          sparse-checkout: ci
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        if: github.event_name != 'push'
+        with:
+          github_access_token: ${{ github.token }}
+          extra_nix_config: |
+            accept-flake-config = false
+      - name: Update flake.lock
+        id: update
+        if: github.event_name != 'push'
+        working-directory: host
+        run: ../ours/ci/flake-update.sh create "flake-update-$GITHUB_RUN_ID"
+
+  build:
+    needs: update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      system: ${{ steps.evaluate.outputs.system }}
+    env:
+      HOST: yannix
+      NIKS3_SERVER_URL: https://nix-cache.niveri.dev
+      FIXED_CACHES: "1"
+      # The runner of a private repository has 8 GB of memory
+      GC_INITIAL_HEAP_SIZE: 1G
+    steps:
+      # It also has a small disk, so this deletes what we do not need from it
+      - uses: wimpysworld/nothing-but-nix@b2574ec1cf1462bee0a34de0fb6ff11ad3c43cb2 # v12
+        with:
+          hatchet-protocol: cleave
+          witness-carnage: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.update.outputs.commit }}
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: m4r1vs/NixConfig
+          ref: main
+          path: ours
+          sparse-checkout: ci
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          github_access_token: ${{ github.token }}
+          extra_nix_config: |
+            accept-flake-config = false
+            sandbox = true
+            sandbox-fallback = false
+            always-allow-substitutes = true
+            fallback = true
+            extra-substituters = https://nix-cache.niveri.dev https://nix-community.cachix.org
+            extra-trusted-public-keys = nix-cache.niveri.dev-1:0Ivv1AxCrMynK5MvDvjzNnRBWghzVUbVYeAqQq1ZzUk= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=
+      - name: Allow reading from our cache
+        env:
+          PASSWORD: ${{ secrets.NIX_CACHE_READ_PASSWORD }}
+        run: |
+          printf 'machine nix-cache.niveri.dev\nlogin yannix\npassword %s\n' "$PASSWORD" |
+            sudo sh -c 'umask 077; cat >/etc/nix/netrc'
+          sudo chown "$USER" /etc/nix/netrc
+          sudo mkdir -p -m 0777 "$RUNNER_TOOL_CACHE"
+      # Uploads every finished build, also when the job fails or is cancelled
+      - uses: Mic92/niks3-action@53fc4d8be8e7f3693e1a6be91eede40590b0d1d2 # v1.12.0
+        id: niks3
+        with:
+          server-url: ${{ env.NIKS3_SERVER_URL }}
+      - name: Evaluate
+        id: evaluate
+        working-directory: host
+        run: ../ours/ci/evaluate-host.sh "$HOST"
+      - name: Build and upload
+        working-directory: host
+        env:
+          DRV: ${{ steps.evaluate.outputs.drv }}
+          SYSTEM: ${{ steps.evaluate.outputs.system }}
+          NIKS3_BIN_DIR: ${{ steps.niks3.outputs.binary-dir }}
+          NIKS3_TOKEN_SCRIPT: ${{ steps.niks3.outputs.auth-token-script }}
+        run: ../ours/ci/build-host.sh "$HOST" "$DRV" "$SYSTEM"
+
+  # On its own, so that no build runs with write access to the repository
+  deploy:
+    needs: [update, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    env:
+      COMMIT: ${{ needs.update.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: host
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: m4r1vs/NixConfig
+          ref: main
+          path: ours
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Move the update to main
+        if: needs.update.outputs.updated
+        working-directory: host
+        run: ../ours/ci/flake-update.sh publish "$COMMIT"
+      - name: Let yannix install this commit
+        working-directory: host
+        env:
+          SYSTEM: ${{ needs.build.outputs.system }}
+        run: ../ours/ci/advance-deploy-branch.sh yannix "$COMMIT" "$SYSTEM"
+      # GitHub starts no workflow for a push with its own token
+      - name: Build again if main got other commits during the update
+        if: needs.update.outputs.updated
+        working-directory: host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --quiet origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$COMMIT" ]; then
+            workflow="${GITHUB_WORKFLOW_REF%@*}"
+            gh workflow run "${workflow##*/}" --ref main
+          fi
+
+  clean-up:
+    needs: [update, deploy]
+    if: always() && needs.update.outputs.updated
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/flake-update-$GITHUB_RUN_ID"

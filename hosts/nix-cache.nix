@@ -4,7 +4,7 @@ which CI fills with the closures of our hosts.
 
 It only ever saves work: whatever is missing there, or all of it while the
 cache is unreachable, is built locally. Off by default, since a host needs its
-key in secrets/secrets.nix to read the password.
+key in secrets/secrets.nix to read the password, or a `netrcSecret` of its own.
 */
 {
   lib,
@@ -14,10 +14,17 @@ key in secrets/secrets.nix to read the password.
 with lib; let
   cfg = config.configured.nixCache;
 in {
-  options.configured.nixCache.enable = mkEnableOption "the private Nix cache on nixner";
+  options.configured.nixCache = {
+    enable = mkEnableOption "the private Nix cache on nixner";
+    netrcSecret = mkOption {
+      type = types.path;
+      default = ../secrets/nix-cache-netrc.age;
+      description = "Age-encrypted netrc file with the login for the cache. A host in its own repository brings one with its own login, which can be revoked without changing the others.";
+    };
+  };
 
   config = mkIf cfg.enable {
-    age.secrets.nix-cache-netrc.file = ../secrets/nix-cache-netrc.age;
+    age.secrets.nix-cache-netrc.file = cfg.netrcSecret;
 
     nix.settings = {
       substituters = ["https://nix-cache.niveri.dev"];

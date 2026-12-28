@@ -22,6 +22,7 @@ flowchart LR
 | [`.github/workflows/workstations.yml`](../../../.github/workflows/workstations.yml) | Which workstations are built, and on which runner |
 | [`.github/workflows/flake-update.yml`](../../../.github/workflows/flake-update.yml) | The nightly update of `flake.lock` |
 | [`.github/workflows/build-host.yml`](../../../.github/workflows/build-host.yml) | The job itself, called by all of them |
+| [`.github/workflows/build-yannix.yml`](../../../.github/workflows/build-yannix.yml) | The same for [yannix](#yannix), called from its own repository |
 | [`ci/`](../../../ci) | The scripts these jobs run |
 
 The packages are in the private bucket `nix-cache` on Cloudflare R2, which does not charge for downloads. niks3 checks the password and then answers with a link to R2 that is valid for 15 minutes. Whoever has such a link can download that one file without the password.
@@ -77,7 +78,15 @@ nixbook does the same first two steps (a launchd agent, also only on AC power, l
 
 If CI has had no system for the newest commit for over a day, a notification says so once. Run `auto-upgrade` in a terminal to upgrade right away, or to see why there is nothing to install.
 
-Hosts without `prebuilt` (nixpad, virtnix, downstream hosts) still update `flake.lock` and build on their own.
+Hosts without `prebuilt` (nixpad, virtnix) still update `flake.lock` and build on their own.
+
+### yannix
+
+The configuration of yannix is in the private repository `tjarkosharko/linuxpad`. Its workflow calls our `build-yannix.yml` on every push and on Sunday morning. The weekly run first updates `flake.lock` to our `main`. It publishes the update only after the system was built and uploaded, then moves `deploy-yannix` in that repository, which the laptop follows like worknix does. The runs use the free minutes of that account (public repositories are free, private ones are not), on runners with 2 CPUs, 8 GB of memory and a small disk.
+
+Its login `yannix` can read the whole cache. Tjark can read the password, because it is a secret of his repository (`NIX_CACHE_READ_PASSWORD`) and in `host/nix-cache-netrc.age` there. To revoke it, empty `secrets/nix-cache-htpasswd-yannix.age` and remove the rule for `tjarkosharko/linuxpad` in `hosts/nixner/nix-cache.nix`.
+
+Root on the laptop fetches the private repository with the SSH host key, which is a read-only deploy key there.
 
 ### What makes the build job fast
 
@@ -167,4 +176,4 @@ Then create the key (see Rotate credentials) and set `services.niks3.s3.endpoint
 
 ## Trust
 
-Whoever can push to this repository can put software on every host: `comin` and auto-upgrade install what the `deploy-*` branches name, if our cache has signed it. The same goes for whoever can upload. niks3 accepts uploads only from `build-host.yml` on `main` of this repository, and the workflow pins third-party actions to commits. Update those pins deliberately. Hosts get a read-only password; the API token of niks3 has admin rights and stays on nixner.
+Whoever can push to this repository can put software on every host: `comin` and auto-upgrade install what the `deploy-*` branches name, if our cache has signed it. The same goes for whoever can upload. niks3 accepts uploads only from `build-host.yml` and `build-yannix.yml` on `main` of this repository, and the workflows pin third-party actions to commits. The second one builds what somebody else pushes: it keeps that inside of Nix's sandbox, so a build can only add its own store paths and not replace those of our hosts. That holds as long as no step runs code from the other repository, takes Nix settings or caches from it, or restores a GitHub cache that it can write. Update those pins deliberately. Hosts get a read-only password; the API token of niks3 has admin rights and stays on nixner.

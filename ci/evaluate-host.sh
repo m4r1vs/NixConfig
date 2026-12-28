@@ -51,7 +51,9 @@ if ! result=$(evaluate --option substitute false --option allow-import-from-deri
   result=$(evaluate)
 fi
 
-if [ -n "${GITHUB_ACTIONS:-}" ]; then
+# FIXED_CACHES: a host of another repository must not add a cache. What came from
+# there would be uploaded to ours, which signs it for all hosts.
+if [ -n "${GITHUB_ACTIONS:-}" ] && [ -z "${FIXED_CACHES:-}" ]; then
   mkdir -p ~/.config/nix
   jq -r .settings <<<"$result" | sed 's/^ *//' | tee -a ~/.config/nix/nix.conf
 fi

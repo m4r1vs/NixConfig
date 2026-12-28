@@ -64,6 +64,7 @@ in {
     nix-cache-api-token = secret cfg.user ../../secrets/nix-cache-api-token.age;
     nix-cache-signing-key = secret cfg.user ../../secrets/nix-cache-signing-key.age;
     nix-cache-htpasswd = secret config.services.nginx.user ../../secrets/nix-cache-htpasswd.age;
+    nix-cache-htpasswd-yannix = secret config.services.nginx.user ../../secrets/nix-cache-htpasswd-yannix.age;
   };
 
   services.niks3 = {
@@ -98,16 +99,34 @@ in {
     # get public paths from there.
     priority = 50;
 
-    # Only our build workflow on main may upload
+    # Only our build workflows on main may upload
     oidc.providers.github = {
       issuer = "https://token.actions.githubusercontent.com";
       audience = "https://${domain}";
-      boundClaims = {
-        repository = [repository];
-        ref = ["refs/heads/main"];
-        job_workflow_ref = ["${repository}/.github/workflows/build-host.yml@refs/heads/main"];
-      };
-      scopes = ["write"];
+      rules = [
+        {
+          boundClaims = {
+            repository = [repository];
+            ref = ["refs/heads/main"];
+            job_workflow_ref = ["${repository}/.github/workflows/build-host.yml@refs/heads/main"];
+          };
+          scopes = ["write"];
+          # Reserves every name, so that others only get those of their own rule
+          pins = ["*"];
+        }
+        # yannix lives in another repository, whose workflow has to call ours.
+        # That one decides what is uploaded, not the repository that calls it.
+        {
+          boundClaims = {
+            repository = ["tjarkosharko/linuxpad"];
+            ref = ["refs/heads/main"];
+            job_workflow_ref = ["${repository}/.github/workflows/build-yannix.yml@refs/heads/main"];
+            runner_environment = ["github-hosted"];
+          };
+          scopes = ["write"];
+          pins = ["yannix"];
+        }
+      ];
     };
 
     # CI pins the current closure of every host, so this only removes old ones
@@ -144,6 +163,14 @@ in {
     eventsConfig = "worker_connections 4096;";
     appendConfig = "worker_rlimit_nofile 16384;";
 
+    # yannix has a login of its own, to revoke it without changing our hosts
+    appendHttpConfig = ''
+      map $remote_user $nix_cache_htpasswd {
+        default ${config.age.secrets.nix-cache-htpasswd.path};
+        yannix ${config.age.secrets.nix-cache-htpasswd-yannix.path};
+      }
+    '';
+
     # Not services.niks3.nginx: reads need our password. The token that niks3
     # would accept for them has admin rights, so hosts must not have it.
     virtualHosts.${domain} = {
@@ -155,12 +182,12 @@ in {
         brotli off;
       '';
       locations = {
-        "/" =
-          proxy ''
-            proxy_set_header Authorization "";
-            proxy_max_temp_file_size 0;
-          ''
-          // {basicAuthFile = config.age.secrets.nix-cache-htpasswd.path;};
+        "/" = proxy ''
+          auth_basic "Nix cache";
+          auth_basic_user_file $nix_cache_htpasswd;
+          proxy_set_header Authorization "";
+          proxy_max_temp_file_size 0;
+        '';
         # niks3 checks the token itself. A push lists every object of the closure.
         "/api/" = proxy "client_max_body_size 128m;";
         "= /health" = proxy "";
