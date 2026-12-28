@@ -35,7 +35,10 @@ in {
       greetd = let
         # Fails closed: if hyprlock exits non-zero (crash, missing config, etc.),
         # exit Hyprland cleanly so greetd falls back to tuigreet.
+        # Ignore SIGUSR2 across exec so a signal arriving during dynamic linking
+        # before hyprlock's main()/run() arms its handler cannot kill it (140).
         lockSession = pkgs.writeShellScript "hyprland-session-lock" ''
+          trap "" USR2
           status=0
           ${lib.getExe pkgs.hyprlock} || status=$?
           if [ "$status" -ne 0 ]; then

@@ -1525,3 +1525,26 @@ index 0000000..ca519f5
 +    bool                                  hasLastFrame   = false;
 +    std::chrono::steady_clock::time_point lastFrameTime{};
 +};
+diff --git a/src/main.cpp b/src/main.cpp
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -4,6 +4,7 @@
+ #include "helpers/Log.hpp"
+ #include "core/AnimationManager.hpp"
+ 
++#include <csignal>
+ #include <string_view>
+ 
+ #include <hyprutils/cli/ArgumentParser.hpp>
+@@ -17,6 +18,11 @@ static void printVersion() {
+ }
+ 
+ int main(int argc, char** argv, char** envp) {
++    // Ignore SIGUSR2 until CHyprlock::run() installs the eventfd handler so
++    // background updaters (e.g. MPRIS cache at boot) cannot terminate hyprlock
++    // during config parsing or Wayland/EGL initialization.
++    std::signal(SIGUSR2, SIG_IGN);
++
+     std::vector<const char*>        args(argv, argv + argc);
+ 
+     Hyprutils::CLI::CArgumentParser argParser(args);

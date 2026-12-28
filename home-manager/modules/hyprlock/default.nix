@@ -79,16 +79,38 @@ in {
             printf '%s|%s|%s' "$text" "$card" "$play"
           }
 
+          # Only signal hyprlock instances whose SIGUSR2 handler is already armed
+          # (SigCgt bit 11 = 0x800). Sending SIGUSR2 during dynamic linking or
+          # early startup kills hyprlock with exit 140 (and ends a boot session).
+          signal_hyprlock() {
+            local pid cgt
+            for pid in $(${pkgs.procps}/bin/pgrep -u "$UID" -x hyprlock 2>/dev/null || true); do
+              cgt=$(${pkgs.gawk}/bin/awk '/^SigCgt:/ {print $2}' "/proc/$pid/status" 2>/dev/null || true)
+              if [[ -n "$cgt" ]] && (( (0x''${cgt: -4} & 0x800) != 0 )); then
+                kill -USR2 "$pid" 2>/dev/null || true
+              fi
+            done
+          }
+
           # Tells hyprlock about anything new but the progress. Both the ticker below
           # and the watcher call it, so whoever finds a new song has to report it.
           update() {
             (
               ${pkgs.util-linux}/bin/flock 9
+              local had_notified=0 prev=""
+              if [ -e "$DIR/.notified" ]; then
+                had_notified=1
+                prev=$(cat "$DIR/.notified" 2>/dev/null || true)
+              fi
               ${scripts.mpris-hyprlock} --write-cache "$DIR" || true
               sig=$(state_sig)
-              if [ "$sig" != "$(cat "$DIR/.notified" 2>/dev/null)" ]; then
+              if [ "$sig" != "$prev" ]; then
                 printf '%s' "$sig" > "$DIR/.notified"
-                ${pkgs.procps}/bin/pkill -USR2 -x hyprlock >/dev/null 2>&1 || true
+                # On cold boot with no active player, seed .notified silently
+                # instead of signaling a just-starting hyprlock with nothing new.
+                if [ "$had_notified" -eq 1 ] || [ -s "$DIR/text" ]; then
+                  signal_hyprlock
+                fi
               fi
             ) 9>"$DIR/.lock"
           }
