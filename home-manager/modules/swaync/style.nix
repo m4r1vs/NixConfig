@@ -190,8 +190,10 @@ in
       margin-left: 170px;
       opacity: 1;
     }
+    /* Covers are square, so only their corners are cut. The radius of the card without its padding */
     ${each players " .image-mask"} {
-      ${recolored "app-0"}
+      border-radius: 16px;
+      background: black;
     }
     ${each players " .notification"} {
       --card: ${album.card};
