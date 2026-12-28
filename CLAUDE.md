@@ -68,7 +68,7 @@ macOS ties privacy grants (Accessibility, called "Device Control and Data Access
 
 ### Downstream hosts
 
-A host can live in its own repository that has this flake as its only input and calls `lib.mkHost` (defined in `flake.nix`). yannix does: a non-developer's laptop that follows `main` through its daily auto-upgrade, so whatever lands on `main` reaches it within a day. Its owner cannot edit anything here; he overrides from his side. `examples/downstream` is a stand-in with the same shape and is evaluated by `eval-hosts`.
+A host can live in its own repository that has this flake as its only input and calls `lib.mkHost` (defined in `flake.nix`). yannix does: a non-developer's laptop that follows `main` through its daily auto-upgrade, so whatever lands on `main` reaches it within a day. Its owner cannot edit anything here; he overrides from his side. `examples/downstream` is a stand-in with the same shape and is evaluated by `eval-hosts`. The yannix repository is checked out at `~/Projects/linuxpad` (the host is in `host/`), so check there whether a change here breaks it.
 
 That makes these a public interface. Keep them working, or change `examples/downstream` and the downstream repository in the same go:
 
