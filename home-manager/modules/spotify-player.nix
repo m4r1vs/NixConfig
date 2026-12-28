@@ -61,6 +61,10 @@ in {
           if isDesktop
           then "Always"
           else "Never";
+        notify_format = {
+          summary = "{track}";
+          body = "{artists}\n{album}";
+        };
         notify_streaming_only = true;
         notify_transient = true;
         cover_img_width = 15;

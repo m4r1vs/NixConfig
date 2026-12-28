@@ -7,12 +7,14 @@ the mascot climbs in our own notifications.
 `dir` has the colors, every role of Material as `@primary-container`, and the
 images that shapes.py draws. `scripts.material-theme` writes both for each
 wallpaper and mode. Our fork of swaync (pkgs/swaynotificationcenter.nix) adds
-`imagemask`, `wavyprogress`, the count, the button for Do Not Disturb, and the
-classes `app-<name>`, `shape-<n>` and `photo`.
+`imagemask`, `wavyprogress`, the count, the button for Do Not Disturb, the
+classes `app-<name>`, `shape-<n>` and `photo`, and for photos `--image-color`,
+their main color, and `.image-backdrop`, the photo behind the
+`.notification-foreground`.
 
 What to know about GTK 4 here:
 - `*` unsets everything, as swaync's own style is always loaded before this one.
-- There is no `:has()`, `::before`, `clip-path`, `mask` or `max-width`.
+- There is no `:is()`, `:has()`, `::before`, `clip-path`, `mask` or `max-width`.
 - A shape is an image. Black "-symbolic" ones take the `color` of their node with
   `-gtk-recolor`, the others are drawn in their color already.
 - Popups are cut off at the edge of their window, so shadows have to fit into the
@@ -53,6 +55,29 @@ What to know about GTK 4 here:
       else char) (lib.toLower name);
   # What nixos-notify and hey-computer send, with the mascot as the icon
   mascots = [(appClass hostname) (appClass "Hey Computer")];
+
+  # Their notifications look like the album: spotify_player and the desktop client
+  players = map (name: ".notification-row.photo" + appClass name) ["spotify_player" "spotify"];
+  # The color of the cover with another lightness, and not more chroma than this
+  cover = lightness: chroma: "oklch(from var(--image-color) ${lightness} min(c, ${chroma}) h)";
+  album =
+    if mode == "dark"
+    then {
+      card = cover "0.29" "0.065";
+      text = cover "0.95" "0.03";
+      dim = cover "0.86" "0.06";
+      button = cover "0.42" "0.08";
+      accent = cover "0.82" "0.12";
+      onAccent = cover "0.25" "0.06";
+    }
+    else {
+      card = cover "0.90" "0.06";
+      text = cover "0.22" "0.05";
+      dim = cover "0.36" "0.08";
+      button = cover "0.80" "0.09";
+      accent = cover "0.48" "0.14";
+      onAccent = cover "0.98" "0.01";
+    };
 
   buttons = [".notification-action button" ".hc-draft-action" ".inline-reply-button"];
   expanded = ".notification-group:not(.collapsed) .notification-row";
@@ -154,6 +179,38 @@ in
     }
     .notification-row.photo imagemask {
       background-image: none;
+    }
+
+    /* --- Album: its cover also fades in from the right --- */
+    .image-backdrop {
+      opacity: 0;
+    }
+    ${each players " .image-backdrop"} {
+      margin-left: 170px;
+      opacity: 1;
+    }
+    ${each players " .image-mask"} {
+      ${recolored "app-0"}
+    }
+    ${each players " .notification"} {
+      --card: ${album.card};
+      --on-card: ${album.text};
+      --dim: ${album.dim};
+    }
+    ${each players " .notification-foreground"} {
+      background: linear-gradient(to right, var(--card) 172px, alpha(var(--card), 0.8) 65%, alpha(var(--card), 0.3));
+    }
+    /* Keeps the text off the clearest part of it */
+    ${each players " .text-box"} {
+      margin-right: 72px;
+    }
+    ${each players " .notification-action button"} {
+      background: ${album.button};
+      color: ${album.text};
+    }
+    ${each players " .notification-action button:hover"} {
+      background: ${album.accent};
+      color: ${album.onAccent};
     }
 
     /* --- Text --- */

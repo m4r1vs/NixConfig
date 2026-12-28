@@ -107,6 +107,8 @@ in {
         # Icons have their size in style.nix
         notification-icon-size = -1;
         notification-image-mask = true;
+        notification-image-color = true;
+        notification-image-backdrop = true;
         # The width of a card without its padding, and 16:9
         notification-body-image-width = 448;
         notification-body-image-height = 252;
