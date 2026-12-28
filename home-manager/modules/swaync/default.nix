@@ -77,6 +77,9 @@ in {
     # custom-dark-light-theme links one of them to ~/.config/swaync/style.css
     home.file = listToAttrs (map (mode: nameValuePair (styleFile mode) {text = style mode;}) modes);
 
+    # Without it, a rebuild stops swaync before systemd has read the new unit. The
+    # client of Waybar asks for it at once, so D-Bus starts the old version again
+    systemd.user.services.swaync.Unit.X-SwitchMethod = "restart";
     systemd.user.services.swaync.Unit.X-Restart-Triggers =
       [
         "${pkgs.swaynotificationcenter}"

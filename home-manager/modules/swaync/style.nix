@@ -58,8 +58,9 @@ What to know about GTK 4 here:
 
   # Their notifications look like the album: spotify_player and the desktop client
   players = map (name: ".notification-row.photo" + appClass name) ["spotify_player" "spotify"];
-  # The color of the cover with another lightness, and not more chroma than this
-  cover = lightness: chroma: "oklch(from var(--image-color) ${lightness} min(c, ${chroma}) h)";
+  # The color of the cover with another lightness, and not more chroma than this.
+  # Without one, e.g. if the daemon is older than this file, that of the wallpaper
+  cover = lightness: chroma: "oklch(from var(--image-color, @primary) ${lightness} min(c, ${chroma}) h)";
   album =
     if mode == "dark"
     then {
