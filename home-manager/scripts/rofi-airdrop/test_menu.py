@@ -67,9 +67,10 @@ class MenuTests(unittest.TestCase):
             XDG_STATE_HOME=str(self.dir / "state"), XDG_CONFIG_HOME=str(self.dir / "config"),
             PYTHONPATH=str(Path(__file__).parent.parent / "shell-menu"),
         )
-        patch = mock.patch.dict(os.environ, env)
-        patch.start()
-        self.addCleanup(patch.stop)
+        # These tests are faster than anybody can read
+        for patch in (mock.patch.dict(os.environ, env), mock.patch.multiple(controller, SEEN_SECONDS=0, REPEAT_SECONDS=0)):
+            patch.start()
+            self.addCleanup(patch.stop)
         self.addCleanup(controller.stop_receiver)
 
     def write(self, name: str, text: str) -> None:
@@ -158,6 +159,26 @@ class MenuTests(unittest.TestCase):
         shell.pick("Start receiving")
         shell.until(lambda s: s.error == "owly: no monitor mode")
         self.assertIsNotNone(shell.row("Start receiving"))
+
+    def test_what_failed_is_said_on_other_pages(self) -> None:
+        self.write("broken", "")
+        self.write("slow", "0.4")
+        shell = self.start().page("main", busy=False)
+        shell.pick("Start receiving")
+        shell.pick("Radio doctor")
+        shell.page("doctor")
+        shell.until(lambda s: s.error == "Receiving: owly: no monitor mode")
+
+    def test_a_radio_that_fails_while_a_name_is_typed(self) -> None:
+        self.write("broken", "")
+        self.write("slow", "0.4")
+        self.write("clipboard", "https://example.org/a")
+        shell = self.start()
+        shell.pick("Send clipboard URL")
+        shell.pick("Type a name")
+        shell.page("name").until(lambda s: s.error == "owly: no monitor mode")
+        shell.back()
+        shell.page("devices").until(lambda s: s.error == "owly: no monitor mode")
 
     def test_our_radio_can_be_stopped(self) -> None:
         controller.ensure_radio_up(quiet=True)
@@ -299,6 +320,32 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.sent()[0][2], "--to=Test Mac")
         self.assertEqual(self.read("browses"), "")
         self.assert_wifi_is_back()
+
+    def test_enter_twice_or_held_does_not_send(self) -> None:
+        self.write("clipboard", "https://example.org/a")
+        with mock.patch.multiple(controller, SEEN_SECONDS=0.5, REPEAT_SECONDS=0.25):
+            shell = self.start()
+            shell.pick("Send clipboard URL")
+            shell.page("devices")
+            # Held from before the page was there until after it could be read
+            until = time.monotonic() + 0.8
+            while time.monotonic() < until:
+                shell.pick("Test Mac")
+                time.sleep(0.04)
+            time.sleep(0.3)
+            self.assertEqual((shell.closed, self.sent()), (False, []))
+            shell.pick("Test Mac")
+            self.finish(shell)
+        self.assertEqual(self.sent()[0][2], "--to=Test Mac")
+
+    def test_a_device_that_was_searched_for_is_meant(self) -> None:
+        self.write("clipboard", "https://example.org/a")
+        with mock.patch.object(controller, "SEEN_SECONDS", 60):
+            shell = self.start()
+            shell.pick("Send clipboard URL")
+            shell.page("devices").send("pick", view=shell.view["id"], id="primary", action="open", query="mac")
+            self.finish(shell)
+        self.assertEqual(self.sent()[0][2], "--to=Test Mac")
 
     def test_ours_is_chosen_but_the_radio_fails(self) -> None:
         self.write("slow", "0.4")

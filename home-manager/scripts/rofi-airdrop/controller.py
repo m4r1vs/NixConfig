@@ -1223,6 +1223,9 @@ def cmd_receive_daemon() -> int:
 
 BUSY = "Another AirDrop operation is already running"
 SCAN_SECONDS = 8
+# How long nobody can have seen a page yet, and how fast a held key comes again at least
+SEEN_SECONDS = 0.7
+REPEAT_SECONDS = 0.25
 
 
 def action_lock() -> shell_menu.Lock:
@@ -1460,6 +1463,9 @@ class AirdropMenu:
         self.browsing = False
         self.files: List[Path] = []
         self.urls: List[str] = []
+        # When it was shown, and when a key was last ignored on it
+        self.shown_at = 0.0
+        self.ignored_at = 0.0
 
     def run(self, args: Sequence[str]) -> int:
         what = args[0] if args else ""
@@ -1506,8 +1512,9 @@ class AirdropMenu:
             if not isinstance(value, Exception):
                 self.radio_up = value[1]
             self.refresh_main()
-            if problem and self.page == "main":
-                self.menu.error(problem)
+            if problem:
+                # On another page it has to say what it is about
+                self.menu.error(problem if self.page == "main" else f"{'Radio' if answer.id == 'stop_radio' else 'Receiving'}: {problem}")
 
     # ---- The main page
 
@@ -1731,6 +1738,7 @@ class AirdropMenu:
         self.devices, self.status, self.scanning = [], "", True
         self.radio.scan()
         self.show_devices(**view)
+        self.shown_at = time.monotonic()
 
     def on_radio(self, radio: Radio, kind: str, value: object) -> None:
         if radio is not self.radio:
@@ -1744,8 +1752,8 @@ class AirdropMenu:
             self.scanning, self.status = False, ""
         if self.page == "devices":
             self.show_devices()
-            if kind == "failed":
-                self.menu.error(str(value))
+        if kind == "failed" and self.page in ("devices", "name"):
+            self.menu.error(str(value))
 
     def show_devices(self, **more: object) -> None:
         assert self.radio is not None
@@ -1754,9 +1762,7 @@ class AirdropMenu:
         view: Dict[str, object] = {
             "id": f"devices:{self.pages}",
             "parent": "main",
-            "layout": "tiles",
-            "columns": 3 if len(rows) <= 6 else 4,
-            "lines": 2,
+            **shell_menu.tiles(3 if len(rows) <= 6 else 4),
             "search": "title",
             "placeholder": "Send to…",
             "icon": {"name": "upload"},
@@ -1803,8 +1809,22 @@ class AirdropMenu:
             rows.append(row("type", "Type a name", "typed", state=["urgent"]))
         return rows
 
+    def too_soon(self) -> bool:
+        """Whether Enter was still meant for the page before.
+
+        A device is selected from the start, and what was sent to it cannot be taken back.
+        """
+        now = time.monotonic()
+        if now - self.shown_at >= SEEN_SECONDS and now - self.ignored_at >= REPEAT_SECONDS:
+            return False
+        self.ignored_at = now
+        return True
+
     def on_devices(self, answer: Answer) -> Optional[int]:
         assert self.radio is not None
+        # With some text it was searched for
+        if answer.kind == "pick" and answer.id.split(":")[0] in ("primary", "device") and not answer.text and self.too_soon():
+            return None
         if answer.kind == "back":
             self.last_radio, self.radio = self.radio, None
             threading.Thread(target=self.last_radio.release, kwargs={"silent": True}).start()
@@ -1834,7 +1854,10 @@ class AirdropMenu:
 
     def on_name(self, answer: Answer) -> Optional[int]:
         if answer.kind == "back":
+            assert self.radio is not None
             self.show_devices()
+            if self.radio.failed:
+                self.menu.error(self.radio.failed)
         elif answer.text.strip():
             return self.send(answer.text.strip())
         return None

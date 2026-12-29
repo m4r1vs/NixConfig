@@ -18,6 +18,10 @@ import urllib.parse
 from pathlib import Path
 from typing import IO, Any, Callable, Dict, List, NamedTuple, Optional, Sequence
 
+# Of the title of a tile. The shell makes a tile with more as low as a row of text, and cuts off what is in it. When it
+# does not any more (`settle` in its picker.rs), this should be 2, as names of devices and documents are long
+TILE_LINES = 1
+
 
 class Answer(NamedTuple):
     """What happened next.
@@ -230,6 +234,11 @@ def row(name: str, title: str, icon: str, **more: Any) -> Dict[str, Any]:
     """`icon` is a name in icons.json of the shell. What is empty is left out."""
     fields = {key: plain(value) if isinstance(value, str) else value for key, value in more.items() if value}
     return {"id": name, "title": plain(title), "icon": {"name": icon}, **fields}
+
+
+def tiles(columns: int) -> Dict[str, Any]:
+    """The part of a view that says so. With one line for the title there are fewer, or too many would look the same."""
+    return {"layout": "tiles", "columns": columns if TILE_LINES > 1 else min(columns, 3), "lines": TILE_LINES}
 
 
 def web_address(text: str) -> Optional[str]:
