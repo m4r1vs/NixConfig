@@ -140,7 +140,7 @@ in {
 
         current_mode() {
           local ppd
-          ppd=$(powerprofilesctl get 2>/dev/null || echo "balanced")
+          ppd=''${1:-$(powerprofilesctl get 2>/dev/null || echo "balanced")}
           if [ "$ppd" = "power-saver" ] && [ -e "$STATE_FILE" ]; then
             echo "very-light"
           else
@@ -273,7 +273,9 @@ in {
           fi
           ;;
         query)
-          current_mode
+          # Not "balanced" if the daemon does not answer
+          profile=$(powerprofilesctl get) || exit 1
+          current_mode "$profile"
           ;;
         waybar)
           if [ "$(current_mode)" = "very-light" ]; then
