@@ -66,6 +66,12 @@
           return 1
         }
 
+        # Connected, but the sound still goes somewhere else
+        not_switched() {
+          notify normal 5000 "$1 connected" "Could not switch the audio $2 to it" "$icon_panicked"
+          exit 1
+        }
+
         set_defaults_and_notify() {
           local mac="$1"
           local dev_name="$2"
@@ -104,11 +110,11 @@
 
           local switched=""
           if [ -n "$sink_id" ]; then
-            wpctl set-default "$sink_id"
+            wpctl set-default "$sink_id" || not_switched "$dev_name" "output"
             switched="Output"
           fi
           if [ -n "$source_id" ]; then
-            wpctl set-default "$source_id"
+            wpctl set-default "$source_id" || not_switched "$dev_name" "input"
             if [ -n "$switched" ]; then
               switched="Output & input"
             else
