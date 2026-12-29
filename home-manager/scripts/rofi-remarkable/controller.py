@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -285,13 +286,41 @@ def read_clipboard_url() -> Optional[str]:
 _cloud = threading.Lock()
 
 
-def run_ctl(args: Sequence[str], *, timeout: float = 120.0) -> Tuple[int, Optional[Dict[str, Any]], str]:
+def run_until(cmd: Sequence[str], timeout: float, stop: threading.Event) -> subprocess.CompletedProcess:
+    """`subprocess.run`, but `stop` ends it, and what it has started as well: ctl waits for rmapi."""
+    end = time.monotonic() + timeout
+    with subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+    ) as process:
+        while True:
+            late = time.monotonic() > end
+            if late or stop.is_set():
+                for sign in (signal.SIGTERM, signal.SIGKILL):
+                    try:
+                        os.killpg(process.pid, sign)
+                        process.communicate(timeout=2.0)
+                    except ProcessLookupError:
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+                raise subprocess.TimeoutExpired(cmd, timeout) if late else InterruptedError("Not needed any more")
+            try:
+                out, err = process.communicate(timeout=0.05)
+                return subprocess.CompletedProcess(cmd, process.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                pass
+
+
+def run_ctl(
+    args: Sequence[str], *, timeout: float = 120.0, stop: Optional[threading.Event] = None,
+) -> Tuple[int, Optional[Dict[str, Any]], str]:
+    """`stop` is for what others do not have to wait for."""
     bins = get_bins()
     cloud = args[0] not in ("browser-tab", "stream-stop")
     if cloud:
         _cloud.acquire()
     try:
-        res = subprocess.run(
+        res = run_until([bins["ctl"], *args], timeout, stop) if stop else subprocess.run(
             [bins["ctl"], *args],
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -581,9 +610,9 @@ def fetch_cloud_entries(*, force_refresh: bool = False, quiet: bool = False) -> 
         return None
 
 
-def load_cloud_entries() -> List[Dict[str, Any]]:
+def load_cloud_entries(stop: Optional[threading.Event] = None) -> List[Dict[str, Any]]:
     """All documents and folders of the cloud, or a RuntimeError that says why not."""
-    rc, data, err = run_ctl(["find", "/", "--json"], timeout=45.0)
+    rc, data, err = run_ctl(["find", "/", "--json"], timeout=45.0, stop=stop)
     if rc != 0 or not data or not isinstance(data.get("entries"), list):
         raise RuntimeError(err or "Failed to fetch cloud documents.")
     entries = list(data["entries"])
@@ -798,6 +827,8 @@ def default_folder(cfg: RemarkableUIConfig, files: Sequence[Path]) -> str:
 def upload_files(supported: Sequence[Path], target_dir: str, skipped: Sequence[str] = ()) -> int:
     """One after the other. `skipped` are names of files that were chosen as well."""
     left_out = f"\nSkipped: {', '.join(skipped[:4])}" if skipped else ""
+    # The name of a folder can end with a space, which `put` takes from the end of a path
+    put_dir = target_dir if target_dir == target_dir.rstrip() else f"{target_dir}/"
     sent: List[str] = []
     failed: List[str] = []
     for idx, p in enumerate(supported, start=1):
@@ -819,7 +850,7 @@ def upload_files(supported: Sequence[Path], target_dir: str, skipped: Sequence[s
             )
         else:
             rc, _data, err = run_ctl(
-                ["put", str(p), target_dir, "--force", "--json"],
+                ["put", str(p), put_dir, "--force", "--json"],
                 timeout=120.0,
             )
         if rc == 0:
@@ -1150,6 +1181,13 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
 class RemarkableMenu:
     """Its pages. What takes time runs in threads and comes back as `news`."""
 
+    # Title and tag of what failed, as the commands without a window say it
+    FAILED = {
+        "refresh": ("reMarkable Cloud Error", "remarkable-sync"),
+        "library": ("reMarkable Cloud Error", "remarkable-sync"),
+        "stream_stop": ("reMarkable Screen Share Error", "remarkable-stream"),
+    }
+
     def __init__(self, menu: Menu, cfg: RemarkableUIConfig) -> None:
         self.menu = menu
         self.cfg = cfg
@@ -1171,6 +1209,8 @@ class RemarkableMenu:
         self.entries: Optional[List[Dict[str, Any]]] = None
         self.syncing = False
         self.document = ""
+        # Set when the window goes for an action, which must not wait for a list that nobody will see
+        self.leaving = threading.Event()
 
     def run(self, args: Sequence[str]) -> int:
         what = args[0] if args else ""
@@ -1236,10 +1276,10 @@ class RemarkableMenu:
             self.show_folders()
         elif page == "library" and answer.id == "library":
             self.show_library()
-        elif page not in ("main", "library", "folders"):
-            return None
-        if failed and answer.id not in ("clipboard", "tab"):
-            self.menu.error(failed)
+        if failed and answer.id in self.FAILED:
+            # On a page about something else it has to say what it is about
+            known = page == "main" or page in ("library", "folders") and answer.id != "stream_stop"
+            self.menu.error(failed if known else f"{self.FAILED[answer.id][0]}: {failed}")
         return None
 
     def leave(self, work: Callable[[], int]) -> Optional[int]:
@@ -1247,6 +1287,7 @@ class RemarkableMenu:
         if not self.lock.take():
             self.menu.error(BUSY)
             return None
+        self.leaving.set()
         self.menu.close()
         try:
             return work()
@@ -1256,10 +1297,16 @@ class RemarkableMenu:
     def start(self, name: str, says: str, work: Callable[[], None]) -> None:
         """An action that takes some time, and leaves the page where it is."""
         def run() -> None:
-            with action_lock() as free:
-                if not free:
-                    raise RuntimeError(BUSY)
-                work()
+            try:
+                with action_lock() as free:
+                    if not free:
+                        raise RuntimeError(BUSY)
+                    work()
+            except Exception as exc:
+                if not self.menu.open:
+                    title, tag = self.FAILED[name]
+                    notify(title, str(exc), urgency="critical", timeout_ms=8000, sync_tag=tag)
+                raise
 
         self.working[name] = says
         self.show_main()
@@ -1371,12 +1418,7 @@ class RemarkableMenu:
         return None
 
     def refresh(self) -> None:
-        try:
-            entries = load_cloud_entries()
-        except RuntimeError as exc:
-            if not self.menu.open:
-                notify("reMarkable Cloud Error", str(exc), urgency="critical", timeout_ms=8000, sync_tag="remarkable-sync")
-            raise
+        entries = load_cloud_entries()
         if self.menu.open:
             self.menu.note("reMarkable Cloud Synced")
         else:
@@ -1386,6 +1428,8 @@ class RemarkableMenu:
         rc, _data, err = run_ctl(["stream-stop", "--json"], timeout=12.0)
         if rc != 0:
             raise RuntimeError(err or "Failed to stop reMarkable screen share.")
+        if not self.menu.open:
+            notify("reMarkable Screen Share Stopped", urgency="low", timeout_ms=3500, sync_tag="remarkable-stream", transient=True)
 
     def open_downloads(self) -> Optional[int]:
         try:
@@ -1482,6 +1526,7 @@ class RemarkableMenu:
         if not has_rmapi_credentials():
             self.show_pair()
             return None
+        self.leaving.set()
         self.menu.close()
         picked = pick_files_with_yazi()
         if not picked:
@@ -1503,7 +1548,7 @@ class RemarkableMenu:
     def load(self) -> None:
         if not self.syncing:
             self.syncing = True
-            self.menu.job("library", load_cloud_entries)
+            self.menu.job("library", lambda: load_cloud_entries(self.leaving))
 
     def open_folders(self) -> None:
         self.sync()
@@ -1514,9 +1559,7 @@ class RemarkableMenu:
             "id": "folders",
             "parent": "main",
             "accent": "secondary",
-            "layout": "tiles",
-            "columns": 3,
-            "lines": 2,
+            **shell_menu.tiles(3),
             "search": "title",
             "placeholder": "Select Folder…",
             "icon": {"name": "folder"},
@@ -1558,19 +1601,21 @@ class RemarkableMenu:
                 "text": "Missing parent folders are created automatically",
             })
             return None
-        return self.upload(answer.text if answer.action == "path" else answer.id.removeprefix("folder:"))
+        if answer.action == "path":
+            return self.upload_to_typed(answer.text)
+        return self.upload(answer.id.removeprefix("folder:"))
 
     def on_folder_new(self, answer: Answer) -> Optional[int]:
         if answer.kind == "submit":
-            return self.upload(answer.text)
+            return self.upload_to_typed(answer.text)
         self.show_folders()
         return None
 
-    def upload(self, typed: str) -> Optional[int]:
+    def upload_to_typed(self, text: str) -> Optional[int]:
         # Every path begins at the top, also if that was not typed
-        folder = "/" + typed.strip().strip("/")
-        if not typed.strip():
-            return None
+        return self.upload("/" + text.strip().strip("/")) if text.strip() else None
+
+    def upload(self, folder: str) -> Optional[int]:
         return self.leave(lambda: self.uploaded(upload_files(self.files, folder, self.skipped)))
 
     # ---- The library
@@ -1593,9 +1638,7 @@ class RemarkableMenu:
             "id": "library",
             "parent": "main",
             "accent": "secondary",
-            "layout": "tiles",
-            "columns": 4,
-            "lines": 2,
+            **shell_menu.tiles(4),
             "search": "title",
             "placeholder": "Search reMarkable Documents…",
             "icon": {"name": "tablet"},

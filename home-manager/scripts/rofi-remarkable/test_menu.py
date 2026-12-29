@@ -10,14 +10,20 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "shell-menu"))
+sys.path[:0] = [str(Path(__file__).parent.parent / name) for name in ("shell-menu", "remarkable-ctl")]
+import ctl  # noqa: E402
 import shell_menu  # noqa: E402
 import testing  # noqa: E402
 from test_controller import controller  # noqa: E402
 
-# Each command answers with the file of its name, after `slow` seconds, and fails if the answer says so
+# Each command answers with the file of its name, after `slow` seconds, and fails if the answer says so.
+# `both` is there if something else wanted the cloud while it still made the list
 CTL = """
 cd "$FAKES" || exit
+case $1 in
+  find) echo $$ >find.pid ;;
+  put | send-* | get) if kill -0 "$(cat find.pid 2>/dev/null)" 2>/dev/null; then : >both; fi ;;
+esac
 sleep "$(cat "slow-$1" 2>/dev/null || echo 0)"
 cat "ctl-$1" 2>/dev/null || echo '{"ok": true}'
 ! grep -q '"ok": false' "ctl-$1" 2>/dev/null
@@ -111,6 +117,27 @@ class MenuTests(unittest.TestCase):
 
     def asked(self, command: str):
         return [call for call in testing.calls(self.dir, "ctl") if call[0] == command]
+
+    def says(self, title: str):
+        """The notification with this title, which comes after the window is gone."""
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            for call in testing.calls(self.dir, "notify"):
+                if title in call:
+                    return call[call.index(title):]
+            time.sleep(0.02)
+        self.fail(f"no {title}: {self.said()}")
+
+    def wait_for(self, name: str) -> None:
+        end = time.monotonic() + 5
+        while not (self.dir / name).exists():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.02)
+
+    def leave(self, shell: testing.Shell) -> None:
+        shell.escape()
+        self.thread.join(5)
+        self.assertFalse(self.thread.is_alive())
 
     # ---- The main page
 
@@ -244,6 +271,40 @@ class MenuTests(unittest.TestCase):
         time.sleep(0.2)
         self.assertEqual(self.asked("stream"), [["stream", "--notify"]])
 
+    def test_screen_share_that_ends_after_the_window(self) -> None:
+        state = {"pid": os.getpid(), "transport": "usb", "status": "running"}
+        controller.stream_state_path().write_text(json.dumps(state), encoding="utf-8")
+        self.write("slow-stream-stop", "0.4")
+        for answer, title, more in (
+            ({"ok": False, "error": "tablet is gone"}, "reMarkable Screen Share Error", ["tablet is gone"]),
+            ({"ok": True}, "reMarkable Screen Share Stopped", []),
+        ):
+            self.answer("stream-stop", answer)
+            shell = self.start()
+            shell.pick("Stop Screen Share")
+            shell.until(lambda s: s.row("Stop Screen Share").get("state") == ["busy"])
+            self.leave(shell)
+            self.assertEqual(self.says(title)[1:], more)
+
+    def test_what_failed_is_said_on_other_pages(self) -> None:
+        self.write("slow-find", "0.4")
+        self.answer("find", OFFLINE)
+        shell = self.start().page("main", busy=False)
+        shell.pick("Refresh Cloud Cache")
+        shell.pick("Send URL")
+        shell.page("url")
+        shell.until(lambda s: s.error == "reMarkable Cloud Error: No route to the cloud\nCheck the network")
+        self.assertEqual(self.said(), [])
+
+    def test_refresh_that_fails_after_the_window(self) -> None:
+        self.write("slow-find", "0.4")
+        self.answer("find", OFFLINE)
+        shell = self.start().page("main", busy=False)
+        shell.pick("Refresh Cloud Cache")
+        shell.until(lambda s: s.row("Refresh Cloud Cache").get("state") == ["busy"])
+        self.leave(shell)
+        self.assertEqual(self.says("reMarkable Cloud Error")[1:], ["No route to the cloud\nCheck the network"])
+
     def test_refresh_stays(self) -> None:
         self.write("slow-find", "0.3")
         shell = self.start().page("main", busy=False)
@@ -331,6 +392,28 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.said()[-1], ("Sent 2 file(s) to reMarkable", "a.pdf, b.md\n-> /Reading/A & B\nSkipped: x.zip"))
         self.assertIsNone(controller.load_cloud_cache())
 
+    def test_an_upload_does_not_wait_for_the_list(self) -> None:
+        self.write("slow-find", "8")
+        shell = self.start("resume", self.files("a.pdf"))
+        shell.page("folders", busy=True)
+        self.wait_for("find.pid")
+        began = time.monotonic()
+        shell.pick("Inbox")
+        self.finish(shell)
+        self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(self.said()[-1][0], "Sent 1 file(s) to reMarkable")
+        # And not both at once: they write the same files
+        self.assertFalse((self.dir / "both").exists())
+
+    def test_a_folder_that_ends_with_a_space(self) -> None:
+        self.answer("find", {"ok": True, "entries": [{"type": "dir", "path": "/ Odd "}]})
+        shell = self.start("resume", self.files("a.pdf"))
+        shell.pick("Odd")
+        self.finish(shell)
+        self.assertEqual(self.asked("put")[0][2], "/ Odd /")
+        # Which is the same one, also for ctl
+        self.assertEqual(ctl.normalize_remote_dir("/ Odd /"), "/ Odd ")
+
     def test_folders_of_an_old_list_without_the_cloud(self) -> None:
         self.cached(age=5000)
         self.answer("find", OFFLINE)
@@ -381,6 +464,19 @@ class MenuTests(unittest.TestCase):
         shell.page("library", busy=True)
         self.assertEqual(len(shell.rows), 4)
         shell.until(lambda s: s.titles() == ["Refresh Document List", "Old"])
+
+    def test_a_download_does_not_wait_for_the_list(self) -> None:
+        self.cached(age=5000)
+        self.write("slow-find", "8")
+        shell = self.start("browse")
+        self.wait_for("find.pid")
+        shell.pick("New")
+        began = time.monotonic()
+        shell.pick("Download Raw Document")
+        self.finish(shell)
+        self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(len(self.asked("get")), 1)
+        self.assertFalse((self.dir / "both").exists())
 
     def test_library_offline(self) -> None:
         self.cached(age=5000)
