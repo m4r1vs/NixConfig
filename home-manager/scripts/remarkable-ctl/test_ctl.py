@@ -130,31 +130,37 @@ class TestBrowserBridge(unittest.TestCase):
 
 
 class TestUrlPrompt(unittest.TestCase):
-    def ask(self, env, suggested=None):
-        """The command and the rows for rofi."""
+    def ask(self, env, suggested=None, returncode=0, stdout="https://example.org/a\n"):
+        """The answer, the command and the rows for rofi or for the shell."""
         calls = []
 
         def run(cmd, **kwargs):
-            if cmd[0] == "/view-args":
-                return mock.Mock(returncode=0, stdout=f"-theme\n/{cmd[1]}.rasi\n")
             calls.append((cmd, kwargs["input"]))
-            return mock.Mock(returncode=0, stdout="https://example.org/a\n")
+            return mock.Mock(returncode=returncode, stdout=stdout)
 
-        with mock.patch.dict(os.environ, {"REMARKABLE_ROFI": "rofi", **env}), mock.patch.object(ctl.subprocess, "run", side_effect=run):
-            self.assertEqual(ctl.prompt_url_rofi(suggested), "https://example.org/a")
-        return calls[0]
+        env = {"REMARKABLE_ROFI": "rofi", "REMARKABLE_PICK": "", **env}
+        with mock.patch.dict(os.environ, env), mock.patch.object(ctl.subprocess, "run", side_effect=run):
+            url = ctl.prompt_url_rofi(suggested)
+        return (url, *calls[0])
 
     def test_view(self) -> None:
-        env = {"REMARKABLE_ROFI_VIEW_ARGS": "/view-args"}
-        cmd, rows = self.ask(env)
-        self.assertEqual(cmd[:5], ["rofi", "-dmenu", "-i", "-theme", "/remarkable-url-note.rasi"])
-        self.assertEqual(rows, "")
-        cmd, rows = self.ask(env, "https://example.org/a")
-        self.assertIn("/remarkable-url.rasi", cmd)
-        self.assertEqual(rows.split("\0")[0], "https://example.org/a")
+        shell = {"REMARKABLE_PICK": "/bin/wayland-shell"}
+        url, cmd, rows = self.ask(shell, stdout='{"text":"https://example.org/a"}\n')
+        self.assertEqual(cmd, ["/bin/wayland-shell", "pick", "--json", "--other", "Send this URL", "--icon", "link", "--placeholder", "https://…"])
+        self.assertEqual((url, rows), ("https://example.org/a", ""))
+        url, _cmd, rows = self.ask(shell, "https://example.org/a", stdout='{"id":"https://example.org/a"}\n')
+        self.assertEqual((url, json.loads(rows)["row"]["id"]), ("https://example.org/a", "https://example.org/a"))
+        self.assertEqual(self.ask(shell, stdout='{"text":" example.org/b "}\n')[0], "https://example.org/b")
+        self.assertEqual(self.ask(shell, stdout='{"text":"foo"}\n')[0], "foo")
+        self.assertIsNone(self.ask(shell, returncode=1, stdout="")[0])
+
+    def test_no_window(self) -> None:
+        with self.assertRaises(ctl.RemarkableError):
+            self.ask({"REMARKABLE_PICK": "/bin/wayland-shell"}, returncode=2, stdout="")
 
     def test_without_view(self) -> None:
-        cmd, rows = self.ask({"REMARKABLE_ROFI_VIEW_ARGS": ""}, "https://example.org/a")
+        url, cmd, rows = self.ask({}, "https://example.org/a")
+        self.assertEqual(url, "https://example.org/a")
         self.assertIn("-theme-str", cmd)
         self.assertEqual(rows, "https://example.org/a")
 

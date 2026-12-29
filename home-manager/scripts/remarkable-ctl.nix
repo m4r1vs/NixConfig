@@ -11,6 +11,8 @@
   ctlPy = pkgs.writers.writePython3 "remarkable-ctl-py" {
     flakeIgnore = ["E501" "W503"];
   } (builtins.readFile ./remarkable-ctl/ctl.py);
+  # For the one page that `send-browser --desktop` may need. On macOS that is rofi
+  hasShell = !host.isDarwin && (hmCfg.programs.configured.wayland-shell.enable or false);
   hmCfg = config.home-manager.users.${systemArgs.username} or {};
   resolvedBrowsers = hmCfg.programs.configured.browser.resolved.all or [];
   heliumBrowser = lib.findFirst (b: b.name == "helium") null resolvedBrowsers;
@@ -35,9 +37,8 @@ in {
       export REMARKABLE_SSH="${pkgs.openssh}/bin/ssh"
       export REMARKABLE_SCP="${pkgs.openssh}/bin/scp"
       export REMARKABLE_STREAM_BINARY="${pkgs.gomarkablestream}/share/gomarkablestream/gomarkablestream-RM2-lite"
-      ${lib.optionalString (!host.isDarwin) ''
-        export REMARKABLE_ROFI="${pkgs.rofi}/bin/rofi"
-        export REMARKABLE_ROFI_VIEW_ARGS="${helpers.rofiViewArgs ["remarkable-url" "remarkable-url-note"]}"
+      ${lib.optionalString hasShell ''
+        export REMARKABLE_PICK="${hmCfg.programs.wayland-shell.package}/bin/wayland-shell"
       ''}
       ${lib.optionalString (heliumBin != "") ''
         export REMARKABLE_HELIUM="${heliumBin}"

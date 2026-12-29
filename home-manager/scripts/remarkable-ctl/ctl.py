@@ -57,7 +57,8 @@ def get_bins() -> Dict[str, str]:
         "browser_ctl": _env_bin("REMARKABLE_BROWSER_CTL", "nixos-browser-ctl"),
         "clipboard_paste": os.environ.get("REMARKABLE_CLIPBOARD_PASTE", ""),
         "rofi": os.environ.get("REMARKABLE_ROFI", ""),
-        "rofi_view_args": os.environ.get("REMARKABLE_ROFI_VIEW_ARGS", ""),
+        # wayland-shell, with a window for the same
+        "pick": os.environ.get("REMARKABLE_PICK", ""),
         "notify": os.environ.get("REMARKABLE_NOTIFY", ""),
         "icon_notebook": os.environ.get("REMARKABLE_ICON_NOTEBOOK", ""),
         "icon_panicked": os.environ.get("REMARKABLE_ICON_PANICKED", ""),
@@ -480,6 +481,8 @@ def read_clipboard_url() -> Optional[str]:
 
 def prompt_url_rofi(suggested_url: Optional[str] = None) -> Optional[str]:
     bins = get_bins()
+    if bins["pick"]:
+        return _pick_url(bins["pick"], suggested_url)
     rofi = bins["rofi"] or shutil.which("rofi") or ""
     if not rofi:
         return None
@@ -488,17 +491,6 @@ def prompt_url_rofi(suggested_url: Optional[str] = None) -> Optional[str]:
     if suggested_url:
         options.append(suggested_url)
         mesg = "Press Enter to send clipboard URL, or type/paste another URL"
-    if bins["rofi_view_args"]:
-        # The same views as in rofi-remarkable
-        view, mesg, rows = "remarkable-url-note", "No page is open in the browser • The article becomes a PDF", ""
-        if suggested_url:
-            view, mesg = "remarkable-url", "No page is open in the browser • From the clipboard, or type another one"
-            rows = f"{suggested_url}\0glyph\x1f󰌷"
-        try:
-            look = subprocess.run([bins["rofi_view_args"], view], capture_output=True, text=True, check=False)
-        except OSError:
-            return None
-        return _ask_rofi([rofi, "-dmenu", "-i", *look.stdout.splitlines(), "-mesg", mesg], rows)
     theme_parts = [
         'entry { placeholder: "https://..."; }',
         "window { width: 38em; }",
@@ -519,6 +511,24 @@ def prompt_url_rofi(suggested_url: Optional[str] = None) -> Optional[str]:
         "\n".join(theme_parts),
     ]
     return _ask_rofi(cmd, "\n".join(options))
+
+
+def _pick_url(program: str, suggested_url: Optional[str]) -> Optional[str]:
+    cmd = [program, "pick", "--json", "--other", "Send this URL", "--icon", "link", "--placeholder", "https://…"]
+    rows = json.dumps({"row": {"id": suggested_url, "title": suggested_url, "icon": {"name": "link"}}}) + "\n" if suggested_url else ""
+    try:
+        res = subprocess.run(cmd, input=rows, capture_output=True, text=True, check=False)
+        chosen = json.loads(res.stdout) if res.returncode == 0 else None
+    except (OSError, ValueError):
+        res = chosen = None
+    if res is None or res.returncode not in (0, 1):
+        raise RemarkableError("Could not open the menu for a URL.", hint="Pass it to 'remarkable-ctl send-url <url>'.")
+    if not isinstance(chosen, dict):
+        return None
+    url = str(chosen.get("id") or chosen.get("text") or "").strip()
+    if url and "://" not in url and "." in url:
+        url = f"https://{url}"
+    return url or None
 
 
 def _ask_rofi(cmd: List[str], rows: str) -> Optional[str]:
