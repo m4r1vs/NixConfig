@@ -1,0 +1,450 @@
+"""The menu against fake programs, as the shell drives it. Run by shell-menu/test.sh."""
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "shell-menu"))
+import shell_menu  # noqa: E402
+import testing  # noqa: E402
+from test_controller import controller  # noqa: E402
+
+# Each command answers with the file of its name, after `slow` seconds, and fails if the answer says so
+CTL = """
+cd "$FAKES" || exit
+sleep "$(cat "slow-$1" 2>/dev/null || echo 0)"
+cat "ctl-$1" 2>/dev/null || echo '{"ok": true}'
+! grep -q '"ok": false' "ctl-$1" 2>/dev/null
+"""
+OFFLINE = {"ok": False, "error": "No route to the cloud", "hint": "Check the network"}
+FOUND = {"ok": True, "found": True, "url": "https://www.example.org/slow", "title": "On Slowness", "browser": "zen", "browser_name": "Zen"}
+
+
+def document(path: str, day: int, starred: bool = False) -> dict:
+    return {"type": "file", "path": path, "name": path.rpartition("/")[2], "starred": starred, "modified_client": f"2026-01-{day:02}T00:00:00Z"}
+
+
+ENTRIES = [
+    {"type": "dir", "path": "/Books", "name": "Books"},
+    {"type": "dir", "path": "/Reading/A & B", "name": "A & B"},
+    document("/Books/Old", 1),
+    document("/Books/New", 9, starred=True),
+    document("/Loose", 5),
+]
+
+
+def setUpModule() -> None:
+    testing.assert_isolated()
+
+
+class MenuTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        for name in ("runtime", "config/remarkable", "home/D"):
+            (self.dir / name).mkdir(parents=True)
+        self.write("config/remarkable/config.json", json.dumps({"downloadDir": str(self.dir / "home/D")}))
+        self.write("rmapi.conf", "devicetoken: made-up\n")
+        self.answer("browser-tab", {"ok": True, "found": False})
+        self.answer("find", {"ok": True, "entries": ENTRIES})
+        bins = {
+            "CTL": CTL,
+            "NOTIFY": 'for a; do [ "$a" != --wait ] || cat "$FAKES/click" 2>/dev/null; done; ! [ -e "$FAKES/hold" ] || sleep 1',
+            "GHOSTTY": 'for a; do case $a in --chooser-file=*) cat "$FAKES/picked" >"${a#*=}" 2>/dev/null;; esac; done',
+            "YAZI": "",
+            "OPEN": "",
+            "CLIPBOARD_PASTE": 'cat "$FAKES/clipboard"',
+            "MENU": 'cp "$3" "$FAKES/state.json"; rm "$3"',
+        }
+        env = {f"ROFI_REMARKABLE_{key}": testing.fake(self.dir, key.lower(), script) for key, script in bins.items()}
+        env.update(
+            FAKES=str(self.dir), HOME=str(self.dir / "home"), XDG_RUNTIME_DIR=str(self.dir / "runtime"),
+            XDG_CONFIG_HOME=str(self.dir / "config"), RMAPI_CONFIG=str(self.dir / "rmapi.conf"),
+        )
+        patch = mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def write(self, name: str, text: str) -> None:
+        (self.dir / name).write_text(text, encoding="utf-8")
+
+    def answer(self, command: str, value: dict) -> None:
+        self.write(f"ctl-{command}", json.dumps(value))
+
+    def cached(self, age: float = 0.0) -> None:
+        controller.save_cloud_cache(ENTRIES, updated_at=time.time() - age)
+
+    def start(self, *args: str) -> testing.Shell:
+        shell = testing.Shell()
+        self.code = None
+
+        def run() -> None:
+            self.code = controller.RemarkableMenu(shell.menu, controller.load_config()).run(args)
+
+        self.thread = threading.Thread(target=run)
+        self.thread.start()
+        self.addCleanup(self.end, shell)
+        return shell
+
+    def end(self, shell: testing.Shell) -> None:
+        if self.thread.is_alive() and not shell.closed:
+            shell.escape()
+        self.thread.join(10)
+        self.assertFalse(self.thread.is_alive())
+
+    def finish(self, shell: testing.Shell) -> None:
+        """Until the program ends by itself."""
+        shell.until(lambda s: s.closed)
+        self.thread.join(10)
+        self.assertFalse(self.thread.is_alive())
+
+    def said(self):
+        """Title and text of all notifications."""
+        return [tuple(call[-2:]) for call in testing.calls(self.dir, "notify")]
+
+    def asked(self, command: str):
+        return [call for call in testing.calls(self.dir, "ctl") if call[0] == command]
+
+    # ---- The main page
+
+    def test_opens_before_the_browser_has_answered(self) -> None:
+        self.write("slow-browser-tab", "0.6")
+        self.answer("browser-tab", FOUND)
+        self.write("clipboard", "https://example.org/clip\n")
+        shell = self.start().page("main", busy=True, status="")
+        self.assertEqual(shell.titles(), [
+            "Send Browser Tab", "Send URL", "Send Local File", "Browse Library", "Share Screen", "Open Downloads Folder", "Refresh Cloud Cache", "Re-pair Device",
+        ])
+        shell.page("main", busy=False)
+        self.assertEqual(shell.row("Send Zen Tab")["subtitle"], "On Slowness")
+        self.assertEqual(shell.row("Send URL")["subtitle"], "Clipboard: example.org/clip")
+        self.assertIn("authenticate", shell.row("Re-pair Device")["keywords"])
+
+    def test_sends_the_tab(self) -> None:
+        self.answer("browser-tab", FOUND)
+        self.answer("send-browser", {"ok": True, "title": "On Slowness", "remote_path": "/Reading/On Slowness"})
+        self.cached()
+        shell = self.start()
+        shell.pick("Send Zen Tab")
+        self.finish(shell)
+        self.assertEqual(self.asked("send-browser"), [["send-browser", "--dir", "/Reading", "--force", "--json", "--browser", "zen"]])
+        self.assertEqual(self.said(), [
+            ("Sending to reMarkable", "Extracting & uploading Zen tab (example.org) -> /Reading..."),
+            ("Sent to reMarkable", "On Slowness\n/Reading/On Slowness"),
+        ])
+        # What was sent is missing in it
+        self.assertIsNone(controller.load_cloud_cache())
+        self.assertEqual(controller.load_cloud_cache(allow_stale=True), ENTRIES)
+
+    def test_a_tab_that_is_not_known_yet(self) -> None:
+        self.write("slow-browser-tab", "0.4")
+        self.answer("browser-tab", FOUND)
+        shell = self.start()
+        shell.pick("Send Browser Tab")
+        shell.until(lambda s: s.row("Send Browser Tab").get("state") == ["busy"])
+        self.finish(shell)
+        self.assertEqual(len(self.asked("browser-tab")), 1)
+        self.assertEqual(len(self.asked("send-browser")), 1)
+
+    def test_no_tab_is_asked_again_and_then_a_url(self) -> None:
+        shell = self.start().page("main", busy=False)
+        self.assertEqual(shell.row("Send Browser Tab")["subtitle"], "No page is open")
+        shell.pick("Send Browser Tab")
+        shell.page("url", text="No page is open in the browser • The article becomes a PDF")
+        self.assertEqual(len(self.asked("browser-tab")), 2)
+        shell.back()
+        self.answer("browser-tab", FOUND)
+        shell.page("main", busy=False)
+        shell.pick("Send Zen Tab")
+        self.finish(shell)
+        self.assertEqual(len(self.asked("send-browser")), 1)
+
+    def test_something_else_while_the_browser_is_asked(self) -> None:
+        self.write("slow-browser-tab", "0.4")
+        self.answer("browser-tab", FOUND)
+        self.cached()
+        shell = self.start()
+        shell.pick("Send Browser Tab")
+        shell.pick("Browse Library")
+        shell.page("library")
+        time.sleep(0.6)
+        self.assertEqual(self.asked("send-browser"), [])
+        shell.back()
+        shell.until(lambda s: s.row("Send Zen Tab"))
+
+    def test_url_page(self) -> None:
+        self.write("clipboard", "https://example.org/article")
+        shell = self.start().page("main", busy=False)
+        shell.pick("Send URL")
+        shell.page("url", text="From the clipboard, or type another one")
+        self.assertEqual(shell.titles(), ["https://example.org/article"])
+        shell.type("foo")
+        shell.until(lambda s: s.error == "Not a web address: foo")
+        self.assertEqual(shell.titles(), [])
+        shell.send("query", view="url", text="")
+        shell.until(lambda s: s.titles() == ["https://example.org/article"])
+        # Part of the one in the clipboard, and Enter before that row is gone
+        shell.send("query", view="url", text="example.org")
+        shell.send("pick", view="url", id="clipboard", action="open", query="example.org")
+        self.finish(shell)
+        self.assertEqual(self.asked("send-url"), [["send-url", "https://example.org", "--dir", "/Reading", "--force", "--json"]])
+
+    def test_url_of_the_clipboard(self) -> None:
+        self.write("clipboard", "https://example.org/article")
+        self.answer("send-url", OFFLINE)
+        shell = self.start("send-web")
+        shell.page("url", text="No page is open in the browser • From the clipboard, or type another one")
+        shell.pick("https://example.org/article")
+        self.finish(shell)
+        self.assertEqual(self.said()[-1], ("reMarkable Send Failed", "No route to the cloud\nCheck the network"))
+
+    def test_not_paired(self) -> None:
+        self.write("rmapi.conf", "")
+        shell = self.start().page("main", status="Not paired", busy=False)
+        self.assertEqual(shell.titles()[0], "Authenticate Cloud")
+        self.assertNotIn("Re-pair Device", shell.titles())
+        for title in ("Send Browser Tab", "Send URL", "Send Local File", "Browse Library", "Refresh Cloud Cache"):
+            shell.pick(title)
+            shell.page("pair")
+            self.assertEqual(shell.titles(), ["Pair reMarkable Cloud"])
+            shell.back()
+            shell.page("main", busy=False)
+        shell.pick("Browse Library")
+        shell.pick("Pair reMarkable Cloud")
+        self.finish(shell)
+        time.sleep(0.2)
+        self.assertEqual(testing.calls(self.dir, "ghostty")[0][-3:], ["-e", str(self.dir / "ctl"), "auth"])
+        self.assertEqual([call[0] for call in testing.calls(self.dir, "ctl") if call[0] != "browser-tab"], [])
+        self.assertEqual(self.said(), [])
+
+    def test_screen_share(self) -> None:
+        state = {"pid": os.getpid(), "transport": "usb", "status": "starting"}
+        controller.stream_state_path().write_text(json.dumps(state), encoding="utf-8")
+        shell = self.start().page("main", status="Screen Share: Connecting…")
+        self.assertEqual(shell.titles()[0], "Stop Screen Share")
+        self.assertNotIn("Share Screen", shell.titles())
+        shell.back()
+        self.answer("stream-stop", {"ok": False, "error": "It hangs"})
+        shell.pick("Stop Screen Share")
+        shell.until(lambda s: s.error == "It hangs")
+        self.answer("stream-stop", {"ok": True})
+        controller.stream_state_path().unlink()
+        shell.pick("Stop Screen Share")
+        shell.until(lambda s: s.row("Share Screen"))
+        self.assertEqual(self.said(), [])
+        shell.pick("Share Screen")
+        self.finish(shell)
+        time.sleep(0.2)
+        self.assertEqual(self.asked("stream"), [["stream", "--notify"]])
+
+    def test_refresh_stays(self) -> None:
+        self.write("slow-find", "0.3")
+        shell = self.start().page("main", busy=False)
+        shell.pick("Refresh Cloud Cache")
+        shell.until(lambda s: s.row("Refresh Cloud Cache").get("state") == ["busy"])
+        shell.until(lambda s: s.note == "reMarkable Cloud Synced")
+        shell.until(lambda s: not s.row("Refresh Cloud Cache").get("state"))
+        self.assertEqual(self.said(), [])
+        self.answer("find", OFFLINE)
+        shell.pick("Refresh Cloud Cache")
+        shell.until(lambda s: s.error == "No route to the cloud\nCheck the network")
+        self.answer("find", {"ok": True, "entries": ENTRIES})
+        shell.pick("Refresh Cloud Cache")
+        shell.escape()
+        self.thread.join(5)
+        end = time.monotonic() + 3
+        while not self.said() and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertEqual(self.said()[0][0], "reMarkable Cloud Synced")
+        self.assertIn("3 documents across 2 folders", self.said()[0][1])
+
+    def test_another_action(self) -> None:
+        lock = controller.action_lock()
+        self.assertTrue(lock.take())
+        self.answer("browser-tab", FOUND)
+        shell = self.start().page("main", busy=False)
+        for title in ("Send Zen Tab", "Send Local File", "Refresh Cloud Cache"):
+            shell.pick(title)
+            shell.until(lambda s: s.error == controller.BUSY)
+        self.assertEqual([call[0] for call in testing.calls(self.dir, "ctl")], ["browser-tab"])
+        lock.free()
+        shell.pick("Send Zen Tab")
+        self.finish(shell)
+
+    def test_downloads_folder(self) -> None:
+        shell = self.start()
+        shell.pick("Open Downloads Folder")
+        self.finish(shell)
+        time.sleep(0.2)
+        self.assertEqual(testing.calls(self.dir, "ghostty")[0][-2:], ["--", str(self.dir / "home/D")])
+
+    # ---- Files
+
+    def files(self, *names: str) -> str:
+        paths = [self.dir / "home" / name for name in names]
+        for path in paths:
+            path.touch()
+        return str(shell_menu.hand_over(controller.runtime_dir(), {"files": [str(path) for path in paths], "skipped": ["x.zip"]}))
+
+    def test_yazi_then_a_new_window(self) -> None:
+        for name in ("a.PDF", "b c.md", "d.zip"):
+            (self.dir / "home" / name).touch()
+        self.write("picked", "".join(f"{self.dir}/home/{name}\n" for name in ("a.PDF", "b c.md", "d.zip", "D", "gone.pdf")))
+        shell = self.start()
+        shell.pick("Send Local File")
+        self.finish(shell)
+        self.assertEqual(testing.calls(self.dir, "menu")[0][:2], ["remarkable", "resume"])
+        self.assertEqual(json.loads((self.dir / "state.json").read_text()), {"files": [f"{self.dir}/home/a.PDF", f"{self.dir}/home/b c.md"], "skipped": ["d.zip"]})
+
+    def test_yazi_with_nothing_for_the_tablet(self) -> None:
+        self.finish(self.start("send-files"))
+        self.assertEqual((self.code, self.said()), (0, []))
+        (self.dir / "home/d.zip").touch()
+        self.write("picked", f"{self.dir}/home/d.zip\n")
+        self.finish(self.start("send-files"))
+        self.assertEqual(self.said(), [("reMarkable Upload Skipped", "Select .pdf, .epub, or .md files.\nUnsupported: d.zip")])
+        self.assertEqual(testing.calls(self.dir, "menu"), [])
+
+    def test_folders(self) -> None:
+        self.write("slow-find", "0.3")
+        shell = self.start("resume", self.files("a.pdf", "b.md"))
+        shell.page("folders", busy=True, hint="2 files", text="Skipped: x.zip")
+        self.assertEqual([(r["title"], r.get("subtitle")) for r in shell.rows], [
+            ("Inbox", "/ • Default"), ("Reading", "/"), ("/", "Top level"), ("New Folder…", None),
+        ])
+        shell.page("folders", busy=False)
+        self.assertEqual(shell.titles(), ["Inbox", "Reading", "/", "Books", "A & B", "New Folder…"])
+        self.assertEqual(shell.row("A & B")["keywords"], "/Reading/A & B")
+        shell.pick("A & B")
+        self.finish(shell)
+        self.assertEqual(self.asked("put") + self.asked("send-md"), [
+            ["put", f"{self.dir}/home/a.pdf", "/Reading/A & B", "--force", "--json"],
+            ["send-md", f"{self.dir}/home/b.md", "--dir", "/Reading/A & B", "--force", "--json"],
+        ])
+        self.assertEqual(self.said()[-1], ("Sent 2 file(s) to reMarkable", "a.pdf, b.md\n-> /Reading/A & B\nSkipped: x.zip"))
+        self.assertIsNone(controller.load_cloud_cache())
+
+    def test_folders_of_an_old_list_without_the_cloud(self) -> None:
+        self.cached(age=5000)
+        self.answer("find", OFFLINE)
+        self.answer("send-md", OFFLINE)
+        shell = self.start("resume", self.files("b.md"))
+        shell.until(lambda s: s.error == "No route to the cloud\nCheck the network")
+        self.assertEqual(shell.titles()[:5], ["Reading", "Inbox", "/", "Books", "A & B"])
+        # A path that is part of another one, as it was typed
+        shell.type("Reading/")
+        self.finish(shell)
+        self.assertEqual(self.asked("send-md")[0][3], "/Reading")
+        self.assertEqual(self.said()[-1], ("reMarkable Upload Failed", "b.md: No route to the cloud\nCheck the network"))
+
+    def test_new_folder(self) -> None:
+        self.cached()
+        shell = self.start("resume", self.files("a.pdf"))
+        shell.pick("New Folder…")
+        shell.page("folder-new", placeholder="/Reading/Articles", text="Missing parent folders are created automatically")
+        shell.type(" ")
+        shell.back()
+        shell.pick("New Folder…")
+        shell.page("folder-new").type(" /Brand/New one ")
+        self.finish(shell)
+        self.assertEqual(self.asked("put")[0][2], "/Brand/New one")
+        self.assertEqual(self.asked("find"), [])
+
+    def test_some_files_fail(self) -> None:
+        self.cached()
+        self.answer("put", OFFLINE)
+        shell = self.start("resume", self.files("a.pdf", "b.md"))
+        shell.pick("Inbox")
+        self.finish(shell)
+        self.assertEqual(self.said()[-1][0], "reMarkable Partial Upload")
+
+    # ---- The library
+
+    def test_library(self) -> None:
+        self.write("slow-find", "0.3")
+        shell = self.start("browse")
+        shell.page("library", busy=True, text="")
+        self.assertEqual(shell.titles(), ["Refresh Document List"])
+        shell.page("library", busy=False)
+        self.assertEqual([(r["title"], r.get("subtitle")) for r in shell.rows], [
+            ("Refresh Document List", None), ("New", "★ /Books"), ("Loose", "/"), ("Old", "/Books"),
+        ])
+        self.answer("find", {"ok": True, "entries": ENTRIES[:3]})
+        shell.pick("Refresh Document List")
+        shell.page("library", busy=True)
+        self.assertEqual(len(shell.rows), 4)
+        shell.until(lambda s: s.titles() == ["Refresh Document List", "Old"])
+
+    def test_library_offline(self) -> None:
+        self.cached(age=5000)
+        self.answer("find", OFFLINE)
+        shell = self.start("browse")
+        shell.until(lambda s: s.error == "No route to the cloud\nCheck the network")
+        self.assertEqual(len(shell.rows), 4)
+        self.assertFalse(shell.view["busy"])
+
+    def test_library_is_empty(self) -> None:
+        self.answer("find", {"ok": True, "entries": []})
+        self.start("browse").page("library", text="No documents found in reMarkable Cloud.")
+
+    def test_no_answer_in_time(self) -> None:
+        with mock.patch.object(controller.subprocess, "run", side_effect=controller.subprocess.TimeoutExpired(["/a/b"], 45.0)):
+            with mock.patch.dict(os.environ, {"ROFI_REMARKABLE_MENU": "x"}):
+                self.assertEqual(controller.run_ctl(["find"], timeout=45.0), (1, None, "No answer after 45 seconds"))
+
+    def test_download(self) -> None:
+        self.cached()
+        saved = self.dir / "home/D/New.pdf"
+        saved.touch()
+        self.answer("get", {"ok": True, "saved_path": str(saved), "warning": "Annotations were skipped"})
+        self.write("click", "open")
+        shell = self.start("browse")
+        shell.pick("New")
+        shell.page("format", parent="library")
+        self.assertEqual((shell.view["body"]["caption"], shell.view["body"]["text"]), ("/Books", "New"))
+        shell.back()
+        shell.page("library")
+        shell.pick("New")
+        shell.pick("Download PDF with Annotations")
+        self.finish(shell)
+        self.assertEqual(self.asked("get"), [["get", "/Books/New", str(self.dir / "home/D"), "--json", "--annotations"]])
+        self.assertEqual(self.said()[-1], ("Downloaded from reMarkable", f"New.pdf\n{self.dir}/home/D\nAnnotations were skipped"))
+        time.sleep(0.2)
+        self.assertEqual(testing.calls(self.dir, "open"), [[str(saved)]])
+
+    def test_download_without_a_file_offers_no_open(self) -> None:
+        self.cached()
+        self.answer("get", {"ok": True, "saved_path": ""})
+        self.write("hold", "")
+        shell = self.start("browse")
+        shell.pick("Loose")
+        shell.pick("Download Raw Document")
+        shell.until(lambda s: s.closed)
+        end = time.monotonic() + 5
+        while "Downloaded from reMarkable" not in [title for title, _ in self.said()] and time.monotonic() < end:
+            time.sleep(0.02)
+        # Others can go on while it waits for a click
+        with controller.action_lock() as free:
+            self.assertTrue(free)
+        self.finish(shell)
+        self.assertEqual([a for a in testing.calls(self.dir, "notify")[-1] if a.startswith("--action")], ["--action=yazi=Show in Yazi"])
+
+    def test_download_fails(self) -> None:
+        self.cached()
+        self.answer("get", OFFLINE)
+        shell = self.start("browse")
+        shell.pick("Loose")
+        shell.pick("Download Raw Document")
+        self.finish(shell)
+        self.assertEqual(self.said()[-1], ("reMarkable Download Failed", "No route to the cloud\nCheck the network"))
+
+
+if __name__ == "__main__":
+    unittest.main()

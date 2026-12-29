@@ -1,7 +1,5 @@
 import argparse
 import dataclasses
-import fcntl
-import html
 import json
 import os
 import re
@@ -9,16 +7,26 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
+
+import shell_menu
+from shell_menu import Answer, Menu, row
 
 
 DEFAULT_READING_DIR = "/Reading"
 DEFAULT_INBOX_DIR = "/Inbox"
 DEFAULT_DOWNLOAD_DIR = "~/Downloads/reMarkable"
 CACHE_TTL_SECS = 600
+BUSY = "Another reMarkable action is already running"
+
+
+def uses_shell() -> bool:
+    """Whether the menu is in the window of wayland-shell, or in DarwinShims, which plays rofi."""
+    return bool(os.environ.get("ROFI_REMARKABLE_MENU"))
 
 
 def _bin(env_key: str, fallback: str) -> str:
@@ -34,6 +42,8 @@ def get_bins() -> Dict[str, str]:
         "icon_sending": os.environ.get("ROFI_REMARKABLE_ICON_SENDING", ""),
         "icon_confused": os.environ.get("ROFI_REMARKABLE_ICON_CONFUSED", ""),
         "icon_panicked": os.environ.get("ROFI_REMARKABLE_ICON_PANICKED", ""),
+        # Opens the menu, as `scripts.menu NAME ARGUMENTS…`
+        "menu": _bin("ROFI_REMARKABLE_MENU", "menu"),
         "rofi": _bin("ROFI_REMARKABLE_ROFI", "rofi"),
         "ghostty": _bin("ROFI_REMARKABLE_GHOSTTY", "ghostty"),
         "yazi": _bin("ROFI_REMARKABLE_YAZI", "yazi"),
@@ -271,18 +281,31 @@ def read_clipboard_url() -> Optional[str]:
     return val if is_http_url(val) else None
 
 
+# The cloud counts requests, and two uploads would write the same list of documents
+_cloud = threading.Lock()
+
+
 def run_ctl(args: Sequence[str], *, timeout: float = 120.0) -> Tuple[int, Optional[Dict[str, Any]], str]:
     bins = get_bins()
+    cloud = args[0] not in ("browser-tab", "stream-stop")
+    if cloud:
+        _cloud.acquire()
     try:
         res = subprocess.run(
             [bins["ctl"], *args],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
         )
+    except subprocess.TimeoutExpired as exc:
+        return 1, None, f"No answer after {timeout:.0f} seconds" if uses_shell() else str(exc)
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, None, str(exc)
+    finally:
+        if cloud:
+            _cloud.release()
 
     parsed: Optional[Dict[str, Any]] = None
     out = res.stdout.strip()
@@ -409,66 +432,21 @@ def pick_files_with_yazi(start_dir: Optional[Path] = None) -> List[Path]:
 
 
 class Row(NamedTuple):
-    """A row of a menu. `icon` is a name of `rofiIcons` in scriptLib.nix."""
+    """A row of a menu in DarwinShims. `icon` is a name of `rofiIcons` in scriptLib.nix."""
 
     icon: str
     text: str
     hint: str = ""
-    # `active` or `urgent`, and more words to find it by. Only for rofi
-    state: str = ""
-    search: str = ""
 
     def line(self) -> str:
-        """The same as `rofi_row` prints there, for rofi or for DarwinShims."""
+        """The same as `rofi_row` prints there."""
         icon = json.loads(os.environ.get("ROFI_REMARKABLE_ICONS") or "{}").get(self.icon) or {}
         text, hint = (" ".join(part.split()) for part in (self.text, self.hint))
-        if sys.platform == "darwin":
-            options = {"icon": icon.get("symbol"), "color": icon.get("color"), "hint": hint}
-        else:
-            options = {"glyph": icon.get("glyph"), "hint": hint, "meta": " ".join(f"{hint} {self.search}".split())}
-            if self.state:
-                options[self.state] = "true"
+        options = {"icon": icon.get("symbol"), "color": icon.get("color"), "hint": hint}
         return text + "\0" + "\x1f".join(f"{key}\x1f{value}" for key, value in options.items() if value)
 
 
-class Sheet(NamedTuple):
-    """A document in the view of the library."""
-
-    path: str
-    starred: bool = False
-
-    def line(self) -> str:
-        folder, _, name = self.path.rpartition("/")
-        name = " ".join(name.split()) or self.path
-        # Four lines of the sheet. The rest can still be searched
-        title = name if len(name) <= 52 else name[:51].rstrip() + "…"
-        above = ("★ " if self.starred else "") + (folder or "/")
-        return f"{title}\0glyph\x1f{above}\x1fmeta\x1f{' '.join(self.path.split())}"
-
-
-class _Refresh(NamedTuple):
-    """The button in front of the sheets, whose glyph is where they have none."""
-
-    glyph: str
-
-    def line(self) -> str:
-        return f"Refresh Document List\0hint\x1f{self.glyph}\x1factive\x1ftrue"
-
-
-def uses_views() -> bool:
-    """Whether the views of home-manager/rofi are there. DarwinShims has its own look."""
-    return bool(os.environ.get("ROFI_REMARKABLE_VIEW_ARGS"))
-
-
-def view_args(view: str) -> List[str]:
-    try:
-        res = subprocess.run([os.environ["ROFI_REMARKABLE_VIEW_ARGS"], view], capture_output=True, text=True, check=False)
-    except OSError:
-        return []
-    return res.stdout.splitlines()
-
-
-def run_menu(rows: Sequence[Any], prompt: str, **kwargs: Any) -> Optional[int]:
+def run_menu(rows: Sequence[Row], prompt: str, **kwargs: Any) -> Optional[int]:
     """The index of the chosen row, whose text can contain anything."""
     chosen = run_rofi([row.line() for row in rows], prompt, extra_args=["-format", "i"], **kwargs)
     index = int(chosen) if chosen and chosen.isdecimal() else -1
@@ -484,16 +462,9 @@ def run_rofi(
     width: str = "38em",
     allow_empty_list: bool = False,
     extra_args: Sequence[str] = (),
-    view: str = "remarkable",
 ) -> Optional[str]:
     bins = get_bins()
-    if uses_views():
-        # It has the placeholder and the size, and a message is markup
-        look = view_args(view)
-        mesg = html.escape(mesg, quote=False)
-    else:
-        look = ["-p", prompt, "-theme-str", _theme(options, placeholder, width, allow_empty_list)]
-    cmd = [bins["rofi"], "-dmenu", "-i", *look, *extra_args]
+    cmd = [bins["rofi"], "-dmenu", "-i", "-p", prompt, "-theme-str", _theme(options, placeholder, width, allow_empty_list), *extra_args]
     if mesg:
         cmd.extend(["-mesg", mesg])
     try:
@@ -526,17 +497,6 @@ def _theme(options: Sequence[str], placeholder: str, width: str, allow_empty_lis
 
 
 def prompt_url(suggested_url: Optional[str] = None, *, mesg: str = "") -> Optional[str]:
-    if uses_views():
-        page = "No page is open in the browser • " if mesg else ""
-        if suggested_url:
-            return run_rofi(
-                [Row("link", suggested_url).line()],
-                "",
-                mesg=page + "From the clipboard, or type another one",
-                view="remarkable-url",
-            )
-        return run_rofi([], "", mesg=page + "The article becomes a PDF", view="remarkable-url-note")
-
     options: List[str] = []
     if suggested_url:
         options.append(suggested_url)
@@ -577,11 +537,11 @@ def load_cloud_cache(*, allow_stale: bool = False) -> Optional[List[Dict[str, An
         return None
 
 
-def save_cloud_cache(entries: List[Dict[str, Any]]) -> None:
+def save_cloud_cache(entries: List[Dict[str, Any]], *, updated_at: Optional[float] = None) -> None:
     cp = cache_path()
     tmp = cp.with_suffix(".json.tmp")
     tmp.write_text(
-        json.dumps({"updated_at": time.time(), "entries": entries}, indent=2) + "\n",
+        json.dumps({"updated_at": time.time() if updated_at is None else updated_at, "entries": entries}, indent=2) + "\n",
         encoding="utf-8",
     )
     try:
@@ -607,21 +567,35 @@ def fetch_cloud_entries(*, force_refresh: bool = False, quiet: bool = False) -> 
             transient=True,
         )
 
-    rc, data, err = run_ctl(["find", "/", "--json"], timeout=45.0)
-    if rc != 0 or not data or not isinstance(data.get("entries"), list):
+    try:
+        return load_cloud_entries()
+    except RuntimeError as exc:
         if not quiet:
             notify(
                 "reMarkable Cloud Error",
-                err or "Failed to fetch cloud documents.",
+                str(exc),
                 urgency="critical",
                 timeout_ms=8000,
                 sync_tag="remarkable-sync",
             )
         return None
 
+
+def load_cloud_entries() -> List[Dict[str, Any]]:
+    """All documents and folders of the cloud, or a RuntimeError that says why not."""
+    rc, data, err = run_ctl(["find", "/", "--json"], timeout=45.0)
+    if rc != 0 or not data or not isinstance(data.get("entries"), list):
+        raise RuntimeError(err or "Failed to fetch cloud documents.")
     entries = list(data["entries"])
     save_cloud_cache(entries)
     return entries
+
+
+def expire_cloud_cache() -> None:
+    """After an upload it is still good to look at, until the next menu has a new one."""
+    entries = load_cloud_cache(allow_stale=True)
+    if entries is not None:
+        save_cloud_cache(entries, updated_at=0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -726,15 +700,8 @@ def send_url_with_notifications(url: str, remote_dir: str) -> int:
     return rc or 1
 
 
-def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Optional[str]:
-    entries = load_cloud_cache(allow_stale=True)
-    if entries is None:
-        rc, data, _err = run_ctl(["ls", "/", "--json"], timeout=15.0)
-        if rc == 0 and data and isinstance(data.get("entries"), list):
-            entries = data["entries"]
-        else:
-            entries = []
-
+def destination_folders(cfg: RemarkableUIConfig, default_dir: str, entries: Sequence[Dict[str, Any]]) -> List[str]:
+    """The usual ones come first."""
     dirs: List[str] = []
     seen = set()
     for d in (default_dir, cfg.reading_dir, cfg.inbox_dir, "/"):
@@ -747,10 +714,19 @@ def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Option
             if p and p not in seen:
                 dirs.append(p)
                 seen.add(p)
+    return dirs
 
-    if uses_views():
-        return _pick_folder_shape(dirs, default_dir)
 
+def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Optional[str]:
+    entries = load_cloud_cache(allow_stale=True)
+    if entries is None:
+        rc, data, _err = run_ctl(["ls", "/", "--json"], timeout=15.0)
+        if rc == 0 and data and isinstance(data.get("entries"), list):
+            entries = data["entries"]
+        else:
+            entries = []
+
+    dirs = destination_folders(cfg, default_dir, entries)
     rows = [Row("folder", d, "Default" if d == default_dir else "") for d in dirs]
     rows.append(Row("folder-new", "New / Custom Folder..."))
 
@@ -778,39 +754,6 @@ def pick_destination_folder(cfg: RemarkableUIConfig, default_dir: str) -> Option
     return dirs[texts.index(chosen)] if chosen in texts else chosen
 
 
-def _pick_folder_shape(dirs: Sequence[str], default_dir: str) -> Optional[str]:
-    rows = []
-    for path in dirs:
-        parent, _, name = path.rstrip("/").rpartition("/")
-        where = "Top level" if not name else (parent or "/")
-        rows.append(Row(
-            "folder",
-            name or "/",
-            f"{where} • Default" if path == default_dir else where,
-            state="active" if path == default_dir else "",
-            search=path,
-        ))
-    rows.append(Row("folder-new", "New Folder…", state="urgent"))
-
-    # The index, and what was typed, as that can be the path of another folder
-    chosen = run_rofi(
-        [row.line() for row in rows],
-        "",
-        mesg="Choose a folder on the reMarkable, or type the path of another one",
-        extra_args=["-format", "i f"],
-        view="remarkable-folders",
-    )
-    if not chosen:
-        return None
-    index, _, typed = chosen.partition(" ")
-    if index.isdecimal() and int(index) < len(dirs):
-        return dirs[int(index)]
-    if index.isdecimal():
-        entered = run_rofi([], "", mesg="Missing parent folders are created automatically", view="remarkable-folder-new")
-        return entered.strip() if entered else None
-    return typed.strip() or None
-
-
 def cmd_send_files(cfg: RemarkableUIConfig) -> int:
     if not ensure_authenticated_interactive():
         return 2
@@ -819,31 +762,42 @@ def cmd_send_files(cfg: RemarkableUIConfig) -> int:
     if not picked:
         return 0
 
-    supported: List[Path] = []
-    unsupported: List[str] = []
-    for p in picked:
-        if p.suffix.lower() in (".pdf", ".epub", ".md", ".markdown"):
-            supported.append(p)
-        else:
-            unsupported.append(p.name)
-
+    supported, unsupported = sort_files(picked)
     if not supported:
-        notify(
-            "reMarkable Upload Skipped",
-            "Select .pdf, .epub, or .md files.\nUnsupported: " + ", ".join(unsupported[:4]),
-            urgency="normal",
-            timeout_ms=6000,
-            sync_tag="remarkable-send",
-            icon="confused",
-        )
+        notify_skipped(unsupported)
         return 1
 
-    all_md = all(p.suffix.lower() in (".md", ".markdown") for p in supported)
-    default_dir = cfg.reading_dir if all_md else cfg.inbox_dir
-    target_dir = pick_destination_folder(cfg, default_dir)
+    target_dir = pick_destination_folder(cfg, default_folder(cfg, supported))
     if not target_dir:
         return 0
+    return upload_files(supported, target_dir)
 
+
+def sort_files(picked: Sequence[Path]) -> Tuple[List[Path], List[str]]:
+    """Those that the tablet can read, and the names of the others."""
+    supported = [p for p in picked if p.suffix.lower() in (".pdf", ".epub", ".md", ".markdown")]
+    return supported, [p.name for p in picked if p not in supported]
+
+
+def notify_skipped(unsupported: Sequence[str]) -> None:
+    notify(
+        "reMarkable Upload Skipped",
+        "Select .pdf, .epub, or .md files.\nUnsupported: " + ", ".join(unsupported[:4]),
+        urgency="normal",
+        timeout_ms=6000,
+        sync_tag="remarkable-send",
+        icon="confused",
+    )
+
+
+def default_folder(cfg: RemarkableUIConfig, files: Sequence[Path]) -> str:
+    all_md = all(p.suffix.lower() in (".md", ".markdown") for p in files)
+    return cfg.reading_dir if all_md else cfg.inbox_dir
+
+
+def upload_files(supported: Sequence[Path], target_dir: str, skipped: Sequence[str] = ()) -> int:
+    """One after the other. `skipped` are names of files that were chosen as well."""
+    left_out = f"\nSkipped: {', '.join(skipped[:4])}" if skipped else ""
     sent: List[str] = []
     failed: List[str] = []
     for idx, p in enumerate(supported, start=1):
@@ -875,14 +829,14 @@ def cmd_send_files(cfg: RemarkableUIConfig) -> int:
 
     if sent and not failed:
         summary = f"Sent {len(sent)} file(s) to reMarkable"
-        body = f"{', '.join(sent[:4])}\n-> {target_dir}"
+        body = f"{', '.join(sent[:4])}\n-> {target_dir}{left_out}"
         notify(summary, body, urgency="normal", timeout_ms=6000, sync_tag="remarkable-send", icon="sending")
         return 0
 
     if sent and failed:
         notify(
             "reMarkable Partial Upload",
-            f"Sent {len(sent)}, failed {len(failed)}:\n" + "\n".join(failed[:3]),
+            f"Sent {len(sent)}, failed {len(failed)}:\n" + "\n".join(failed[:3]) + left_out,
             urgency="critical",
             timeout_ms=9000,
             sync_tag="remarkable-send",
@@ -907,7 +861,7 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
     if entries is None:
         return 1
 
-    docs = [e for e in entries if e.get("type") == "file"]
+    docs = documents(entries)
     if not docs:
         notify(
             "reMarkable Cloud",
@@ -919,15 +873,8 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
         )
         return 0
 
-    docs.sort(key=lambda e: str(e.get("modified_client") or ""), reverse=True)
-    rows: List[Any] = [Row("refresh", "Refresh Document List")]
-    if uses_views():
-        glyph = json.loads(os.environ.get("ROFI_REMARKABLE_ICONS") or "{}").get("refresh", {}).get("glyph", "")
-        rows = [_Refresh(glyph)]
+    rows = [Row("refresh", "Refresh Document List")]
     for doc in docs:
-        if uses_views():
-            rows.append(Sheet(str(doc.get("path") or doc.get("name") or ""), bool(doc.get("starred"))))
-            continue
         star = "★ " if doc.get("starred") else ""
         rows.append(Row("document", star + str(doc.get("path") or doc.get("name") or "")))
 
@@ -937,7 +884,6 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
         mesg=f"{len(docs)} documents • Select one to download to {cfg.download_dir_display}",
         placeholder="Search reMarkable documents...",
         width="44em",
-        view="remarkable-library",
     )
     if chosen is None:
         return 0
@@ -958,12 +904,20 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
         mesg=remote_path,
         placeholder="Choose format...",
         width="34em",
-        view="remarkable-format",
     )
     if mode is None:
         return 0
-    with_annotations = mode == 0
+    return download(cfg, remote_path, with_annotations=mode == 0)
 
+
+def documents(entries: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The newest first."""
+    docs = [e for e in entries if e.get("type") == "file"]
+    return sorted(docs, key=lambda e: str(e.get("modified_client") or ""), reverse=True)
+
+
+def download(cfg: RemarkableUIConfig, remote_path: str, *, with_annotations: bool, done: Callable[[], None] = lambda: None) -> int:
+    """`done` is called before the last notification, which waits for a click."""
     notify(
         "Pulling from reMarkable",
         f"Downloading {remote_path}...",
@@ -977,6 +931,7 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
     if with_annotations:
         ctl_args.append("--annotations")
     rc, data, err = run_ctl(ctl_args, timeout=120.0)
+    done()
     if rc != 0 or not data or not data.get("ok"):
         notify(
             "reMarkable Download Failed",
@@ -988,10 +943,17 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
         return rc or 1
 
     saved = Path(str(data.get("saved_path") or cfg.download_dir))
+    body, buttons = f"{saved.name}\n{saved.parent}", [("open", "Open"), ("yazi", "Show in Yazi")]
+    if uses_shell():
+        # Without the annotations, or nothing that could be opened
+        if data.get("warning"):
+            body = f"{body}\n{data['warning']}"
+        if not saved.is_file():
+            body, buttons = f"{remote_path}\n{cfg.download_dir}", buttons[1:]
     action = notify_with_actions(
         "Downloaded from reMarkable",
-        f"{saved.name}\n{saved.parent}",
-        [("open", "Open"), ("yazi", "Show in Yazi")],
+        body,
+        buttons,
         urgency="normal",
         timeout_ms=15000,
         sync_tag="remarkable-pull",
@@ -1003,17 +965,21 @@ def cmd_browse(cfg: RemarkableUIConfig) -> int:
     return 0
 
 
+def synced(cfg: RemarkableUIConfig, entries: Sequence[Dict[str, Any]]) -> str:
+    n_files = sum(1 for e in entries if e.get("type") == "file")
+    n_dirs = sum(1 for e in entries if e.get("type") == "dir")
+    return f"Cached {n_files} documents across {n_dirs} folders.\nReading: {cfg.reading_dir} • Inbox: {cfg.inbox_dir}"
+
+
 def cmd_refresh(cfg: RemarkableUIConfig) -> int:
     if not ensure_authenticated_interactive():
         return 2
     entries = fetch_cloud_entries(force_refresh=True)
     if entries is None:
         return 1
-    n_files = sum(1 for e in entries if e.get("type") == "file")
-    n_dirs = sum(1 for e in entries if e.get("type") == "dir")
     notify(
         "reMarkable Cloud Synced",
-        f"Cached {n_files} documents across {n_dirs} folders.\nReading: {cfg.reading_dir} • Inbox: {cfg.inbox_dir}",
+        synced(cfg, entries),
         urgency="normal",
         timeout_ms=5000,
         sync_tag="remarkable-sync",
@@ -1028,7 +994,6 @@ def cmd_send_web(cfg: RemarkableUIConfig, explicit_url: Optional[str] = None) ->
         if browser_tab:
             return send_browser_tab_with_notifications(browser_tab, cfg.reading_dir)
 
-    if not url:
         clip = read_clipboard_url()
         entered = prompt_url(
             suggested_url=clip,
@@ -1083,36 +1048,29 @@ def cmd_stream_stop() -> int:
 
 
 def cmd_menu(cfg: RemarkableUIConfig) -> int:
+    """The one of DarwinShims. That of wayland-shell is `RemarkableMenu`."""
     paired = has_rmapi_credentials()
     stream_state = get_active_stream()
     browser_tab = get_live_browser_tab()
     clip_url = read_clipboard_url()
 
     actions: List[Tuple[str, Row]] = []
-    # rofi has tiles with a second line, where DarwinShims has one long row
-    tiles = uses_views()
 
     if stream_state:
-        stop = Row("screen-share-stop", "Stop Screen Share", _stream_transport_label(stream_state), state="active")
+        stop = Row("screen-share-stop", "Stop Screen Share", _stream_transport_label(stream_state))
         actions.append(("stream_stop", stop))
 
     if not paired:
-        text = "Authenticate Cloud" if tiles else "Authenticate reMarkable Cloud"
-        actions.append(("auth", Row("key", text, "Pair Device", state="active")))
+        actions.append(("auth", Row("key", "Authenticate reMarkable Cloud", "Pair Device")))
 
     if browser_tab:
         title = str(browser_tab.get("title") or "").strip()
         browser_name = str(browser_tab.get("browser_name") or "Browser").strip()
         domain = urllib.parse.urlparse(str(browser_tab["url"])).netloc.removeprefix("www.")
         label_body = title if title else domain
-        if len(label_body) > 40 and not tiles:
+        if len(label_body) > 40:
             label_body = label_body[:37].rstrip() + "..."
-        if tiles:
-            actions.append(("send_browser", Row("web", f"Send {browser_name} Tab", label_body)))
-        else:
-            actions.append(("send_browser", Row("web", f"Send {browser_name} Tab: {label_body}")))
-    elif tiles:
-        actions.append(("send_browser", Row("web", "Send Browser Tab", "No page is open")))
+        actions.append(("send_browser", Row("web", f"Send {browser_name} Tab: {label_body}")))
     else:
         actions.append(("send_browser", Row("web", "Send Active Browser Tab / URL as PDF...")))
 
@@ -1120,20 +1078,15 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
         short_clip = clip_url if len(clip_url) <= 42 else clip_url[:39] + "..."
         actions.append(("send_url", Row("link", "Send URL", f"Clipboard: {short_clip}")))
     else:
-        actions.append(("send_url", Row("link", "Send URL" if tiles else "Send URL as PDF...", "Paste or type")))
+        actions.append(("send_url", Row("link", "Send URL as PDF...", "Paste or type")))
 
     actions.append(("send_files", Row("upload", "Send Local File", "PDF, EPUB or Markdown via Yazi")))
-    if tiles:
-        actions.append(("browse", Row("download", "Browse Library", "Pull from reMarkable")))
-    else:
-        actions.append(("browse", Row("download", "Browse / Pull from reMarkable")))
+    actions.append(("browse", Row("download", "Browse / Pull from reMarkable")))
     if not stream_state:
         actions.append(("stream_start", Row("screen-share", "Share Screen")))
     actions.append(("open_downloads", Row("folder", "Open Downloads Folder", cfg.download_dir_display)))
     actions.append(("refresh", Row("refresh", "Refresh Cloud Cache")))
-    if paired and tiles:
-        actions.append(("auth", Row("key", "Re-pair Device", "reMarkable Cloud", search="authenticate")))
-    elif paired:
+    if paired:
         actions.append(("auth", Row("key", "Re-pair / Authenticate reMarkable Cloud")))
 
     status_parts = [f"Cloud: {'Paired' if paired else 'Not paired'}"]
@@ -1190,29 +1143,546 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
     return 0
 
 
-def _with_action_lock(fn) -> int:
-    lock_path = runtime_dir() / "action.lock"
-    with open(lock_path, "w", encoding="utf-8") as lock_file:
+# ---------------------------------------------------------------------------
+# The menu, in the window of wayland-shell
+# ---------------------------------------------------------------------------
+
+class RemarkableMenu:
+    """Its pages. What takes time runs in threads and comes back as `news`."""
+
+    def __init__(self, menu: Menu, cfg: RemarkableUIConfig) -> None:
+        self.menu = menu
+        self.cfg = cfg
+        self.lock = action_lock()
+        # The main page. `working` has what is said in a row while its action runs
+        self.tab: Optional[Dict[str, Any]] = None
+        self.clip_url: Optional[str] = None
+        self.asking = 0
+        self.tab_is_known = False
+        self.wants_tab = False
+        self.working: Dict[str, str] = {}
+        # Of the page for a URL
+        self.no_tab = False
+        self.typing = False
+        # The files to send, and the names of those that cannot be sent
+        self.files: List[Path] = []
+        self.skipped: List[str] = []
+        # The library, and the document whose format is asked
+        self.entries: Optional[List[Dict[str, Any]]] = None
+        self.syncing = False
+        self.document = ""
+
+    def run(self, args: Sequence[str]) -> int:
+        what = args[0] if args else ""
+        code: Optional[int] = None
+        if what == "send-files":
+            code = self.pick_files()
+        elif what == "browse":
+            self.open_library()
+        elif what == "send-web":
+            # Nobody asked for this page if there was one in the browser
+            self.open_url(no_tab=True)
+        elif what == "resume" and len(args) > 1:
+            state = shell_menu.take_over(runtime_dir(), args[1])
+            self.files = [Path(name) for name in shell_menu.texts(state, "files")]
+            self.skipped = shell_menu.texts(state, "skipped")
+            self.open_folders() if self.files else self.open_main()
+        else:
+            self.open_main()
+        pages = {
+            "main": self.on_main,
+            "pair": self.on_pair,
+            "url": self.on_url,
+            "folders": self.on_folders,
+            "folder-new": self.on_folder_new,
+            "library": self.on_library,
+            "format": self.on_format,
+        }
+        while code is None:
+            answer = self.menu.wait()
+            assert answer is not None
+            if answer.kind == "closed":
+                return 0
+            code = self.on_news(answer) if answer.kind == "news" else pages[self.menu.page_id](answer)
+        return code
+
+    def on_news(self, answer: Answer) -> Optional[int]:
+        value, page = answer.value, self.menu.page_id
+        failed = str(value) if isinstance(value, Exception) else ""
+        if answer.id == "clipboard":
+            self.asking -= 1
+            self.clip_url = None if failed else value
+        elif answer.id == "tab":
+            self.asking -= 1
+            self.tab, self.tab_is_known = None if failed else value, True
+            if self.wants_tab:
+                self.wants_tab = False
+                self.working.pop("send_browser", None)
+                if self.tab:
+                    return self.send_tab(self.tab)
+                self.open_url(no_tab=True)
+                return None
+        elif answer.id == "library":
+            self.syncing = False
+            if not failed:
+                self.entries = value
+        else:
+            self.working.pop(answer.id, None)
+        if page == "main":
+            self.show_main()
+        elif page == "url" and answer.id == "clipboard":
+            self.show_url()
+        elif page == "folders" and answer.id == "library":
+            self.show_folders()
+        elif page == "library" and answer.id == "library":
+            self.show_library()
+        elif page not in ("main", "library", "folders"):
+            return None
+        if failed and answer.id not in ("clipboard", "tab"):
+            self.menu.error(failed)
+        return None
+
+    def leave(self, work: Callable[[], int]) -> Optional[int]:
+        """The one action that this menu was opened for. The window goes, notifications tell the rest."""
+        if not self.lock.take():
+            self.menu.error(BUSY)
+            return None
+        self.menu.close()
         try:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            notify(
-                "reMarkable",
-                "Another reMarkable action is already running.",
-                urgency="low",
-                timeout_ms=3000,
-                sync_tag="remarkable-status",
-                transient=True,
-            )
+            return work()
+        finally:
+            self.lock.free()
+
+    def start(self, name: str, says: str, work: Callable[[], None]) -> None:
+        """An action that takes some time, and leaves the page where it is."""
+        def run() -> None:
+            with action_lock() as free:
+                if not free:
+                    raise RuntimeError(BUSY)
+                work()
+
+        self.working[name] = says
+        self.show_main()
+        self.menu.job(name, run)
+
+    # ---- The main page
+
+    def open_main(self) -> None:
+        """It is there before anything was asked."""
+        self.wants_tab = False
+        self.asking += 2
+        self.show_main()
+        self.menu.job("tab", get_live_browser_tab)
+        self.menu.job("clipboard", read_clipboard_url)
+
+    def show_main(self) -> None:
+        stream = get_active_stream()
+        paired = has_rmapi_credentials()
+        status = [] if paired else ["Not paired"]
+        if stream:
+            starting = str(stream.get("status") or "running") == "starting"
+            status.append("Screen Share: " + ("Connecting…" if starting else f"Active ({_stream_transport_label(stream)})"))
+        self.menu.show({
+            "id": "main",
+            "columns": 2,
+            "accent": "secondary",
+            "search": "title",
+            "placeholder": "Search reMarkable Actions…",
+            "icon": {"name": "tablet"},
+            "status": " • ".join(status),
+            "busy": self.asking > 0,
+        }, self.main_rows(stream, paired))
+
+    def main_rows(self, stream: Optional[Dict[str, Any]], paired: bool) -> List[Dict[str, Any]]:
+        rows = []
+
+        def add(name: str, title: str, icon: str, subtitle: str = "", state: str = "", keywords: str = "") -> None:
+            if name in self.working:
+                subtitle, state = self.working[name], "busy"
+            rows.append(row(name, title, icon, subtitle=subtitle, keywords=f"{subtitle} {keywords}", state=[state] if state else []))
+
+        if stream:
+            add("stream_stop", "Stop Screen Share", "screen-share-stop", _stream_transport_label(stream), "active")
+        if not paired:
+            add("auth", "Authenticate Cloud", "key", "Pair Device", "active")
+        if self.tab:
+            browser = str(self.tab.get("browser_name") or "Browser")
+            title = str(self.tab.get("title") or "").strip() or _domain(str(self.tab["url"]))
+            add("send_browser", f"Send {browser} Tab", "web", title)
+        else:
+            add("send_browser", "Send Browser Tab", "web", "No page is open" if self.tab_is_known else "The page that is open")
+        if self.clip_url:
+            add("send_url", "Send URL", "link", f"Clipboard: {self.clip_url.split('://', 1)[-1]}")
+        else:
+            add("send_url", "Send URL", "link", "Paste or type")
+        add("send_files", "Send Local File", "upload", "PDF, EPUB or Markdown via Yazi")
+        add("browse", "Browse Library", "download", "Pull from reMarkable")
+        if not stream:
+            add("stream_start", "Share Screen", "screen-share")
+        add("open_downloads", "Open Downloads Folder", "folder", self.cfg.download_dir_display)
+        add("refresh", "Refresh Cloud Cache", "refresh")
+        if paired:
+            add("auth", "Re-pair Device", "key", "reMarkable Cloud", keywords="authenticate")
+        return rows
+
+    def on_main(self, answer: Answer) -> Optional[int]:
+        if answer.kind != "pick":
+            return None
+        if self.wants_tab:
+            # Something else was chosen while the browser was asked
+            self.wants_tab = False
+            self.working.pop("send_browser", None)
+        action = answer.id
+        if action in ("send_browser", "send_url", "send_files", "browse", "refresh") and not has_rmapi_credentials():
+            self.show_pair()
+        elif action == "send_browser":
+            if self.tab:
+                return self.send_tab(self.tab)
+            self.wants_tab = True
+            self.working["send_browser"] = "Asking the browser…"
+            if self.tab_is_known:
+                # Maybe there is one by now
+                self.tab_is_known = False
+                self.asking += 1
+                self.menu.job("tab", get_live_browser_tab)
+            self.show_main()
+        elif action == "send_url":
+            self.open_url()
+        elif action == "send_files":
+            # Before files are picked for nothing
+            with self.lock as free:
+                if not free:
+                    self.menu.error(BUSY)
+                    return None
+            return self.pick_files()
+        elif action == "browse":
+            self.open_library()
+        elif action == "refresh":
+            self.start("refresh", "Syncing…", self.refresh)
+        elif action == "stream_start":
+            self.menu.close()
+            return cmd_stream_start()
+        elif action == "stream_stop":
+            self.start("stream_stop", "Stopping…", self.stop_stream)
+        elif action == "auth":
+            return self.pair()
+        elif action == "open_downloads":
+            return self.open_downloads()
+        return None
+
+    def refresh(self) -> None:
+        try:
+            entries = load_cloud_entries()
+        except RuntimeError as exc:
+            if not self.menu.open:
+                notify("reMarkable Cloud Error", str(exc), urgency="critical", timeout_ms=8000, sync_tag="remarkable-sync")
+            raise
+        if self.menu.open:
+            self.menu.note("reMarkable Cloud Synced")
+        else:
+            notify("reMarkable Cloud Synced", synced(self.cfg, entries), sync_tag="remarkable-sync")
+
+    def stop_stream(self) -> None:
+        rc, _data, err = run_ctl(["stream-stop", "--json"], timeout=12.0)
+        if rc != 0:
+            raise RuntimeError(err or "Failed to stop reMarkable screen share.")
+
+    def open_downloads(self) -> Optional[int]:
+        try:
+            self.cfg.download_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.menu.error(f"Could not create {self.cfg.download_dir_display}: {exc.strerror}")
+            return None
+        self.menu.close()
+        open_in_yazi(self.cfg.download_dir)
+        return 0
+
+    def show_pair(self) -> None:
+        self.menu.show({
+            "id": "pair",
+            "parent": "main",
+            "accent": "secondary",
+            "input": "none",
+            "placeholder": "reMarkable Cloud",
+            "icon": {"name": "tablet"},
+            "body": {
+                "icon": {"name": "tablet"},
+                "text": "reMarkable Cloud Not Paired",
+                "detail": "Pair once with a code from my.remarkable.com/device/browser/connect.",
+            },
+        }, [row("pair", "Pair reMarkable Cloud", "key")])
+
+    def on_pair(self, answer: Answer) -> Optional[int]:
+        if answer.kind == "pick":
+            return self.pair()
+        self.open_main()
+        return None
+
+    def pair(self) -> int:
+        """The code is typed in a terminal, never here."""
+        self.menu.close()
+        launch_auth_terminal()
+        return 0
+
+    # ---- Web pages
+
+    def send_tab(self, tab: Dict[str, Any]) -> Optional[int]:
+        return self.leave(lambda: self.uploaded(send_browser_tab_with_notifications(tab, self.cfg.reading_dir)))
+
+    @staticmethod
+    def uploaded(code: int) -> int:
+        expire_cloud_cache()
+        return code
+
+    def open_url(self, no_tab: bool = False) -> None:
+        self.no_tab, self.typing = no_tab, False
+        self.menu.job("clipboard", read_clipboard_url)
+        self.asking += 1
+        self.show_url()
+
+    def show_url(self) -> None:
+        text = "From the clipboard, or type another one" if self.clip_url else "The article becomes a PDF"
+        self.menu.show({
+            "id": "url",
+            "parent": "main",
+            "accent": "secondary",
+            "input": "query",
+            "placeholder": "https://…",
+            "icon": {"name": "link"},
+            "text": f"No page is open in the browser • {text}" if self.no_tab else text,
+            "other": {"id": "url", "label": "Send this URL", "when": "always", "icon": {"name": "typed"}},
+        }, [row("clipboard", self.clip_url, "link")] if self.clip_url and not self.typing else [])
+
+    def on_url(self, answer: Answer) -> Optional[int]:
+        if answer.kind == "query":
+            # What is typed can be a part of the one in the clipboard, and is meant
+            if self.typing != bool(answer.text.strip()):
+                self.typing = not self.typing
+                self.show_url()
+            return None
+        if answer.kind != "pick":
+            self.open_main()
+            return None
+        typed = answer.text if answer.text.strip() else self.clip_url
+        if not typed:
+            return None
+        url = shell_menu.web_address(typed)
+        if url is None:
+            self.menu.error(f"Not a web address: {shell_menu.plain(typed)}")
+        elif not has_rmapi_credentials():
+            self.show_pair()
+        else:
+            return self.leave(lambda: self.uploaded(send_url_with_notifications(url, self.cfg.reading_dir)))
+        return None
+
+    # ---- Files
+
+    def pick_files(self) -> Optional[int]:
+        """Yazi needs the keyboard, so the window goes. The next one belongs to another process."""
+        if not has_rmapi_credentials():
+            self.show_pair()
+            return None
+        self.menu.close()
+        picked = pick_files_with_yazi()
+        if not picked:
             return 0
-        return fn()
+        supported, unsupported = sort_files(picked)
+        if not supported:
+            notify_skipped(unsupported)
+            return 1
+        state = shell_menu.hand_over(runtime_dir(), {"files": [str(path) for path in supported], "skipped": unsupported})
+        return shell_menu.resume([get_bins()["menu"], "remarkable"], state)
+
+    def sync(self) -> None:
+        """What the cloud has. What it had is there at once, and behind it comes the new list."""
+        if self.entries is None:
+            self.entries = load_cloud_cache(allow_stale=True)
+        if load_cloud_cache() is None:
+            self.load()
+
+    def load(self) -> None:
+        if not self.syncing:
+            self.syncing = True
+            self.menu.job("library", load_cloud_entries)
+
+    def open_folders(self) -> None:
+        self.sync()
+        self.show_folders()
+
+    def show_folders(self) -> None:
+        self.menu.show({
+            "id": "folders",
+            "parent": "main",
+            "accent": "secondary",
+            "layout": "tiles",
+            "columns": 3,
+            "lines": 2,
+            "search": "title",
+            "placeholder": "Select Folder…",
+            "icon": {"name": "folder"},
+            "hint": self.files[0].name if len(self.files) == 1 else f"{len(self.files)} files",
+            "text": f"Skipped: {', '.join(self.skipped[:4])}" if self.skipped else "",
+            "busy": self.syncing,
+            "other": {"id": "path", "label": "Use this path", "when": "always", "icon": {"name": "typed"}},
+        }, self.folder_rows())
+
+    def folder_rows(self) -> List[Dict[str, Any]]:
+        default = default_folder(self.cfg, self.files)
+        rows = []
+        for path in destination_folders(self.cfg, default, self.entries or []):
+            parent, _, name = path.rstrip("/").rpartition("/")
+            where = (parent or "/") if name else "Top level"
+            rows.append(row(
+                f"folder:{path}",
+                name or "/",
+                "folder",
+                subtitle=f"{where} • Default" if path == default else where,
+                keywords=path,
+                state=["active"] if path == default else [],
+            ))
+        return [*rows, row("new", "New Folder…", "folder-new", state=["urgent"])]
+
+    def on_folders(self, answer: Answer) -> Optional[int]:
+        if answer.kind != "pick":
+            self.open_main()
+            return None
+        if answer.id == "new":
+            self.menu.show({
+                "id": "folder-new",
+                "parent": "folders",
+                "accent": "secondary",
+                "layout": "prompt",
+                "input": "text",
+                "placeholder": "/Reading/Articles",
+                "icon": {"name": "folder-open"},
+                "text": "Missing parent folders are created automatically",
+            })
+            return None
+        return self.upload(answer.text if answer.action == "path" else answer.id.removeprefix("folder:"))
+
+    def on_folder_new(self, answer: Answer) -> Optional[int]:
+        if answer.kind == "submit":
+            return self.upload(answer.text)
+        self.show_folders()
+        return None
+
+    def upload(self, typed: str) -> Optional[int]:
+        # Every path begins at the top, also if that was not typed
+        folder = "/" + typed.strip().strip("/")
+        if not typed.strip():
+            return None
+        return self.leave(lambda: self.uploaded(upload_files(self.files, folder, self.skipped)))
+
+    # ---- The library
+
+    def open_library(self) -> None:
+        if not has_rmapi_credentials():
+            self.show_pair()
+            return
+        self.sync()
+        self.show_library()
+
+    def show_library(self) -> None:
+        docs = documents(self.entries or [])
+        rows = [row("refresh", "Refresh Document List", "refresh", state=["active", "busy"] if self.syncing else ["active"])]
+        for doc in docs:
+            path = str(doc.get("path") or doc.get("name") or "")
+            folder, _, name = path.rpartition("/")
+            rows.append(row(f"doc:{path}", name or path, "document", subtitle=("★ " if doc.get("starred") else "") + (folder or "/"), keywords=path))
+        self.menu.show({
+            "id": "library",
+            "parent": "main",
+            "accent": "secondary",
+            "layout": "tiles",
+            "columns": 4,
+            "lines": 2,
+            "search": "title",
+            "placeholder": "Search reMarkable Documents…",
+            "icon": {"name": "tablet"},
+            "hint": f"Select one to download to {self.cfg.download_dir_display}",
+            "text": "No documents found in reMarkable Cloud." if self.entries is not None and not docs and not self.syncing else "",
+            "busy": self.syncing,
+        }, rows)
+
+    def on_library(self, answer: Answer) -> None:
+        if answer.kind != "pick":
+            self.open_main()
+        elif answer.id == "refresh":
+            self.load()
+            self.show_library()
+        else:
+            self.document = answer.id.removeprefix("doc:")
+            folder, _, name = self.document.rpartition("/")
+            self.menu.show({
+                "id": "format",
+                "parent": "library",
+                "accent": "secondary",
+                "placeholder": "Choose Format…",
+                "icon": {"name": "download"},
+                "body": {"icon": {"name": "document"}, "caption": folder or "/", "text": shell_menu.plain(name)},
+            }, [
+                row("annotated", "Download PDF with Annotations", "annotated"),
+                row("raw", "Download Raw Document", "document", subtitle=".rmdoc"),
+            ])
+
+    def on_format(self, answer: Answer) -> Optional[int]:
+        if answer.kind != "pick":
+            self.show_library()
+            return None
+        return self.leave(lambda: download(self.cfg, self.document, with_annotations=answer.id == "annotated", done=self.lock.free))
+
+
+def _domain(url: str) -> str:
+    return urllib.parse.urlparse(url).netloc.removeprefix("www.")
+
+
+def cmd_open_menu(args: Sequence[str]) -> int:
+    """In the window of the shell, which starts us again as `rofi-remarkable menu`."""
+    menu = get_bins()["menu"]
+    # With our environment: it says whether this is the last way to open it
+    os.execvp(menu, [menu, "remarkable", *args])
+
+
+def cmd_send_web_or_open_menu(cfg: RemarkableUIConfig, url: str) -> int:
+    """`send-web` without a window, unless there is neither a URL nor an open page."""
+    tab = None if url else get_live_browser_tab()
+    if not url and not tab:
+        return cmd_open_menu(["send-web"])
+    # Waits for a click, which must not keep others from their action
+    if not ensure_authenticated_interactive():
+        return 2
+
+    def send() -> int:
+        code = send_browser_tab_with_notifications(tab, cfg.reading_dir) if tab else send_url_with_notifications(url, cfg.reading_dir)
+        return RemarkableMenu.uploaded(code)
+
+    return _with_action_lock(send)
+
+
+def action_lock() -> shell_menu.Lock:
+    return shell_menu.Lock(runtime_dir() / "action.lock")
+
+
+def _with_action_lock(fn: Callable[[], int]) -> int:
+    with action_lock() as free:
+        if free:
+            return fn()
+    notify(
+        "reMarkable",
+        f"{BUSY}.",
+        urgency="low",
+        timeout_ms=3000,
+        sync_tag="remarkable-status",
+        transient=True,
+    )
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="rofi-remarkable")
     sub = parser.add_subparsers(dest="cmd")
 
-    sub.add_parser("menu")
+    sub.add_parser("menu").add_argument("args", nargs="*")
     p_web = sub.add_parser("send-web")
     p_web.add_argument("url", nargs="?", default=None)
     sub.add_parser("send-files")
@@ -1233,14 +1703,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         return cmd_stream_start()
     if cmd == "stop-stream":
         return _with_action_lock(cmd_stream_stop)
+    if cmd == "refresh":
+        if uses_shell() and not ensure_authenticated_interactive():
+            return 2
+        return _with_action_lock(lambda: cmd_refresh(cfg))
+
+    if uses_shell():
+        if cmd == "send-web":
+            return cmd_send_web_or_open_menu(cfg, (args.url or "").strip())
+        # The shell starts it with pipes. In a terminal it is the command that opens it
+        if args.cmd == "menu" and not sys.stdin.isatty():
+            return RemarkableMenu(Menu.start(), cfg).run(args.args)
+        return cmd_open_menu(args.args if args.cmd == "menu" else [cmd] if args.cmd else [])
+
     if cmd == "send-web":
         return _with_action_lock(lambda: cmd_send_web(cfg, explicit_url=args.url))
     if cmd == "send-files":
         return _with_action_lock(lambda: cmd_send_files(cfg))
     if cmd == "browse":
         return _with_action_lock(lambda: cmd_browse(cfg))
-    if cmd == "refresh":
-        return _with_action_lock(lambda: cmd_refresh(cfg))
     return _with_action_lock(lambda: cmd_menu(cfg))
 
 

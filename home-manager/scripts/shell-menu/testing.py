@@ -77,8 +77,10 @@ class Shell:
         return value
 
     def page(self, name: str, **fields: Any) -> "Shell":
-        """Waits for a page whose `id` starts like this, with these fields, and its rows."""
-        self.until(lambda s: s._complete and str(s.view.get("id")).split(":")[0] == name and all(s.view.get(k) == v for k, v in fields.items()))
+        """Waits for a page whose `id` starts like this, with these fields, and its rows.
+
+        No text is the same as an empty one, which is not sent."""
+        self.until(lambda s: s._complete and str(s.view.get("id")).split(":")[0] == name and all((s.view.get(k) or None) == (v or None) for k, v in fields.items()))
         return self
 
     def titles(self) -> List[str]:
@@ -101,7 +103,10 @@ class Shell:
         self.error = ""
         if self.view.get("input") == "text":
             self.send("submit", view=self.view["id"], text=text)
-        else:
+            return
+        if self.view.get("input") == "query":
+            self.send("query", view=self.view["id"], text=text)
+        if "other" in self.view:
             self.send("pick", view=self.view["id"], id="", action=self.view["other"]["id"], query=text)
 
     def back(self) -> None:

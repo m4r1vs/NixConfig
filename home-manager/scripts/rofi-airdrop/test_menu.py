@@ -272,7 +272,7 @@ class MenuTests(unittest.TestCase):
         shell = self.start()
         shell.pick("Send clipboard URL")
         shell.until(lambda s: s.error == "owly: awdl0 is gone")
-        self.assertEqual((shell.view["status"], shell.view["busy"]), ("", False))
+        self.assertEqual((shell.view.get("status"), shell.view["busy"]), (None, False))
         shell.type("Somebody")
         self.finish(shell)
         self.assertEqual(self.sent()[0][2], "--to=Somebody")

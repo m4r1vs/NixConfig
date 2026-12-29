@@ -35,6 +35,7 @@ class MenuTests(unittest.TestCase):
         self.menu.show(MAIN)
         for message, wanted in [
             (("submit", {"view": "main", "text": "ü 😀"}), ("submit", "", "", "ü 😀", None)),
+            (("query", {"view": "main", "text": "a "}), ("query", "", "", "a ", None)),
             (("back", {"view": "main"}), ("back", "", "", "", None)),
             (("pick", {"view": "main", "id": "", "action": "path", "query": "/x"}), ("pick", "", "path", "/x", None)),
         ]:
@@ -44,7 +45,7 @@ class MenuTests(unittest.TestCase):
     def test_what_is_unknown_is_skipped(self) -> None:
         self.menu.show(MAIN)
         self.shell.send("opened", v=1, features=["list"])
-        self.shell.send("query", view="main", text="x")
+        self.shell.send("marked", view="main", ids=["x"])
         os.write(self.shell._to, b"no json\n[1]\n")
         self.assertIsNone(self.menu.wait(0.1))
 

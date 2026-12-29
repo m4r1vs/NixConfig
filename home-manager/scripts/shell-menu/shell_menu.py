@@ -23,7 +23,8 @@ class Answer(NamedTuple):
     """What happened next.
 
     `pick` has the row, its action and the typed text, which is all there is if
-    it was no row. `submit` has the text of a field, `back` nothing, and after
+    it was no row. `submit` has the text of a field, `query` what was typed so far
+if the `input` of the page is `query`, `back` nothing, and after
     `closed` there is no window any more. `news` is from a thread of our own:
     the `id` it was given and its value, see `Menu.job`.
     """
@@ -85,15 +86,17 @@ class Menu:
 
     def show(self, view: Dict[str, Any], rows: Optional[Sequence[Dict[str, Any]]] = None) -> None:
         """A page, or with the `id` of the one that is there, a change of it."""
+        # An empty line of text would still take its place
+        view = {name: value for name, value in view.items() if value not in (None, "")}
         # Those are said once, or a change would move the selection again
         self._view = {name: value for name, value in view.items() if name not in ("select", "query")}
-        self._send("view", dict(view))
+        self._send("view", view)
         if rows is not None:
             self.set(rows)
 
     def change(self, **fields: Any) -> None:
         """Only these fields of the page. `None` takes one away."""
-        self.show({name: value for name, value in {**self._view, **fields}.items() if value is not None})
+        self.show({**self._view, **fields})
 
     def set(self, rows: Sequence[Dict[str, Any]]) -> None:
         self._send("set", list(rows))
@@ -182,7 +185,7 @@ class Menu:
         for kind, value in message.items():
             if kind == "closed":
                 self._end()
-            elif kind in ("pick", "submit", "back") and isinstance(value, dict):
+            elif kind in ("pick", "submit", "back", "query") and isinstance(value, dict):
                 text = value.get("query" if kind == "pick" else "text") or ""
                 answer = Answer(kind, value.get("id") or "", value.get("action") or "", text)
                 self._answers.put((value.get("view") or "", answer))
