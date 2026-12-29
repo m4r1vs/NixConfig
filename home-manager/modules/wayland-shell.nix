@@ -57,7 +57,6 @@ in {
               icon = "windows";
               keywords = "reboot into Windows";
               confirm = "Reboot into Windows?";
-              wrap = true;
               run = ["${scripts.reboot-to-windows}"];
             }
             ++ lib.optional exitHyprland {
