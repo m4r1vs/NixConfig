@@ -1,7 +1,7 @@
 #![cfg(feature = "gitlab")]
 use menus::{common::test::{Answer, Fakes, Menu, Request, Response, Server, fakes, server}, gitlab::*};
 use std::{fs, time::{Duration, Instant}};
-use wayland_shell_protocol::{Reason, Row, State, ToShell, View};
+use wayland_shell_protocol::{Input, Reason, Row, State, ToShell, View};
 
 const ASSIGNED: &str = include_str!("fixtures/gitlab/assigned.json");
 const REVIEW: &str = include_str!("fixtures/gitlab/review.json");
@@ -63,7 +63,7 @@ fn the_list() {
     ]);
     // Found by all of the name
     assert_eq!(rows[4].keywords.as_deref(), Some("very-long-project-name font"));
-    assert_eq!(page.empty.as_deref(), Some("Nothing assigned to you and no review requested"));
+    assert_eq!(page.empty.as_deref(), Some("No merge request with this text"));
     menu.end();
 
     let requests = server.requests();
@@ -72,6 +72,48 @@ fn the_list() {
     let path = |who: &str| format!("/api/v4/merge_requests?state=opened&scope=all&per_page=50&{who}_username=me%20%26%20you");
     assert_eq!(paths, [path("assignee"), path("reviewer")]);
     assert!(requests.iter().all(|request| request.headers["private-token"] == "glpat-hidden"));
+}
+
+#[test]
+fn only_whole_words_are_found() {
+    let ids = |rows: &[Row]| rows.iter().map(|row| row.title.split(' ').next().unwrap().to_string()).collect::<Vec<_>>();
+    // `search` is in it, one letter here and one there, and its URL comes first
+    let long = r#"[{"iid": 11, "title": "Some very long title that a person of our branch had written", "web_url": "https://git.example/a", "source_branch": "long"}]"#;
+    let (fakes, server) = (fakes(), answers(long.into(), REVIEW.into()));
+    let mut menu = start(&fakes, &server, serde_json::json!({}));
+    let first = view(&mut menu);
+    assert_eq!((first.input, first.query), (Input::Query, None));
+    let (page, all) = whole(&mut menu);
+    assert_eq!((ids(&all), page.empty.as_deref()), (vec!["!11".to_string(), "!10".into(), "!77".into(), "!78".into()], Some("No merge request with this text")));
+    for (text, expected) in [("Search", vec!["!77"]), ("index new", vec!["!77"]), ("!78", vec!["!78"]), ("backend", vec!["!77", "!78"]), ("fix/login", vec!["!10"]), ("srch", vec![]), ("search zebra", vec![]), ("", vec!["!11", "!10", "!77", "!78"])] {
+        menu.query(text);
+        assert_eq!(ids(&rows(&mut menu)), expected, "{text}");
+    }
+    // Enter without a match, and Enter before the rows for the last key
+    menu.act("https://git.example/a", "", "srch");
+    menu.act("https://git.example/a", "", "search");
+    let page = view(&mut menu);
+    assert_eq!((page.body.unwrap().text.as_deref(), page.query.as_deref()), (Some("!77 New search index"), Some("")));
+    rows(&mut menu);
+    // The text is there again, and it is that of the rows
+    menu.back();
+    let page = view(&mut menu);
+    assert_eq!((page.id.as_str(), page.query.as_deref()), ("main", Some("search")));
+    assert_eq!(ids(&rows(&mut menu)), ["!77"]);
+    // Only once, or it would replace what is typed next
+    assert_eq!(view(&mut menu).query, None);
+    menu.end();
+}
+
+#[test]
+fn a_search_before_all_are_there() {
+    let fakes = fakes();
+    let server = server(|request| if request.path.contains("assignee") { ASSIGNED.into() } else { std::thread::sleep(Duration::from_millis(300)); REVIEW.into() });
+    let mut menu = start(&fakes, &server, serde_json::json!({}));
+    menu.query("index");
+    let (page, rows) = whole(&mut menu);
+    assert_eq!((page.query, rows.len(), rows[0].title.as_str()), (None, 1, "!77 New search index"));
+    menu.end();
 }
 
 #[test]

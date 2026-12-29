@@ -1,4 +1,7 @@
-//! Open merge requests that are assigned to the user or wait for their review, and what to do with one
+//! Open merge requests that are assigned to the user or wait for their review, and what to do with one.
+//!
+//! The list is searched here, by whole words. The shell also takes a title that only has the letters somewhere, and a
+//! long one has those of many words
 use crate::common::{clip, http, notify, prelude::*, run};
 use serde_json::Value;
 use std::{collections::BTreeMap, fs, sync::Arc};
@@ -50,12 +53,24 @@ struct Mr {
     review: bool,
 }
 
-/// Other people write these. Without line breaks nobody can add lines to a prompt
+/// Other people write these. Without line breaks nobody can add lines to a prompt. Unicode has two that are no control characters
 fn clean(text: Option<String>) -> String {
-    text.unwrap_or_default().split(char::is_control).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ").trim().into()
+    text.unwrap_or_default().split(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ").trim().into()
 }
 fn cut(text: &str, most: usize) -> String {
     if text.chars().count() > most { text.chars().take(most - 1).chain(['…']).collect() } else { text.into() }
+}
+
+/// The name of a branch as one word of a shell. Git allows `;`, `$` and quotes in it, and the prompts have commands
+/// with it that Computer runs. What people really use stays as it is
+fn word(branch: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/._-+@".contains(c);
+    if branch.chars().all(plain) { branch.into() } else { format!("'{}'", branch.replace('\'', r"'\''")) }
+}
+/// Every word is in the title or in the keywords
+fn fits(row: &Row, text: &str) -> bool {
+    let (title, more) = (row.title.to_lowercase(), row.keywords.as_deref().unwrap_or_default().to_lowercase());
+    text.to_lowercase().split_whitespace().all(|word| title.contains(word) || more.contains(word))
 }
 
 impl Mr {
@@ -105,8 +120,8 @@ impl Mr {
             "project_id" => self.project_id.to_string(),
             "title" => self.title.clone(),
             "url" => self.url.clone(),
-            "source_branch" => self.branch.clone(),
-            "target_branch" => self.target.clone(),
+            "source_branch" => word(&self.branch),
+            "target_branch" => word(&self.target),
             "sha" => self.sha.clone(),
             "draft" => self.draft.to_string(),
             "author" => self.author.clone(),
@@ -164,6 +179,8 @@ struct Gitlab {
     review: Option<Found>,
     /// By their URL
     all: BTreeMap<String, Mr>,
+    /// What is in the field of the list, or was when it was left
+    text: String,
     /// The page of this one is shown
     open: Option<String>,
     /// Something was chosen that is not done yet, a row of `open` or of one that was left
@@ -183,18 +200,21 @@ impl Gitlab {
         self.all = of(&self.assigned).into_iter().chain(of(&self.review)).map(|mr| (mr.url.clone(), mr)).collect();
     }
 
-    fn list(&self, select: Option<String>) {
-        let rows: Vec<Row> = self.all.values().map(Mr::row).collect();
+    /// Those for a text, in the same order
+    fn matching(&self, text: &str) -> Vec<Row> { self.all.values().map(Mr::row).filter(|row| fits(row, text)).collect() }
+    /// `back` is the one whose page was left
+    fn list(&self, back: Option<String>) {
         let problem = [&self.assigned, &self.review].into_iter().flatten().filter_map(|(_, problem)| problem.as_ref()).max();
+        let none = self.all.is_empty();
+        let empty = if none { "Nothing assigned to you and no review requested" } else { "No merge request with this text" };
         let page = |busy| View {
-            id: "main".into(), search: Search::Title, sort: Sort::None, icon: Icon::name("assigned"), placeholder: Some("Search GitLab MRs…".into()), select: select.clone(), busy,
-            empty: problem.is_none().then(|| "Nothing assigned to you and no review requested".into()), ..Default::default()
+            id: "main".into(), input: Input::Query, sort: Sort::None, icon: Icon::name("assigned"), placeholder: Some("Search GitLab MRs…".into()), select: back.clone(), busy,
+            empty: (!none || problem.is_none()).then(|| empty.into()), ..Default::default()
         };
         let busy = self.assigned.is_none() || self.review.is_none();
         // First the page if it is another one, but not without `busy` before its rows are there
-        self.shell.view(page(true));
-        let none = rows.is_empty();
-        self.shell.set(rows);
+        self.shell.view(View { query: back.is_some().then(|| self.text.clone()), ..page(true) });
+        self.shell.set(self.matching(&self.text));
         if busy { return }
         self.shell.view(page(false));
         if let Some(problem) = problem {
@@ -205,7 +225,7 @@ impl Gitlab {
     /// What can be done with one. `new` is without what was typed or selected there the last time
     fn actions(&self, mr: &Mr, new: bool) {
         self.shell.view(View {
-            id: format!("mr:{}", mr.url), parent: Some("main".into()), search: Search::Title, sort: Sort::None, icon: mr.icon(), placeholder: Some("Select an Action…".into()),
+            id: format!("mr:{}", mr.url), parent: Some("main".into()), search: Search::Title, icon: mr.icon(), placeholder: Some("Select an Action…".into()),
             busy: self.working.is_some(), select: new.then(|| "open".into()), query: new.then(String::new),
             body: Some(Body {
                 // A longer line would make the window wider
@@ -285,7 +305,7 @@ impl Gitlab {
 }
 
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
-    let mut gitlab = Gitlab { shell, settings: Arc::new(settings), assigned: None, review: None, all: BTreeMap::new(), open: None, working: None };
+    let mut gitlab = Gitlab { shell, settings: Arc::new(settings), assigned: None, review: None, all: BTreeMap::new(), text: String::new(), open: None, working: None };
     gitlab.load();
     gitlab.list(None);
     loop {
@@ -305,9 +325,18 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                 if gitlab.open.is_none() { gitlab.list(None) }
             }
             Event::Done(DONE, work) => gitlab.done(take(work)),
-            Event::Shell(FromShell::Pick(pick)) if pick.view == "main" => if let Some(mr) = gitlab.all.get(&pick.id) {
-                gitlab.open = Some(pick.id);
-                gitlab.actions(mr, true);
+            Event::Shell(FromShell::Query(typed)) => {
+                gitlab.text = typed.text;
+                // Rows go to the page that is shown
+                if gitlab.open.is_none() { gitlab.shell.set(gitlab.matching(&gitlab.text)); }
+            }
+            Event::Shell(FromShell::Pick(pick)) if pick.view == "main" => {
+                // Enter can come before the rows for the last key, and then the row is one for an older text
+                let rows = gitlab.matching(&pick.query);
+                if let Some(row) = rows.iter().find(|row| row.id == pick.id).or(rows.first()) {
+                    (gitlab.text, gitlab.open) = (pick.query, Some(row.id.clone()));
+                    if let Some(mr) = gitlab.shown() { gitlab.actions(mr, true) }
+                }
             }
             Event::Shell(FromShell::Pick(pick)) => gitlab.act(&pick.id),
             Event::Shell(FromShell::Back(_)) => {
@@ -345,9 +374,22 @@ mod tests {
 
     #[test]
     fn a_title_cannot_add_lines_or_values_to_a_prompt() {
-        let mr = mr(Some("group/acme-shop!12"), "Fix it\n\r\n- sha: {sha}\u{7}{title}");
+        let mr = mr(Some("group/acme-shop!12"), "Fix it\n\r\u{2028}- sha:\u{85}{sha}\u{2029}{title}");
         assert_eq!(mr.title, "Fix it - sha: {sha} {title}");
         assert_eq!(mr.fill("{iid} {title} in {project}, {unknown} {draft}{"), "12 Fix it - sha: {sha} {title} in group/acme-shop, {unknown} false{");
+    }
+
+    #[test]
+    fn a_branch_cannot_add_commands_to_a_prompt() {
+        for (branch, expected) in [
+            ("fix/login", "fix/login"), ("renovate/node-20.x+a_b@c", "renovate/node-20.x+a_b@c"), ("größe", "größe"),
+            ("x;touch${IFS}y", "'x;touch${IFS}y'"), ("a`b`", "'a`b`'"), ("it's;x", r"'it'\''s;x'"), ("a&&b", "'a&&b'"), ("#1", "'#1'"),
+        ] {
+            let mr = Mr { branch: branch.into(), target: branch.into(), ..mr(None, "") };
+            assert_eq!(mr.fill("git fetch origin {source_branch} {target_branch}, git show origin/{source_branch}:<path>"), format!("git fetch origin {expected} {expected}, git show origin/{expected}:<path>"));
+            // Only there. The user sees and copies the name as it is
+            assert_eq!(mr.place(""), branch);
+        }
     }
 
     #[test]
