@@ -1604,6 +1604,8 @@ class AirdropMenu:
                 "parent": "main",
                 "placeholder": "https://…",
                 "icon": {"name": "link"},
+                # Without rows and text there would be an empty strip
+                "text": "Type a link",
                 "other": {"id": "url", "label": "Send this URL", "when": "always", "icon": {"name": "typed"}},
             }, [])
         elif self.radio_is_taken():
@@ -1816,6 +1818,7 @@ class AirdropMenu:
                 "parent": self.menu.page_id,
                 "placeholder": "Device Name…",
                 "icon": {"name": "typed"},
+                "text": "Type a name",
                 "other": self.typed_name,
             }, [])
         elif answer.action == "name":

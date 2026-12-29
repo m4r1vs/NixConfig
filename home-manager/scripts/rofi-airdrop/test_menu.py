@@ -232,7 +232,7 @@ class MenuTests(unittest.TestCase):
     def test_typed_url(self) -> None:
         shell = self.start()
         shell.pick("Send URL")
-        shell.page("url", placeholder="https://…").type("foo")
+        shell.page("url", placeholder="https://…", text="Type a link").type("foo")
         shell.until(lambda s: s.error == "Not a web address: foo")
         self.assertEqual(self.read("radio"), "")
         shell.type("example.org/b")
@@ -327,7 +327,7 @@ class MenuTests(unittest.TestCase):
         shell = self.start()
         shell.pick("Send clipboard URL")
         shell.pick("Type a name")
-        shell.page("name", placeholder="Device Name…").back()
+        shell.page("name", placeholder="Device Name…", text="Type a name").back()
         shell.page("devices")
         # Found while the other page was there, or now
         shell.until(lambda s: s.row("iPad"))
