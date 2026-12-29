@@ -12,8 +12,9 @@ const CHATGPT: &str = "https://chatgpt.com/?q=";
 /// These are for Computer, the first one without the dot
 const FOR_COMPUTER: [&str; 5] = [". ", "How ", "how ", "paste ", "Paste "];
 const PROMPT: &str = "Answer concisely in plain text with no markdown formatting, no code fences, and no preamble, so the result can be copied or typed directly. If the answer is a value, command, formula, or short phrase, output only that. Do not run commands with side effects.";
-/// Far below the limit of a message
-const LONGEST: usize = 100_000;
+/// Characters and lines of an answer that are shown. The shell stands still while it lays out a text, a third of a
+/// second for this much and several for ten times of it
+const SHOWN: (usize, usize) = (20_000, 1_000);
 
 #[derive(Deserialize)]
 pub struct Settings {
@@ -28,7 +29,7 @@ pub struct Settings {
 }
 
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
-    let mut menu = Menu { shell, settings, pages: BTreeMap::new(), last: 0, current: 0, typed: String::new(), first: String::new(), then: None };
+    let mut menu = Menu { shell, settings, jobs: 0, closed: false, pages: BTreeMap::new(), last: 0, current: 0, typed: String::new(), first: String::new(), then: None };
     menu.show(None);
     for event in events {
         match event {
@@ -37,12 +38,15 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
             Event::Shell(FromShell::Pick(pick)) if pick.view == name(menu.current) => menu.act(&pick.id),
             Event::Shell(FromShell::Back(_)) => menu.back(),
             Event::Shell(FromShell::Closed(closed)) => {
+                menu.closed = true;
                 if closed.reason == Reason::Picked && let Some(then) = menu.then.take() { menu.after(then) }
-                return;
             }
-            Event::Done(page, found) => menu.found(page, take(found)),
+            // Nobody waits for it any more after the window is gone
+            Event::Done(page, found) => { menu.jobs -= 1; if !menu.closed { menu.found(page, take(found)) } }
             _ => {}
         }
+        // The limit of a program that hangs ends with us
+        if menu.closed && menu.jobs == 0 { return }
     }
 }
 
@@ -52,6 +56,9 @@ fn name(page: u64) -> String { if page == 0 { "main".into() } else { format!("q{
 struct Menu {
     shell: Shell,
     settings: Settings,
+    /// How many are not done
+    jobs: usize,
+    closed: bool,
     pages: BTreeMap<u64, Page>,
     last: u64,
     current: u64,
@@ -97,6 +104,11 @@ enum Then { Copied(String), Paste, Conversation(Turn), Website(String), Chatgpt 
 impl Menu {
     fn ai(&self) -> &'static str { if self.settings.hey_computer.is_some() { "Computer" } else { "ChatGPT" } }
 
+    fn job(&mut self, work: impl FnOnce() -> Found + Send + 'static) {
+        self.jobs += 1;
+        job(&self.shell.events(), self.current, work);
+    }
+
     // ---- What is shown
 
     /// `text`: what to put into the field, else it stays
@@ -124,18 +136,19 @@ impl Menu {
                     if computer { view.accent = Accent::Tertiary }
                     view.busy = true;
                     body.caption = Some(format!("Asking {}…", if computer { ai } else { "Wolfram|Alpha" }));
-                    body.text = Some(cut(&page.question));
+                    body.text = Some(beginning(&page.question));
                 }
                 Asked::Answer { text, turn } => {
                     view.columns = 3;
-                    body.text = Some(cut(text));
+                    body.text = Some(beginning(text));
                     rows = vec![row("copy", "copy", "Copy", "To the clipboard"), row("type-keep", "continue", "Continue", "With this answer"), row("type-exit", "type", "Type", "And close")];
                     if turn.is_some() {
                         (view.accent, view.columns) = (Accent::Tertiary, 2);
                         rows.push(row("open-viewer", "window", "Open in Hey Computer", ""));
                     }
                     let source = if turn.is_some() { ai } else { "Wolfram|Alpha" };
-                    body.detail = Some(match &page.trouble { Some(trouble) => format!("{source} · {trouble}"), None => source.into() });
+                    let cut = (body.text.as_ref() != Some(text)).then_some("only the beginning is shown");
+                    body.detail = Some([Some(source), page.trouble.as_deref(), cut].into_iter().flatten().collect::<Vec<_>>().join(" · "));
                 }
                 Asked::Failed(why) => {
                     view.accent = Accent::Off;
@@ -183,7 +196,7 @@ impl Menu {
         if direct { return self.ask_computer() }
         self.show(Some(String::new()));
         let (common, url) = (self.settings.common.clone(), format!("{}{}", self.settings.wolfram, http::encode(text)));
-        job(&self.shell.events(), self.current, move || Found::Wolfram(wolfram(&common, &url)));
+        self.job(move || Found::Wolfram(wolfram(&common, &url)));
     }
 
     fn ask_computer(&mut self) {
@@ -198,7 +211,7 @@ impl Menu {
         // Before the page, as an error also says that nothing is worked on any more
         if let Some(trouble) = trouble { self.shell.error(trouble); }
         self.show(None);
-        job(&self.shell.events(), self.current, move || Found::Computer(computer(&program, &question)));
+        self.job(move || Found::Computer(computer(&program, &question)));
     }
 
     fn act(&mut self, id: &str) {
@@ -216,9 +229,9 @@ impl Menu {
         }
     }
 
-    fn copy(&self, text: String, then: Then) {
+    fn copy(&mut self, text: String, then: Then) {
         let common = self.settings.common.clone();
-        job(&self.shell.events(), self.current, move || Found::Copied(then, clip::copy(&common, &text)));
+        self.job(move || Found::Copied(then, clip::copy(&common, &text)));
     }
 
     /// To the page before, with the text that was asked from there
@@ -300,7 +313,15 @@ fn row(id: &str, icon: &str, title: &str, hint: &str) -> Row { Row { icon: Icon:
 fn line(text: &str) -> String { text.split_whitespace().collect::<Vec<_>>().join(" ") }
 /// Programs begin their errors in lower case
 fn sentence(text: &str) -> String { let mut c = text.chars(); c.next().map_or(String::new(), |first| first.to_uppercase().chain(c).collect()) }
-fn cut(text: &str) -> String { text.chars().take(LONGEST).collect() }
+/// With `…` if there is more
+fn beginning(text: &str) -> String {
+    let mut ends = 0;
+    for (n, (at, c)) in text.char_indices().enumerate() {
+        if n == SHOWN.0 || ends == SHOWN.1 { return text[..at].trim_end().to_string() + "…" }
+        if matches!(c, '\n' | '\r' | '\u{2029}') { ends += 1 }
+    }
+    text.into()
+}
 fn for_computer(text: &str) -> bool { FOR_COMPUTER.iter().any(|start| text.trim_start().starts_with(start)) }
 
 fn wolfram(common: &Common, url: &str) -> Wolfram {

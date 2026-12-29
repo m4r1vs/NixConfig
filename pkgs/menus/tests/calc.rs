@@ -53,6 +53,11 @@ impl Calc {
     fn close(&mut self) { self.menu.until("the menu closes", |message| matches!(message, ToShell::Close(_))); self.menu.closed(Reason::Picked) }
     fn error(&mut self) -> String { self.menu.find("an error", |message| match message { ToShell::Error(error) => Some(error.text), _ => None }) }
 }
+/// Fake programs that have not ended
+fn running(fakes: &Fakes) -> Vec<String> {
+    let all = std::fs::read_dir("/proc").unwrap().filter_map(|process| std::fs::read_to_string(process.ok()?.path().join("cmdline")).ok());
+    all.filter(|command| command.contains(&format!("{}/", fakes.dir().display()))).map(|command| command.replace('\0', " ")).collect()
+}
 fn body(view: &View) -> (&str, &str, &str) {
     let body = view.body.as_ref().expect("a body");
     let text = |text: &'_ Option<String>| -> &'static str { text.clone().unwrap_or_default().leak() };
@@ -121,6 +126,37 @@ fn a_long_answer_is_cut_in_the_notification() {
     assert_eq!(calc.fakes.wait("notify", 1)[0].args[9], "ä".repeat(120) + "…");
     assert_eq!(calc.fakes.calls("copy")[0].input, long);
     calc.menu.end();
+}
+
+#[test]
+fn a_very_long_answer_is_cut_only_to_look_at_it() {
+    // The shell would stand still for seconds with all of it
+    for (long, shown) in [("ä".repeat(30_000), "ä".repeat(20_000) + "…"), ("line\n".repeat(5000) + "end", "line\n".repeat(1000).trim_end().to_string() + "…")] {
+        let mut calc = start(true);
+        calc.fakes.answer("computer", "ask", json!({"id": 1, "text": long}).to_string());
+        calc.ask(". long");
+        let (view, _) = calc.page(&shown);
+        assert_eq!(body(&view).2, "Computer · only the beginning is shown");
+        calc.menu.pick("copy");
+        calc.close();
+        calc.menu.end();
+        assert_eq!(calc.fakes.calls("copy")[0].input, long);
+    }
+}
+
+#[test]
+fn no_program_is_left_behind() {
+    let mut calc = start(true);
+    calc.fakes.answer("computer", "ask", Answer { out: r#"{"text": "late"}"#.into(), wait: 1.0, ..Default::default() });
+    calc.ask(". hang");
+    calc.view("the question", |view| view.busy);
+    calc.fakes.wait("computer", 1);
+    calc.menu.closed(Reason::Cancelled);
+    assert!(!running(&calc.fakes).is_empty());
+    // Its limit ends with this program, so that has to wait
+    calc.menu.end();
+    assert_eq!(running(&calc.fakes), [""; 0]);
+    assert!(calc.fakes.calls("notify").is_empty());
 }
 
 #[test]
