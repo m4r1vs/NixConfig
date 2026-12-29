@@ -1,30 +1,19 @@
+/*
+AirDrop with owly: `rofi-airdrop [browse|send-files]` opens its menu in our shell,
+which runs `rofi-airdrop menu` for it (../modules/menus/airdrop.nix), and
+toggle-receive, start-receive, stop and doctor do without a window.
+*/
 {
   pkgs,
   helpers,
-  lib,
   scripts,
   systemArgs,
   ...
 }: let
   controller = pkgs.writers.writePython3 "rofi-airdrop-ctl" {
+    libraries = [(import ./shell-menu/package.nix {inherit pkgs;})];
     flakeIgnore = ["E501" "W503"];
   } (builtins.readFile ./rofi-airdrop/controller.py);
-
-  # rofi-airdrop-view VIEW ARGUMENTS…: rofi with one of our views, measured for
-  # the monitor that is focused now
-  openView = helpers.mkScript {
-    name = "rofi-airdrop-view";
-    text = ''
-      case "$1" in
-        ${lib.concatMapStrings (view: ''
-        ${view})
-          ${helpers.rofiView view}
-          ;;
-      '') ["airdrop" "airdrop-target" "airdrop-target-wide" "airdrop-name" "airdrop-url"]}
-      esac
-      exec ${pkgs.rofi}/bin/rofi "''${rofi_view[@]}" "''${@:2}"
-    '';
-  };
 in {
   rofi-airdrop = helpers.mkScript {
     name = "rofi-airdrop";
@@ -35,8 +24,7 @@ in {
       export ROFI_AIRDROP_ICON_SENDING="nix-mascot-sending"
       export ROFI_AIRDROP_ICON_CONFUSED="nix-mascot-confused"
       export ROFI_AIRDROP_ICON_PANICKED="nix-mascot-panicked"
-      export ROFI_AIRDROP_ROFI="${openView}"
-      export ROFI_AIRDROP_ICONS=${lib.escapeShellArg (builtins.toJSON (lib.mapAttrs (_: icon: icon.glyph) helpers.rofiIcons))}
+      export ROFI_AIRDROP_MENU="${scripts.menu}"
       export ROFI_AIRDROP_GHOSTTY="${pkgs.ghostty}/bin/ghostty"
       export ROFI_AIRDROP_YAZI="${pkgs.yazi}/bin/yazi"
       export ROFI_AIRDROP_WL_COPY="${pkgs.wl-clipboard}/bin/wl-copy"

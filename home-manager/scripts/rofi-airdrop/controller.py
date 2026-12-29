@@ -1,6 +1,5 @@
 import argparse
 import dataclasses
-import fcntl
 import json
 import os
 import re
@@ -10,9 +9,13 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+import shell_menu
+from shell_menu import Answer, Menu, row
 
 
 PROMPT_MARKER = "accept? [y/N] "
@@ -33,8 +36,8 @@ def get_bins() -> Dict[str, str]:
         "icon_sending": os.environ.get("ROFI_AIRDROP_ICON_SENDING", ""),
         "icon_confused": os.environ.get("ROFI_AIRDROP_ICON_CONFUSED", ""),
         "icon_panicked": os.environ.get("ROFI_AIRDROP_ICON_PANICKED", ""),
-        # Takes one of our views before the arguments of rofi
-        "rofi": _bin("ROFI_AIRDROP_ROFI", "rofi"),
+        # Opens the menu, as `scripts.menu NAME ARGUMENTS…`
+        "menu": _bin("ROFI_AIRDROP_MENU", "menu"),
         "ghostty": _bin("ROFI_AIRDROP_GHOSTTY", "ghostty"),
         "yazi": _bin("ROFI_AIRDROP_YAZI", "yazi"),
         "wl_copy": _bin("ROFI_AIRDROP_WL_COPY", "wl-copy"),
@@ -502,6 +505,10 @@ def notify(
         pass
 
 
+class Cancelled(Exception):
+    """The window was closed, or its page left."""
+
+
 def _pid_file(name: str) -> Path:
     return runtime_dir() / f"{name}.pid"
 
@@ -518,9 +525,15 @@ def _read_live_pid(name: str, expected_substr: str) -> Optional[int]:
     if pid <= 1:
         pf.unlink(missing_ok=True)
         return None
-    cmdline_path = Path(f"/proc/{pid}/cmdline")
+    proc = Path(f"/proc/{pid}")
     try:
-        cmdline = cmdline_path.read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="replace")
+        cmdline = ""
+        for _ in range(20):
+            cmdline = (proc / "cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="replace")
+            # Empty for a moment while it starts, and for good once it has ended
+            if cmdline or (proc / "stat").read_text(errors="replace").rpartition(")")[2].split()[0] == "Z":
+                break
+            time.sleep(0.01)
     except OSError:
         pf.unlink(missing_ok=True)
         return None
@@ -531,8 +544,10 @@ def _read_live_pid(name: str, expected_substr: str) -> Optional[int]:
 
 
 def _write_pid(name: str, pid: int) -> None:
-    pf = _pid_file(name)
-    pf.write_text(f"{pid}\n", encoding="utf-8")
+    # In one step: who reads an empty file takes it for a broken one, and removes it
+    tmp = runtime_dir() / f"{name}.pid.{os.getpid()}"
+    tmp.write_text(f"{pid}\n", encoding="utf-8")
+    tmp.replace(_pid_file(name))
 
 
 def _terminate_pid(pid: int, timeout: float = 6.0) -> None:
@@ -544,6 +559,11 @@ def _terminate_pid(pid: int, timeout: float = 6.0) -> None:
         return
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        try:
+            # One that we started is still there until we have asked for its end
+            os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            pass
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -603,8 +623,18 @@ def _tail_file(path: Path, max_lines: int = 6) -> str:
         return ""
 
 
-def ensure_radio_up(mode: str = "persistent", timeout: float = 15.0) -> Tuple[bool, str]:
-    """Ensure `awdl0` has an IPv6 link-local address. Returns (started_by_us, addr)."""
+def ensure_radio_up(
+    mode: str = "persistent",
+    timeout: float = 15.0,
+    *,
+    cancelled: Optional[threading.Event] = None,
+    quiet: bool = False,
+) -> Tuple[bool, str]:
+    """Ensure `awdl0` has an IPv6 link-local address. Returns (started_by_us, addr).
+
+    `quiet` without a notification, and `cancelled` ends it with `Cancelled`.
+    """
+    cancelled = cancelled or threading.Event()
     existing_addr = get_awdl_link_local()
     if existing_addr:
         if mode == "persistent" and _read_live_pid("radio", "owly") is not None:
@@ -617,14 +647,17 @@ def ensure_radio_up(mode: str = "persistent", timeout: float = 15.0) -> Tuple[bo
         _terminate_pid(stale_pid, timeout=4.0)
         _pid_file("radio").unlink(missing_ok=True)
 
-    notify(
-        "AirDrop Radio",
-        "Starting AWDL radio (Wi-Fi / VPN temporarily pauses in exclusive mode)...",
-        urgency="low",
-        timeout_ms=4500,
-        sync_tag="airdrop-radio",
-        transient=True,
-    )
+    if cancelled.is_set():
+        raise Cancelled
+    if not quiet:
+        notify(
+            "AirDrop Radio",
+            "Starting AWDL radio (Wi-Fi / VPN temporarily pauses in exclusive mode)...",
+            urgency="low",
+            timeout_ms=4500,
+            sync_tag="airdrop-radio",
+            transient=True,
+        )
 
     bins = get_bins()
     rdir = runtime_dir()
@@ -657,11 +690,14 @@ def ensure_radio_up(mode: str = "persistent", timeout: float = 15.0) -> Tuple[bo
             # Brief settle for link-local socket bind
             time.sleep(0.25)
             return True, addr
-        time.sleep(0.25)
+        if cancelled.wait(0.25):
+            break
 
     _terminate_pid(proc.pid, timeout=4.0)
     _pid_file("radio").unlink(missing_ok=True)
     (rdir / "radio.mode").unlink(missing_ok=True)
+    if cancelled.is_set():
+        raise Cancelled
     detail = _tail_file(log_path) or "Timed out waiting for awdl0 IPv6 link-local address"
     raise RuntimeError(detail)
 
@@ -794,64 +830,6 @@ def pick_files_with_yazi(start_dir: Optional[Path] = None) -> List[Path]:
         return picked
     finally:
         chooser_path.unlink(missing_ok=True)
-
-
-def _plain(text: str) -> str:
-    """One line for rofi: a nearby device can have any name."""
-    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
-
-
-class Row(NamedTuple):
-    """A row of a menu. `icon` is a name of `rofiIcons` in scriptLib.nix."""
-
-    icon: str
-    text: str
-    hint: str = ""
-    # Green for what is on, and another color for what is not a device
-    active: bool = False
-    urgent: bool = False
-
-    def line(self) -> str:
-        """The same as `rofi_row` prints there."""
-        icons = json.loads(os.environ.get("ROFI_AIRDROP_ICONS") or "{}")
-        options = {
-            "glyph": icons.get(self.icon, ""),
-            "hint": _plain(self.hint),
-            "active": "true" if self.active else "",
-            "urgent": "true" if self.urgent else "",
-        }
-        return _plain(self.text) + "\0" + "\x1f".join(f"{key}\x1f{value}" for key, value in options.items() if value)
-
-
-def run_rofi(view: str, status: str = "", *args: str, rows: Sequence[Row] = ()) -> Optional[str]:
-    """What rofi prints, or None if it was cancelled.
-
-    `view` is one of home-manager/rofi/views/airdrop.nix, and `status` the text
-    on the right of its search field.
-    """
-    cmd = [get_bins()["rofi"], view, "-dmenu", "-i", "-p", _plain(status), *args]
-    try:
-        res = subprocess.run(
-            cmd,
-            input="\n".join(row.line() for row in rows),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError:
-        return None
-    if res.returncode != 0:
-        return None
-    return res.stdout.strip() or None
-
-
-def run_menu(view: str, rows: Sequence[Row], status: str) -> Tuple[Optional[int], str]:
-    """The index of the chosen row, or None and the typed text if no row matches."""
-    chosen = run_rofi(view, status, "-format", "i f", rows=rows)
-    index, _, typed = (chosen or "").partition(" ")
-    if index.isdecimal() and int(index) < len(rows):
-        return int(index), typed
-    return None, typed.strip()
 
 
 def _spawn_detached_self(args: List[str]) -> subprocess.Popen:
@@ -1240,351 +1218,669 @@ def cmd_receive_daemon() -> int:
 
 
 # ---------------------------------------------------------------------------
-# Interactive operations (Browse / Send / Doctor / Menu)
+# Browse / Send / Doctor
 # ---------------------------------------------------------------------------
 
-def browse_devices(cfg: AirdropConfig, seconds: int = 8) -> List[DiscoveredDevice]:
+BUSY = "Another AirDrop operation is already running"
+SCAN_SECONDS = 8
+
+
+def action_lock() -> shell_menu.Lock:
+    """For what uses the radio: only one at a time can."""
+    return shell_menu.Lock(runtime_dir() / "action.lock")
+
+
+def last_lines(text: str, most: int = 4) -> str:
+    """The end of what owly said, without its progress."""
+    lines = [line.strip() for line in text.splitlines()]
+    return "\n".join([line for line in lines if line and not re.fullmatch(r"\d+ / \d+ bytes", line)][-most:])
+
+
+class Radio:
+    """The radio for one page: the lock, awdl0, and scans for devices.
+
+    Each scan is a thread that tells the page through `report`, with one of
+    ("status", text), ("device", device), ("done", None) and ("failed", reason).
+    Whatever happens, `release` has to follow: the machine is offline until then,
+    if we were the ones who turned the radio on.
+    """
+
+    def __init__(self, cfg: AirdropConfig, report: Callable[["Radio", str, object], None], before: Optional["Radio"] = None) -> None:
+        self._cfg = cfg
+        self._report = report
+        # Of the page before, which may still be turned off
+        self._before = before
+        self._lock = action_lock()
+        self._started = False
+        self._cancelled = threading.Event()
+        self._enough = threading.Event()
+        self._browse: Optional[subprocess.Popen] = None
+        self._thread: Optional[threading.Thread] = None
+        self.released = threading.Event()
+        self.up = False
+        self.failed = ""
+
+    def scan(self) -> None:
+        """Turns the radio on first, if it is not."""
+        self._thread = threading.Thread(target=self._scan)
+        self._thread.start()
+
+    def _scan(self) -> None:
+        self.failed = ""
+        try:
+            if self._before is not None:
+                self._before.released.wait()
+            if not self._lock.take():
+                raise RuntimeError(BUSY)
+            if get_awdl_link_local() is None:
+                self._report(self, "status", "Starting the radio, Wi-Fi pauses…")
+            started, _addr = ensure_radio_up(mode="transient", cancelled=self._cancelled, quiet=True)
+            self._started = self._started or started
+            self.up = True
+            if not self._enough.is_set():
+                self._report(self, "status", "Looking for devices…")
+                self._look()
+            self._report(self, "done", None)
+        except Cancelled:
+            pass
+        except Exception as exc:
+            self.failed = str(exc) or type(exc).__name__
+            self._report(self, "failed", self.failed)
+
+    def _look(self) -> None:
+        """owly says each device as soon as it answers."""
+        with tempfile.TemporaryFile(dir=runtime_dir()) as errors:
+            browse = self._browse = subprocess.Popen(
+                [get_bins()["owly"], "browse", f"--name={self._cfg.device_name}", "--seconds", str(SCAN_SECONDS)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=errors,
+                text=True,
+                errors="replace",
+            )
+            limit = threading.Timer(SCAN_SECONDS + 10, browse.kill)
+            limit.start()
+            try:
+                # `enough` came before there was a program to end
+                if self._enough.is_set():
+                    browse.terminate()
+                assert browse.stdout is not None
+                with browse.stdout as lines:
+                    for line in lines:
+                        for device in parse_browse_output(line):
+                            self._report(self, "device", device)
+                status = browse.wait()
+            finally:
+                limit.cancel()
+            if status != 0 and not self._enough.is_set():
+                errors.seek(0)
+                raise RuntimeError(last_lines(errors.read().decode("utf-8", "replace")) or f"owly browse exited with status {status}")
+
+    def enough(self) -> None:
+        """No more scans. Returns when the radio is up, or `failed` says why not."""
+        self._enough.set()
+        if self._browse is not None and self._browse.poll() is None:
+            self._browse.terminate()
+        if self._thread is not None:
+            self._thread.join()
+
+    def release(self, silent: bool = False) -> None:
+        """Ends everything. Wi-Fi comes back, unless the radio was on before or somebody receives."""
+        self._cancelled.set()
+        try:
+            self.enough()
+            if self._started and not is_receiver_running():
+                stop_radio(silent=silent)
+        finally:
+            self._lock.free()
+            self.released.set()
+
+
+def send_to(cfg: AirdropConfig, target: str, name: str, *, files: Sequence[Path] = (), urls: Sequence[str] = ()) -> int:
+    """`target` is what owly finds the device by, `name` what it is called."""
     bins = get_bins()
+    what = item_summary(files, urls)
     notify(
-        "AirDrop",
-        f"Scanning for nearby AirDrop devices ({seconds}s)...",
+        "AirDrop Sending",
+        f"Sending {what} to {name}...",
         urgency="low",
-        timeout_ms=seconds * 1000,
-        sync_tag="airdrop-scan",
+        timeout_ms=10000,
+        sync_tag="airdrop-send",
         transient=True,
+        icon="sending",
     )
-    res = subprocess.run(
-        [
-            bins["owly"],
-            "browse",
-            "--name",
-            cfg.device_name,
-            "--seconds",
-            str(seconds),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=seconds + 10,
-        check=False,
-    )
-    return parse_browse_output(res.stdout)
-
-
-def device_rows(devices: List[DiscoveredDevice]) -> List[Row]:
-    """The instance only tells devices of the same name apart."""
-    names = [d.name for d in devices]
-    return [Row("apple", d.name, d.instance if names.count(d.name) > 1 else "") for d in devices]
-
-
-def target_view(rows: Sequence[Row]) -> str:
-    return "airdrop-target" if len(rows) <= 6 else "airdrop-target-wide"
-
-
-def choose_target_and_send(
-    cfg: AirdropConfig,
-    *,
-    files: Optional[List[Path]] = None,
-    urls: Optional[List[str]] = None,
-    preselected_target: Optional[str] = None,
-) -> int:
-    bins = get_bins()
-    files = files or []
-    urls = urls or []
-    if not files and not urls:
-        return 0
-
-    started_radio = False
+    # With `=`, as the name of a device can begin with a dash
+    cmd = [bins["owly"], "send", f"--name={cfg.device_name}", f"--to={target}", *(f"--url={url}" for url in urls)]
+    if files:
+        cmd.extend(["--", *map(str, files)])
     try:
-        started_radio, _addr = ensure_radio_up(mode="transient")
-
-        target = preselected_target
-        while target is None:
-            devices = browse_devices(cfg, seconds=8)
-            rows = device_rows(devices)
-            names = [d.name for d in devices]
-
-            # Offer direct fallback for configured primary MacBook even if asleep during browse
-            primary_name = cfg.auto_accept_from[0] if cfg.auto_accept_from else "Marius' NixBook"
-            if normalize_sender_name(primary_name) not in {normalize_sender_name(n) for n in names}:
-                rows.append(Row("laptop", primary_name, "Direct"))
-                names.append(primary_name)
-
-            rows.append(Row("refresh", "Scan again", urgent=True))
-            rows.append(Row("typed", "Type a name", urgent=True))
-
-            if files:
-                item_desc = files[0].name if len(files) == 1 else f"{len(files)} files"
-            else:
-                item_desc = urls[0]
-            index, typed = run_menu(target_view(rows), rows, item_desc if devices else "Nobody answered")
-            if index is None:
-                if not typed:
-                    return 0
-                target = typed
-            elif index < len(names):
-                target = names[index]
-            elif index == len(names):
-                continue
-            else:
-                target = run_rofi("airdrop-name")
-                if not target:
-                    return 0
-
-        summary_item = (
-            files[0].name
-            if len(files) == 1
-            else (f"{len(files)} files" if files else urls[0])
-        )
+        res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", check=False)
+    except OSError as exc:
+        notify_send_error(str(exc))
+        return 1
+    if res.returncode == 0:
         notify(
-            "AirDrop Sending",
-            f"Sending {summary_item} to {target}...",
-            urgency="low",
-            timeout_ms=10000,
+            "AirDrop Delivered",
+            f"Sent {what} to {name}",
+            urgency="normal",
+            timeout_ms=5000,
             sync_tag="airdrop-send",
-            transient=True,
             icon="sending",
         )
-
-        cmd = [bins["owly"], "send", "--name", cfg.device_name, "--to", target]
-        if urls:
-            for u in urls:
-                cmd.extend(["--url", u])
-        else:
-            cmd.extend(str(p) for p in files)
-
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0:
-            notify(
-                "AirDrop Delivered",
-                f"Sent {summary_item} to {target}",
-                urgency="normal",
-                timeout_ms=5000,
-                sync_tag="airdrop-send",
-                icon="sending",
-            )
-            return 0
-        if res.returncode == 1 or "declined" in res.stdout.lower():
-            notify(
-                "AirDrop Declined",
-                f"{target} declined {summary_item}",
-                urgency="normal",
-                timeout_ms=5000,
-                sync_tag="airdrop-send",
-                icon="confused",
-            )
-            return 1
-
-        detail = (res.stderr or res.stdout or f"exit status {res.returncode}").strip()
-        detail_lines = [ln for ln in detail.splitlines() if ln.strip()]
-        short_err = "\n".join(detail_lines[-4:])
+        return 0
+    if "declined" in res.stdout.lower():
         notify(
-            "AirDrop Send Failed",
-            short_err,
-            urgency="critical",
-            timeout_ms=8000,
+            "AirDrop Declined",
+            f"{name} declined {what}",
+            urgency="normal",
+            timeout_ms=5000,
             sync_tag="airdrop-send",
-        )
-        return res.returncode or 2
-    except Exception as exc:
-        notify(
-            "AirDrop Error",
-            str(exc),
-            urgency="critical",
-            timeout_ms=8000,
-            sync_tag="airdrop-send",
+            icon="confused",
         )
         return 1
-    finally:
-        if started_radio and not is_receiver_running():
-            stop_radio()
+    # The reason is on the output, and on the other one what happened before
+    reason = re.search(r"^failed: (.+)", res.stdout, re.MULTILINE)
+    notify(
+        "AirDrop Send Failed",
+        reason.group(1).strip() if reason else last_lines(res.stderr) or last_lines(res.stdout) or f"exit status {res.returncode}",
+        urgency="critical",
+        timeout_ms=8000,
+        sync_tag="airdrop-send",
+    )
+    return res.returncode
 
 
-def cmd_browse(cfg: AirdropConfig) -> int:
-    started_radio = False
-    chosen_device: Optional[str] = None
-    try:
-        started_radio, _addr = ensure_radio_up(mode="transient")
-        devices = browse_devices(cfg, seconds=8)
-        if not devices:
-            notify(
-                "AirDrop Browse",
-                "No nearby AirDrop receivers found.",
-                urgency="low",
-                timeout_ms=4500,
-                sync_tag="airdrop-scan",
-                icon="confused",
-            )
-            return 0
-
-        rows = device_rows(devices)
-        index, _typed = run_menu(target_view(rows), rows, "Pick files next")
-        if index is not None:
-            chosen_device = devices[index].name
-    except Exception as exc:
-        notify(
-            "AirDrop Browse Failed",
-            str(exc),
-            urgency="critical",
-            timeout_ms=7000,
-            sync_tag="airdrop-scan",
-        )
-        return 1
-    finally:
-        if started_radio and chosen_device is None and not is_receiver_running():
-            stop_radio()
-
-    if chosen_device is not None:
-        try:
-            picked = pick_files_with_yazi()
-            if picked:
-                return choose_target_and_send(cfg, files=picked, preselected_target=chosen_device)
-        finally:
-            if started_radio and not is_receiver_running():
-                stop_radio()
-    return 0
+def notify_send_error(reason: str) -> None:
+    notify("AirDrop Error", reason, urgency="critical", timeout_ms=8000, sync_tag="airdrop-send")
 
 
-def cmd_doctor() -> int:
-    bins = get_bins()
+def item_summary(files: Sequence[Path], urls: Sequence[str]) -> str:
+    if files:
+        return files[0].name if len(files) == 1 else f"{len(files)} files"
+    return urls[0]
+
+
+def run_doctor() -> Tuple[str, bool]:
+    """What owly says about the radio, and whether all is well."""
     try:
         res = subprocess.run(
-            [bins["owly"], "doctor"],
+            [get_bins()["owly"], "doctor"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=10.0,
             check=False,
         )
-        output = (res.stdout or res.stderr or "No output from owly doctor").strip()
-    except (OSError, subprocess.SubprocessError) as exc:
-        output = f"Failed to run owly doctor: {exc}"
-        res = None
-    urgency = "normal" if (res is not None and res.returncode == 0) else "critical"
+    except subprocess.TimeoutExpired:
+        return "owly doctor did not answer", False
+    except OSError as exc:
+        return f"Failed to run owly doctor: {exc}", False
+    return (res.stdout or res.stderr or "No output from owly doctor").strip(), res.returncode == 0
+
+
+def cmd_doctor() -> int:
+    output, well = run_doctor()
     notify(
         "AirDrop Radio Doctor",
         output,
-        urgency=urgency,
+        urgency="normal" if well else "critical",
         timeout_ms=10000,
         sync_tag="airdrop-doctor",
     )
     return 0
 
 
-def cmd_menu() -> int:
-    cfg = load_config()
-    receiving = is_receiver_running()
-    radio_up = is_radio_running()
-    auto_accept = is_auto_accept_enabled()
-    clip_url = read_clipboard_url()
+# ---------------------------------------------------------------------------
+# The menu, in the window of wayland-shell
+# ---------------------------------------------------------------------------
 
-    primary_mac = cfg.auto_accept_from[0] if cfg.auto_accept_from else "Marius' NixBook"
+class AirdropMenu:
+    """Its pages. What takes time runs in threads and comes back as `news`."""
 
-    menu: List[Tuple[str, Row]] = []
-    if receiving:
-        menu.append(("stop_receive", Row("receive-stop", "Stop receiving", str(cfg.download_dir_display), active=True)))
-    else:
-        menu.append(("start_receive", Row("download", "Start receiving", f"Visible as {cfg.device_name}")))
-    menu.append(("send_files", Row("upload", "Send files", "Pick with Yazi")))
-    if clip_url:
-        menu.append(("send_clip_url", Row("link", "Send clipboard URL", clip_url.split("://", 1)[-1])))
-    else:
-        menu.append(("send_manual_url", Row("link", "Send URL", "Type a link")))
-    menu.extend([
-        (
-            "toggle_auto",
-            Row(
-                "checked" if auto_accept else "unchecked",
-                "Auto-accept",
-                f"{'On' if auto_accept else 'Off'} · {primary_mac}",
-                active=auto_accept,
-            ),
-        ),
-        ("browse", Row("find", "Browse nearby", "Find devices")),
-        ("open_dir", Row("folder", "Open folder", "In Yazi")),
-        ("doctor", Row("diagnose", "Radio doctor", "Check the radio")),
-    ])
-    if radio_up:
-        menu.append(("stop_radio", Row("wifi-4", "Stop radio", "Restore Wi-Fi")))
+    typed_name = {"id": "name", "label": "Send to this name", "when": "always", "icon": {"name": "typed"}}
 
-    if receiving:
-        status = "Receiving · Wi-Fi paused"
-    elif radio_up:
-        status = "Radio active"
-    else:
-        status = "Idle"
+    def __init__(self, menu: Menu) -> None:
+        self.menu = menu
+        self.cfg = load_config()
+        self.primary = self.cfg.auto_accept_from[0] if self.cfg.auto_accept_from else DEFAULT_AUTO_ACCEPT[0]
+        # The main page. `working` has what is said in a row while its action runs
+        self.known = False
+        self.receiving = False
+        self.radio_up = False
+        self.clip_url: Optional[str] = None
+        self.working: Dict[str, str] = {}
+        # The page with the devices, and the radio of the one before
+        self.pages = 0
+        self.radio: Optional[Radio] = None
+        self.last_radio: Optional[Radio] = None
+        self.scanning = False
+        self.status = ""
+        self.devices: List[DiscoveredDevice] = []
+        self.browsing = False
+        self.files: List[Path] = []
+        self.urls: List[str] = []
 
-    index, _typed = run_menu("airdrop", [row for _, row in menu], status)
-    if index is None:
-        return 0
+    def run(self, args: Sequence[str]) -> int:
+        what = args[0] if args else ""
+        files = []
+        if what == "send-files":
+            return self.pick_files()
+        if what == "resume" and len(args) > 1:
+            files = [Path(name) for name in shell_menu.texts(shell_menu.take_over(runtime_dir(), args[1]), "files")]
+        if files or what == "browse":
+            self.open_devices(files=files, browsing=not files)
+        else:
+            self.open_main()
+        pages = {"main": self.on_main, "doctor": self.on_doctor, "url": self.on_url, "devices": self.on_devices, "name": self.on_name}
+        while True:
+            answer = self.menu.wait()
+            assert answer is not None
+            if answer.kind == "closed":
+                if self.radio is not None:
+                    self.radio.release()
+                return 0
+            code = self.on_news(answer) if answer.kind == "news" else pages[self.page](answer)
+            if code is not None:
+                return code
 
-    action = menu[index][0]
-    if action == "start_receive":
-        _start_receive_daemon()
-        return 0
-    if action == "stop_receive":
-        stop_receiver(stop_radio_too=True)
-        return 0
-    if action == "send_files":
-        picked = pick_files_with_yazi()
-        if not picked:
-            return 0
-        return choose_target_and_send(cfg, files=picked)
-    if action == "send_clip_url" and clip_url:
-        return choose_target_and_send(cfg, urls=[clip_url])
-    if action == "send_manual_url":
-        url = run_rofi("airdrop-url")
-        if not url:
-            return 0
-        return choose_target_and_send(cfg, urls=[url])
-    if action == "toggle_auto":
-        new_val = not auto_accept
-        set_auto_accept_enabled(new_val)
-        notify(
-            "AirDrop Auto-Accept",
-            f"Auto-accept for {primary_mac}: {'ON' if new_val else 'OFF'}",
-            urgency="low",
-            timeout_ms=3000,
-            sync_tag="airdrop-prefs",
-            transient=True,
-        )
-        return 0
-    if action == "browse":
-        return cmd_browse(cfg)
-    if action == "open_dir":
-        cfg.download_dir.mkdir(parents=True, exist_ok=True)
-        open_in_yazi(cfg.download_dir)
-        return 0
-    if action == "doctor":
-        return cmd_doctor()
-    if action == "stop_radio":
-        stop_receiver(stop_radio_too=True)
-        return 0
-    return 0
+    @property
+    def page(self) -> str:
+        return self.menu.page_id.split(":")[0]
 
+    def on_news(self, answer: Answer) -> None:
+        value = answer.value
+        if answer.id == "radio":
+            self.on_radio(*value)
+        elif answer.id == "doctor":
+            if self.page == "doctor":
+                self.show_doctor(*(value if isinstance(value, tuple) else (str(value), False)))
+        elif answer.id == "state":
+            self.known = True
+            if not isinstance(value, Exception):
+                self.radio_up, self.clip_url = value
+            self.refresh_main()
+        else:
+            self.working.pop(answer.id, None)
+            problem = str(value) if isinstance(value, Exception) else value[0]
+            if not isinstance(value, Exception):
+                self.radio_up = value[1]
+            self.refresh_main()
+            if problem and self.page == "main":
+                self.menu.error(problem)
 
-def _with_action_lock(fn) -> int:
-    lock_path = runtime_dir() / "action.lock"
-    with open(lock_path, "w", encoding="utf-8") as lock_file:
+    # ---- The main page
+
+    def open_main(self) -> None:
+        """What is known without asking is there at once."""
+        self.known = False
+        self.show_main()
+
+        def ask() -> Tuple[bool, Optional[str]]:
+            self.wait_for_radio()
+            return is_radio_running(), read_clipboard_url()
+
+        self.menu.job("state", ask)
+
+    def refresh_main(self) -> None:
+        if self.page == "main":
+            self.show_main()
+
+    def show_main(self) -> None:
+        # While it starts or stops, the row stays what it was
+        if "receive" not in self.working:
+            self.receiving = is_receiver_running()
+        if self.receiving:
+            status = "Receiving · Wi-Fi paused"
+        elif self.radio_up:
+            status = "Radio active"
+        else:
+            status = "Idle" if self.known else ""
+        self.menu.show({
+            "id": "main",
+            "columns": 2,
+            "search": "title",
+            "placeholder": "AirDrop…",
+            "icon": {"name": "share"},
+            "status": status,
+            "busy": not self.known,
+        }, self.main_rows())
+
+    def main_rows(self) -> List[Dict[str, object]]:
+        rows = []
+
+        def add(name: str, title: str, icon: str, subtitle: str, state: str = "", action: str = "open") -> None:
+            if name in self.working:
+                subtitle, state = self.working[name], "busy"
+            # The row can change while a key is pressed, so its action says what it was
+            rows.append(row(name, title, icon, subtitle=subtitle, state=[state] if state else [], actions=[{"id": action, "label": title}]))
+
+        if self.receiving:
+            add("receive", "Stop receiving", "receive-stop", self.cfg.download_dir_display, "active", "stop")
+        else:
+            add("receive", "Start receiving", "download", f"Visible as {self.cfg.device_name}", action="start")
+        add("send_files", "Send files", "upload", "Pick with Yazi")
+        if self.clip_url:
+            add("send_url", "Send clipboard URL", "link", self.clip_url.split("://", 1)[-1], action="clipboard")
+        else:
+            add("send_url", "Send URL", "link", "Type a link", action="type")
+        if is_auto_accept_enabled():
+            add("auto", "Auto-accept", "checked", f"On · {self.primary}", "active")
+        else:
+            add("auto", "Auto-accept", "unchecked", f"Off · {self.primary}")
+        add("browse", "Browse nearby", "find", "Find devices")
+        add("folder", "Open folder", "folder", "In Yazi")
+        add("doctor", "Radio doctor", "diagnose", "Check the radio")
+        if self.receiving or self.radio_up:
+            if "stop_radio" in self.working or _read_live_pid("radio", "owly") is not None:
+                add("stop_radio", "Stop radio", "wifi-4", "Restore Wi-Fi")
+            else:
+                add("stop_radio", "Stop radio", "wifi-4", "Started by something else", "disabled")
+        return rows
+
+    def on_main(self, answer: Answer) -> Optional[int]:
+        if answer.kind != "pick":
+            return None
+        if answer.id == "receive":
+            self.start("receive", *(
+                ("Starting the radio, Wi-Fi pauses…", self.start_receiving) if answer.action == "start" else ("Stopping…", self.stop_everything)
+            ))
+        elif answer.id == "stop_radio":
+            self.start("stop_radio", "Stopping…", self.stop_everything)
+        elif answer.id == "auto":
+            try:
+                set_auto_accept_enabled(not is_auto_accept_enabled())
+            except OSError as exc:
+                self.menu.error(f"Could not save it: {exc.strerror}")
+            self.show_main()
+        elif answer.id == "doctor":
+            self.show_doctor()
+            self.menu.job("doctor", run_doctor)
+        elif answer.id == "folder":
+            return self.open_folder()
+        elif answer.id == "send_url" and answer.action == "type":
+            self.menu.show({
+                "id": "url",
+                "parent": "main",
+                "placeholder": "https://…",
+                "icon": {"name": "link"},
+                "other": {"id": "url", "label": "Send this URL", "when": "always", "icon": {"name": "typed"}},
+            }, [])
+        elif self.radio_is_taken():
+            # Before files are picked for nothing
+            self.menu.error(BUSY)
+        elif answer.id == "send_files":
+            return self.pick_files()
+        elif answer.id == "browse":
+            self.open_devices(browsing=True)
+        elif answer.id == "send_url" and self.clip_url:
+            self.open_devices(urls=[self.clip_url])
+        return None
+
+    def start(self, name: str, says: str, work: Callable[[], Tuple[str, bool]]) -> None:
+        """An action that takes some time, and leaves the page where it is."""
+        self.working[name] = says
+        self.show_main()
+        self.menu.job(name, work)
+
+    def wait_for_radio(self) -> None:
+        if self.last_radio is not None:
+            self.last_radio.released.wait()
+
+    def radio_is_taken(self) -> bool:
+        """By another process. One of ours that is still being turned off is only waited for."""
+        if self.last_radio is not None and not self.last_radio.released.is_set():
+            return False
+        with action_lock() as free:
+            return not free
+
+    def start_receiving(self) -> Tuple[str, bool]:
+        """Until we are visible. Why not, and whether the radio is up."""
+        self.wait_for_radio()
+        with action_lock() as free:
+            if not free:
+                return BUSY, is_radio_running()
+            if is_receiver_running():
+                return "", True
+            visible = runtime_dir() / "receive.state.json"
+            visible.unlink(missing_ok=True)
+            _start_receive_daemon()
+            until = time.monotonic() + 20.0
+            while self.menu.open and time.monotonic() < until and not visible.exists():
+                if not is_receiver_running():
+                    said = re.findall(r"^\[[\d:]+\] error: (.+)", _tail_file(runtime_dir() / "receive.log", 20), re.MULTILINE | re.DOTALL)
+                    return said[-1] if said else "Could not start receiving", is_radio_running()
+                time.sleep(0.1)
+        return "", is_radio_running()
+
+    def stop_everything(self) -> Tuple[str, bool]:
+        """Programs get some seconds to end."""
+        self.wait_for_radio()
+        with action_lock() as free:
+            if not free:
+                return BUSY, is_radio_running()
+            # The receiver says itself that it has stopped
+            received = stop_receiver(stop_radio_too=False)
+            if stop_radio(silent=received or self.menu.open) and not received:
+                self.menu.note("Stopped AWDL radio — Wi-Fi reconnecting…")
+        return "", is_radio_running()
+
+    def open_folder(self) -> Optional[int]:
         try:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            notify(
-                "AirDrop",
-                "Another AirDrop operation is already running.",
-                urgency="low",
-                timeout_ms=3000,
-                sync_tag="airdrop-status",
-                transient=True,
-                icon="confused",
-            )
+            self.cfg.download_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.menu.error(f"Could not create {self.cfg.download_dir_display}: {exc.strerror}")
+            return None
+        self.menu.close()
+        open_in_yazi(self.cfg.download_dir)
+        return 0
+
+    def show_doctor(self, output: str = "", well: bool = True) -> None:
+        body: Dict[str, object] = {"caption": "Radio doctor", "icon": {"name": "diagnose"}, "text": "Checking the radio…", "size": "small"}
+        if output:
+            body.update(text=output, mono=True, state="active" if well else "urgent")
+        self.menu.show({
+            "id": "doctor",
+            "parent": "main",
+            "layout": "text",
+            "input": "none",
+            "placeholder": "AirDrop",
+            "icon": {"name": "share"},
+            "busy": not output,
+            "body": body,
+        })
+
+    def on_doctor(self, answer: Answer) -> None:
+        if answer.kind == "back":
+            self.open_main()
+
+    def on_url(self, answer: Answer) -> None:
+        if answer.kind == "back":
+            self.open_main()
+        elif answer.text.strip():
+            url = shell_menu.web_address(answer.text)
+            if url is None:
+                self.menu.error(f"Not a web address: {shell_menu.plain(answer.text)}")
+            elif self.radio_is_taken():
+                self.menu.error(BUSY)
+            else:
+                self.open_devices(urls=[url])
+
+    def pick_files(self) -> int:
+        """Yazi needs the keyboard, so the window goes. The next one belongs to another process."""
+        self.menu.close()
+        files = pick_files_with_yazi()
+        if not files:
             return 0
-        return fn()
+        state = shell_menu.hand_over(runtime_dir(), {"files": [str(path) for path in files]})
+        return shell_menu.resume([get_bins()["menu"], "airdrop"], state)
+
+    # ---- The page with the devices
+
+    def open_devices(self, *, files: Sequence[Path] = (), urls: Sequence[str] = (), browsing: bool = False) -> None:
+        self.files, self.urls, self.browsing = list(files), list(urls), browsing
+        # A page of its own each time, or it gets the text that was typed on the last one
+        self.pages += 1
+        self.radio = Radio(self.cfg, lambda *news: self.menu.news("radio", news), self.last_radio)
+        self.scan()
+
+    def scan(self, **view: object) -> None:
+        assert self.radio is not None
+        self.devices, self.status, self.scanning = [], "", True
+        self.radio.scan()
+        self.show_devices(**view)
+
+    def on_radio(self, radio: Radio, kind: str, value: object) -> None:
+        if radio is not self.radio:
+            return
+        if kind == "status":
+            self.status = str(value)
+        elif kind == "device":
+            assert isinstance(value, DiscoveredDevice)
+            self.devices.append(value)
+        else:
+            self.scanning, self.status = False, ""
+        if self.page == "devices":
+            self.show_devices()
+            if kind == "failed":
+                self.menu.error(str(value))
+
+    def show_devices(self, **more: object) -> None:
+        assert self.radio is not None
+        rows = self.device_rows()
+        nobody = not self.scanning and not self.radio.failed and not self.devices
+        view: Dict[str, object] = {
+            "id": f"devices:{self.pages}",
+            "parent": "main",
+            "layout": "tiles",
+            "columns": 3 if len(rows) <= 6 else 4,
+            "lines": 2,
+            "search": "title",
+            "placeholder": "Send to…",
+            "icon": {"name": "upload"},
+            "status": self.status,
+            "busy": self.scanning,
+            **more,
+        }
+        if self.browsing:
+            view["placeholder"] = "Browse nearby…"
+            view["icon"] = {"name": "find"}
+            if nobody:
+                view["text"] = "No nearby AirDrop receivers found."
+            elif self.devices and not self.scanning:
+                view["status"] = "Pick files next"
+        else:
+            view["hint"] = shell_menu.plain(item_summary(self.files, self.urls))
+            if nobody:
+                view["status"] = "Nobody answered"
+            if self.scanning or self.radio.up:
+                view["other"] = self.typed_name
+        self.menu.show(view, rows)
+
+    def device_rows(self) -> List[Dict[str, object]]:
+        """Ours comes first and does not wait for the scan, as it may only be asleep.
+
+        So nothing that appears while a key is pressed takes its place.
+        """
+        assert self.radio is not None
+        names = [normalize_sender_name(device.name) for device in self.devices]
+        rows = []
+        ours = normalize_sender_name(self.primary)
+        if not self.browsing and ours not in names and (self.scanning or self.radio.up):
+            rows.append(row("primary", self.primary, "laptop", subtitle="Direct"))
+        for device, name in zip(self.devices, names):
+            several = names.count(name) > 1
+            first = name == ours and not self.browsing and names.index(name) == self.devices.index(device)
+            found = row("primary" if first else f"device:{device.instance}", device.name, "apple", subtitle=device.instance if several else "")
+            rows.insert(0 if first else len(rows), found)
+        if self.browsing and self.scanning and not rows:
+            # The first row is selected and stays it, which should be a device
+            return []
+        rows.append(row("scan", "Scan again", "refresh", state=["urgent", "busy"] if self.scanning else ["urgent"]))
+        if not self.browsing and (self.scanning or self.radio.up):
+            rows.append(row("type", "Type a name", "typed", state=["urgent"]))
+        return rows
+
+    def on_devices(self, answer: Answer) -> Optional[int]:
+        assert self.radio is not None
+        if answer.kind == "back":
+            self.last_radio, self.radio = self.radio, None
+            threading.Thread(target=self.last_radio.release, kwargs={"silent": True}).start()
+            self.open_main()
+        elif answer.id == "scan":
+            # The first row again, and not this one
+            self.scan(select="primary")
+        elif answer.id == "type":
+            self.menu.show({
+                "id": "name",
+                "parent": self.menu.page_id,
+                "placeholder": "Device Name…",
+                "icon": {"name": "typed"},
+                "other": self.typed_name,
+            }, [])
+        elif answer.action == "name":
+            return self.send(answer.text.strip())
+        elif answer.id == "primary":
+            return self.send(self.primary)
+        else:
+            for device in self.devices:
+                if answer.id == f"device:{device.instance}":
+                    several = [d.name for d in self.devices].count(device.name) > 1
+                    return self.send(device.name, device.instance if several else "")
+        return None
+
+    def on_name(self, answer: Answer) -> Optional[int]:
+        if answer.kind == "back":
+            self.show_devices()
+        elif answer.text.strip():
+            return self.send(answer.text.strip())
+        return None
+
+    def send(self, name: str, instance: str = "") -> int:
+        """The window goes. From here on nothing stops the transfer, and notifications tell about it."""
+        assert self.radio is not None
+        self.menu.close()
+        try:
+            self.radio.enough()
+            if self.radio.failed and not self.radio.up:
+                notify_send_error(self.radio.failed)
+                return 1
+            files = pick_files_with_yazi() if self.browsing else self.files
+            if not files and not self.urls:
+                return 0
+            return send_to(self.cfg, instance or name, name, files=files, urls=self.urls)
+        finally:
+            self.radio.release()
+
+
+def cmd_open_menu(args: Sequence[str]) -> int:
+    """In the window of the shell, which starts us again as `rofi-airdrop menu`."""
+    menu = get_bins()["menu"]
+    # With our environment: it says whether this is the last way to open it
+    os.execvp(menu, [menu, "airdrop", *args])
+
+
+def _with_action_lock(fn: Callable[[], int]) -> int:
+    with action_lock() as free:
+        if free:
+            return fn()
+    notify(
+        "AirDrop",
+        f"{BUSY}.",
+        urgency="low",
+        timeout_ms=3000,
+        sync_tag="airdrop-status",
+        transient=True,
+        icon="confused",
+    )
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="rofi-airdrop")
     sub = parser.add_subparsers(dest="cmd")
 
-    sub.add_parser("menu")
+    sub.add_parser("menu").add_argument("args", nargs="*")
     sub.add_parser("receive-daemon")
     sub.add_parser("start-receive")
     sub.add_parser("toggle-receive")
@@ -1598,7 +1894,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     nr.add_argument("values", nargs="+")
 
     args = parser.parse_args(argv)
-    cmd = args.cmd or "menu"
+    cmd = args.cmd
 
     if cmd == "notify-received":
         return cmd_notify_received(args.kind, args.values)
@@ -1615,17 +1911,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     if cmd == "doctor":
         return cmd_doctor()
-    if cmd == "browse":
-        return _with_action_lock(lambda: cmd_browse(load_config()))
-    if cmd == "send-files":
-        def _send() -> int:
-            cfg = load_config()
-            picked = pick_files_with_yazi()
-            if not picked:
-                return 0
-            return choose_target_and_send(cfg, files=picked)
-        return _with_action_lock(_send)
-    return _with_action_lock(cmd_menu)
+    if cmd in ("browse", "send-files"):
+        return cmd_open_menu([cmd])
+    # The shell starts it with pipes. In a terminal it is the command that opens it
+    if cmd == "menu" and not sys.stdin.isatty():
+        return AirdropMenu(Menu.start()).run(args.args)
+    return cmd_open_menu(args.args if cmd else [])
 
 
 if __name__ == "__main__":

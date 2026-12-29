@@ -1,10 +1,14 @@
 import fcntl
 import importlib.util
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "shell-menu"))
+import shell_menu  # noqa: E402
 
 
 def _load_controller():
@@ -84,65 +88,85 @@ class ToggleReceiveTests(unittest.TestCase):
         self.assertIn("already running", mock_notify.call_args.args[1])
 
 
-class RofiAndParserTests(unittest.TestCase):
-    ROWS = [
-        controller.Row("apple", "Studio Mac", "a1b2"),
-        controller.Row("refresh", "Scan again", urgent=True),
-    ]
+class PageAndParserTests(unittest.TestCase):
+    CFG = controller.AirdropConfig(Path("/tmp"), "~", ["Test Mac"], "lab")
 
-    def menu(self, stdout: str, returncode: int = 0):
-        res = mock.Mock(returncode=returncode, stdout=stdout)
-        with mock.patch.object(controller.subprocess, "run", return_value=res) as mock_run:
-            return controller.run_menu("airdrop-target", self.ROWS, "notes.txt"), mock_run
-
-    def test_run_rofi_opens_a_view_and_leaves_the_look_to_it(self) -> None:
-        _chosen, mock_run = self.menu("0 Studio Mac\n")
-        cmd = mock_run.call_args.args[0]
-        self.assertEqual(cmd[1:3], ["airdrop-target", "-dmenu"])
-        self.assertEqual(cmd[cmd.index("-p") + 1], "notes.txt")
-        self.assertNotIn("-theme-str", cmd)
-        self.assertNotIn("-mesg", cmd)
-
-    def test_run_menu_reads_rows_by_index(self) -> None:
-        self.assertEqual(self.menu("1 Studio Mac\n")[0], (1, "Studio Mac"))
-        self.assertEqual(self.menu("-1 1 iPad\n")[0], (None, "1 iPad"))
-        self.assertEqual(self.menu("", returncode=1)[0], (None, ""))
+    def page(self, devices=(), **fields):
+        with mock.patch.object(controller, "load_config", return_value=self.CFG):
+            menu = controller.AirdropMenu(mock.Mock())
+        menu.radio = mock.Mock(up=True, failed="")
+        menu.devices = [controller.DiscoveredDevice(instance, name, "fe80::1") for instance, name in devices]
+        menu.urls = ["https://example.org"]
+        for name, value in fields.items():
+            setattr(menu, name, value)
+        return menu
 
     def test_rows_are_plain_text_on_one_line(self) -> None:
-        with mock.patch.dict(os.environ, {"ROFI_AIRDROP_ICONS": '{"apple": "A"}'}):
-            line = controller.Row("apple", "a\0b\x1finfo\nc", "x\ny", active=True).line()
-        self.assertEqual(line, "a b info c\0glyph\x1fA\x1fhint\x1fx y\x1factive\x1ftrue")
+        found = self.page([("x\ny", "a\0b\x1finfo\nc"), ("z", "a b info c\u2028")], browsing=True).device_rows()[0]
+        self.assertEqual(found["title"], "a b info c")
 
     def test_device_rows_show_the_instance_only_for_the_same_name(self) -> None:
-        devices = [
-            controller.DiscoveredDevice(instance=i, name=n, addr="fe80::1")
-            for i, n in (("a1", "Mac"), ("b2", "Mac"), ("c3", "iPad"))
-        ]
-        self.assertEqual([r.hint for r in controller.device_rows(devices)], ["a1", "b2", ""])
+        rows = self.page([("a1", "Mac"), ("b2", "Mac"), ("c3", "iPad")]).device_rows()
+        self.assertEqual([r.get("subtitle") for r in rows], ["Direct", "a1", "b2", None, None, None])
 
-    def send(self, answers, devices=()):
-        """The command that sends, or None, with these answers of run_menu."""
-        cfg = controller.AirdropConfig(Path("/tmp"), "~", ["Test Mac"], "lab")
-        with (
-            mock.patch.object(controller, "ensure_radio_up", return_value=(False, "")),
-            mock.patch.object(controller, "browse_devices", return_value=list(devices)) as browse,
-            mock.patch.object(controller, "notify"),
-            mock.patch.object(controller, "run_menu", side_effect=answers),
-            mock.patch.object(controller, "run_rofi", return_value="Typed Mac"),
-            mock.patch.object(controller.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")) as run,
-        ):
-            controller.choose_target_and_send(cfg, urls=["https://example.org"])
-        sent = [c.args[0] for c in run.call_args_list if "send" in c.args[0]]
-        return (sent[0][sent[0].index("--to") + 1] if sent else None), browse.call_count
+    def test_ours_comes_first_and_only_once(self) -> None:
+        titles = [r["title"] for r in self.page([("a1", "iPad"), ("b2", "TEST MAC")]).device_rows()]
+        self.assertEqual(titles, ["TEST MAC", "iPad", "Scan again", "Type a name"])
+        titles = [r["title"] for r in self.page([("a1", "iPad"), ("b2", "Test Mac")], browsing=True).device_rows()]
+        self.assertEqual(titles, ["iPad", "Test Mac", "Scan again"])
+
+    def send(self, answer, devices=(), page="devices"):
+        """What `send_to` gets for an answer of the page."""
+        menu = self.page(devices)
+        with mock.patch.object(controller, "send_to", return_value=0) as sent:
+            code = menu.on_name(answer) if page == "name" else menu.on_devices(answer)
+        self.assertEqual(menu.radio.release.called, code is not None)
+        return sent.call_args.args[1:] if sent.called else None
 
     def test_target_menu(self) -> None:
-        pad = controller.DiscoveredDevice("c3", "iPad", "fe80::1")
-        self.assertEqual(self.send([(0, "")], [pad]), ("iPad", 1))
-        self.assertEqual(self.send([(1, "")], [pad]), ("Test Mac", 1))
-        self.assertEqual(self.send([(2, ""), (0, "")], [pad]), ("iPad", 2))
-        self.assertEqual(self.send([(3, "")], [pad]), ("Typed Mac", 1))
-        self.assertEqual(self.send([(None, "Other")], [pad]), ("Other", 1))
-        self.assertEqual(self.send([(None, "")]), (None, 1))
+        pad = [("c3", "iPad")]
+        self.assertEqual(self.send(shell_menu.Answer("pick", "device:c3", "open"), pad), ("iPad", "iPad"))
+        self.assertEqual(self.send(shell_menu.Answer("pick", "primary", "open"), pad), ("Test Mac", "Test Mac"))
+        self.assertIsNone(self.send(shell_menu.Answer("pick", "scan", "open"), pad))
+        self.assertIsNone(self.send(shell_menu.Answer("pick", "type", "open"), pad))
+        self.assertEqual(self.send(shell_menu.Answer("pick", "", "name", " Typed Mac "), pad, "name"), ("Typed Mac", "Typed Mac"))
+        self.assertEqual(self.send(shell_menu.Answer("pick", "", "name", "Other"), pad), ("Other", "Other"))
+        self.assertIsNone(self.send(shell_menu.Answer("pick", "", "name", " "), page="name"))
+
+    def test_two_of_the_same_name_are_told_apart(self) -> None:
+        self.assertEqual(self.send(shell_menu.Answer("pick", "device:b2", "open"), [("a1", "Mac"), ("b2", "Mac")]), ("b2", "Mac"))
+
+    def commands(self, *args, **kwargs):
+        with (
+            mock.patch.object(controller, "notify") as notify,
+            mock.patch.object(controller.subprocess, "run", return_value=mock.Mock(**kwargs.pop("result", {"returncode": 0, "stdout": "", "stderr": ""}))) as run,
+        ):
+            code = controller.send_to(self.CFG, *args, **kwargs)
+        return run.call_args.args[0][1:], [call.args for call in notify.call_args_list][1:], code
+
+    def test_names_are_no_options(self) -> None:
+        cmd, _told, _code = self.commands("--mac", "--mac", files=[Path("/a b"), Path("/-c")])
+        self.assertEqual(cmd, ["send", "--name=lab", "--to=--mac", "--", "/a b", "/-c"])
+        cmd, _told, _code = self.commands("iPad", "iPad", urls=["https://example.org"])
+        self.assertEqual(cmd, ["send", "--name=lab", "--to=iPad", "--url=https://example.org"])
+
+    def test_what_the_transfer_ended_with(self) -> None:
+        for result, title, body in [
+            ((0, "delivered\n", ""), "AirDrop Delivered", "Sent a.txt to iPad"),
+            ((1, "declined\n", ""), "AirDrop Declined", "iPad declined a.txt"),
+            ((2, "failed: no space left\n", "looking for it\n1 / 2 bytes\n"), "AirDrop Send Failed", "no space left"),
+            ((2, "", "looking\n\r1 / 9 bytes\r5 / 9 bytes\nowly: gone\n"), "AirDrop Send Failed", "looking\nowly: gone"),
+            ((1, "", "owly: something else\n"), "AirDrop Send Failed", "owly: something else"),
+            ((3, "", ""), "AirDrop Send Failed", "exit status 3"),
+        ]:
+            _cmd, told, code = self.commands("iPad", "iPad", files=[Path("/x/a.txt")], result=dict(zip(("returncode", "stdout", "stderr"), result)))
+            self.assertEqual((told, code), ([(title, body)], result[0]))
+
+    def test_what_opens_the_menu(self) -> None:
+        for args, wanted in [([], []), (["browse"], ["browse"]), (["send-files"], ["send-files"])]:
+            with mock.patch.dict(os.environ, {"ROFI_AIRDROP_MENU": "/menu"}), mock.patch.object(controller.os, "execvp", side_effect=SystemExit) as run:
+                self.assertRaises(SystemExit, controller.main, args)
+            run.assert_called_once_with("/menu", ["/menu", "airdrop", *wanted])
 
     def test_auto_accept_normalizes_apostrophes_and_case(self) -> None:
         self.assertTrue(

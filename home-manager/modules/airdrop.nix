@@ -9,7 +9,7 @@
   cfg = config.programs.configured.airdrop;
 in {
   options.programs.configured.airdrop = {
-    enable = lib.mkEnableOption "Owly AirDrop Rofi menu, SwayNC notifications, and Yazi file picker";
+    enable = lib.mkEnableOption "Owly AirDrop menu, SwayNC notifications, and Yazi file picker";
 
     downloadDir = lib.mkOption {
       type = lib.types.str;
