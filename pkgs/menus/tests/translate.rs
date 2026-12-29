@@ -10,14 +10,25 @@ struct Translate { fakes: Fakes, menu: Menu }
 fn start(computer: bool, clipboard: &str) -> Translate { start_with(computer, clipboard, |_| {}) }
 fn start_with(computer: bool, clipboard: &str, prepare: impl Fn(&Fakes)) -> Translate {
     let fakes = fakes();
+    let menu = open(&fakes, computer, clipboard, prepare);
+    Translate { fakes, menu }
+}
+fn open(fakes: &Fakes, computer: bool, clipboard: &str, prepare: impl Fn(&Fakes)) -> Menu {
     fakes.answer("clipboard", "--type text", clipboard);
     fakes.answer("trans", "-no-init -list-codes", "de\nfr\npt-BR\nis\nzh-CN\n");
     // Warnings are no errors
     fakes.answer("trans", "-no-init -b", Answer { out: "good\rmorning\n".into(), err: "\u{1b}[33m[WARNING] something\u{1b}[0m\n".into(), ..Default::default() });
     fakes.answer("computer", "ask", "by the\n\nagent\n");
-    prepare(&fakes);
-    let menu = Menu::start(run, fakes.settings::<Settings>(json!({ "trans": fakes.program("trans"), "hey_computer": computer.then(|| fakes.program("computer")) })));
-    Translate { fakes, menu }
+    prepare(fakes);
+    window(fakes, computer)
+}
+fn window(fakes: &Fakes, computer: bool) -> Menu {
+    Menu::start(run, fakes.settings::<Settings>(json!({ "trans": fakes.program("trans"), "hey_computer": computer.then(|| fakes.program("computer")) })))
+}
+/// Fake programs that have not ended
+fn running(fakes: &Fakes) -> Vec<String> {
+    let all = std::fs::read_dir("/proc").unwrap().filter_map(|process| std::fs::read_to_string(process.ok()?.path().join("cmdline")).ok());
+    all.filter(|command| command.contains(&format!("{}/", fakes.dir().display()))).map(|command| command.replace('\0', " ")).collect()
 }
 
 impl Translate {
@@ -80,6 +91,9 @@ fn an_empty_clipboard() {
         assert!(view.body.is_none() && menu.rows().is_empty());
         for typed in ["de:", "polish: "] {
             menu.enter(typed);
+            // Back where it was typed
+            let view = menu.view("the first page again", |view| view.id == "main");
+            assert_eq!((view.query.as_deref(), view.busy), (Some(typed), false));
             assert_eq!(menu.error(), "Nothing in the clipboard to work with");
         }
         menu.menu.end();
@@ -92,10 +106,32 @@ fn a_long_clipboard_is_cut_only_to_look_at_it() {
     let text = "ä".repeat(5000);
     let mut menu = start(true, &text);
     let (view, _) = menu.page("Clipboard");
-    assert_eq!(body(&view).1.chars().count(), 4000);
+    let short = "ä".repeat(4000) + "…";
+    assert_eq!(body(&view).1, short);
+    // The shell would stand still for seconds with all of it
     menu.menu.pick("polish");
+    assert_eq!(body(&menu.page("Polishing…").0).1, short);
     menu.page("Polished");
     assert!(menu.fakes.calls("computer")[0].input.contains(&text));
+    menu.menu.end();
+}
+
+#[test]
+fn a_long_result_is_cut_only_to_look_at_it() {
+    let text = "a line\n".repeat(3000);
+    let mut menu = start_with(true, "", |fakes| fakes.answer("computer", "ask", text.as_str()));
+    menu.enter("polish: x");
+    let (view, _) = menu.page("Polished");
+    assert_eq!((body(&view).1, body(&view).2), (("a line\n".repeat(1000).trim_end().to_string() + "…").as_str(), "Only the beginning is shown, all of it is copied"));
+    assert_eq!(menu.fakes.calls("copy")[0].input, text.trim_end());
+    menu.menu.pick("type");
+    menu.close();
+    menu.menu.end();
+    assert_eq!(menu.fakes.calls("copy")[1].input, text.trim_end());
+    // Also one that failed
+    let mut menu = start_with(true, &text, |fakes| fakes.answer("computer", "ask", ""));
+    menu.enter("polish:");
+    assert_eq!(body(&menu.page("Could not rewrite").0).1.lines().count(), 200);
     menu.menu.end();
 }
 
@@ -106,7 +142,8 @@ fn translates_the_clipboard_as_it_is_now() {
     menu.fakes.answer("clipboard", "--type text", "Guten\r\nTag");
     menu.menu.pick("translate");
     let (view, rows) = menu.page("Translating…");
-    assert_eq!((view.id.as_str(), view.parent.as_deref(), view.busy, view.query.as_deref(), body(&view).1, rows.len()), ("r2", Some("main"), true, Some(""), "Guten\r\nTag", 0));
+    assert_eq!((view.id.as_str(), view.parent.as_deref(), view.busy, view.query.as_deref(), body(&view).1, rows.len()), ("r1", Some("main"), true, Some(""), "Hallo", 0));
+    assert_eq!(body(&menu.page("Translating…").0).1, "Guten\r\nTag");
     menu.menu.end();
 }
 
@@ -151,6 +188,39 @@ fn a_prefix_waits_for_the_languages() {
     menu.menu.closed(Reason::Cancelled);
     assert_eq!(menu.fakes.wait("notify", 1)[0].args[10], "Translated, copied");
     assert_eq!(asked(&menu.fakes)[0].input, "Re: hello");
+    menu.menu.end();
+}
+
+#[test]
+fn what_is_typed_while_it_waits_stays() {
+    // For the languages
+    let mut menu = start_with(true, "", |fakes| fakes.answer("trans", "-no-init -list-codes", Answer { out: "de\n".into(), wait: 0.5, ..Default::default() }));
+    menu.enter("de: first");
+    let view = menu.view("the page of the request", |view| view.id == "r1");
+    assert_eq!((view.busy, view.query.as_deref(), body(&view)), (true, Some(""), ("Translating…", "de: first", "")));
+    menu.menu.query("the next");
+    let view = menu.view("the same with the language", |view| body(view).0 == "Translating to de…");
+    assert_eq!((view.id.as_str(), view.query.as_deref(), body(&view).1), ("r1", None, "first"));
+    assert_eq!(menu.page("Translated to de").0.query, None);
+    menu.menu.end();
+    // For the clipboard, and the text is not lost if there is nothing in it
+    let mut menu = start(true, "");
+    menu.view("the first page", |view| !view.busy);
+    menu.fakes.answer("clipboard", "--type text", Answer { wait: 0.4, ..Default::default() });
+    menu.enter("polish:");
+    assert_eq!(menu.page("Polishing…").0.query.as_deref(), Some(""));
+    menu.menu.query("the next");
+    assert_eq!(menu.view("the first page", |view| view.id == "main").query.as_deref(), Some("the next"));
+    menu.menu.end();
+}
+
+#[test]
+fn only_a_prefix_waits_for_the_languages() {
+    let mut menu = start_with(true, "", |fakes| fakes.answer("trans", "-no-init -list-codes", Answer { out: "de\n".into(), wait: 1.0, ..Default::default() }));
+    menu.enter("hello");
+    menu.page("Translated · hello");
+    menu.enter("gsw!: hello");
+    menu.page("Translated to gsw by Computer · hello");
     menu.menu.end();
 }
 
@@ -280,6 +350,66 @@ fn a_newer_request_takes_the_place() {
     menu.menu.end();
     assert_eq!(menu.fakes.calls("copy").len(), 1);
     assert!(menu.fakes.calls("notify").is_empty());
+}
+
+#[test]
+fn a_request_of_a_newer_window_takes_the_place() {
+    // Late with a result, and late with a failure
+    for old in [Answer { out: "old".into(), wait: 0.8, ..Default::default() }, Answer { code: 1, wait: 0.8, ..Default::default() }] {
+        let mut first = start_with(true, "", |fakes| fakes.answer("computer", "ask", old.clone()));
+        first.enter("polish: a");
+        first.page("Polishing…");
+        first.menu.closed(Reason::Cancelled);
+        let mut second = Translate { menu: window(&first.fakes, true), fakes: fakes() };
+        second.enter("Hund");
+        second.page("Translated · Hund");
+        first.menu.end();
+        assert_eq!(first.fakes.calls("copy").iter().map(|call| call.input.as_str()).collect::<Vec<_>>(), ["good\nmorning"]);
+        assert!(first.fakes.calls("notify").is_empty());
+        second.menu.end();
+    }
+}
+
+#[test]
+fn a_newer_window_alone_does_not_take_the_place() {
+    let mut first = start_with(true, "", |fakes| fakes.answer("computer", "ask", Answer { out: "old".into(), wait: 0.5, ..Default::default() }));
+    first.enter("polish: a");
+    first.page("Polishing…");
+    first.menu.closed(Reason::Cancelled);
+    let mut second = Translate { menu: window(&first.fakes, true), fakes: fakes() };
+    // There is nothing to work with, so this is none either
+    second.enter("de:");
+    assert_eq!(second.error(), "Nothing in the clipboard to work with");
+    assert_eq!(first.fakes.wait("notify", 1)[0].args[10..], ["Polished, copied", "old"]);
+    second.menu.end();
+    first.menu.end();
+}
+
+#[test]
+fn the_order_is_that_of_enter() {
+    // The languages came late in the first window, so its request begins after that of the second one
+    let first = start_with(true, "", |fakes| fakes.answer("trans", "-no-init -list-codes", Answer { out: "de\n".into(), wait: 1.0, ..Default::default() }));
+    first.fakes.wait("trans", 1);
+    first.enter("de: old");
+    first.menu.closed(Reason::Cancelled);
+    std::thread::sleep(SHORT);
+    let mut second = Translate { menu: window(&first.fakes, true), fakes: fakes() };
+    second.enter("new");
+    second.page("Translated · new");
+    first.menu.end();
+    assert_eq!(asked(&first.fakes).iter().map(|call| call.input.as_str()).collect::<Vec<_>>(), ["new"]);
+    assert_eq!(first.fakes.calls("copy").len(), 1);
+    second.menu.end();
+}
+
+#[test]
+fn no_program_is_left_behind() {
+    // Its limit ends with this program
+    let menu = start_with(true, "", |fakes| fakes.answer("trans", "-no-init -list-codes", Answer { wait: 60.0, ..Default::default() }));
+    menu.fakes.wait("trans", 1);
+    assert!(!running(&menu.fakes).is_empty());
+    menu.menu.end();
+    assert_eq!(running(&menu.fakes), [""; 0]);
 }
 
 #[test]

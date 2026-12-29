@@ -4,12 +4,13 @@
 //! `polish: text` a rewrite, `de!: text` a language and Computer. Closing the window does not cancel anything:
 //! the result is copied and a notification says so. Only a newer request takes the place of one.
 use crate::common::{clip, notify, prelude::*, run};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fs::OpenOptions, io::{Read, Seek, Write}, os::unix::fs::OpenOptionsExt, path::PathBuf};
 
-/// Far below the limit of a message
-const LONGEST: usize = 100_000;
-/// Of the clipboard, only to see what is in it
-const PREVIEW: usize = 4_000;
+/// Characters and lines of a result that are shown. The shell stands still while it lays out a text, a third of a
+/// second for this much and several for ten times of it
+const SHOWN: (usize, usize) = (20_000, 1_000);
+/// Of a text to work with, only to see which one it is
+const PREVIEW: (usize, usize) = (4_000, 200);
 const NOT_FOUND: &str = "Nothing in the clipboard to work with";
 
 /// What Computer does with a text
@@ -36,27 +37,29 @@ pub struct Settings {
 
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
     let mut menu = Menu {
-        shell, settings, codes: None, clipboard: None, looking: true, pages: BTreeMap::new(), last: 0, current: 0, waits: None, held: None, reading: None,
+        order: Order(settings.common.runtime().join("menu-translate")),
+        shell, settings, jobs: 0, codes: None, clipboard: None, looking: true, pages: BTreeMap::new(), last: 0, current: 0, waits: None, pending: None,
         typed: String::new(), first: String::new(), then: None, closed: false,
     };
     menu.show(None);
     menu.look();
     let trans = menu.settings.trans.clone();
-    job(&menu.shell.events(), 0, move || Found::Codes(codes(&trans)));
+    menu.job(0, move || Found::Codes(codes(&trans)));
     for event in events {
         match event {
             Event::Shell(FromShell::Query(text)) if text.view == name(menu.current) => menu.typed(text.text),
             Event::Shell(FromShell::Pick(pick)) if !pick.query.trim().is_empty() => menu.enter(pick.query),
             Event::Shell(FromShell::Pick(pick)) if pick.view == name(menu.current) => { menu.typed = pick.query; menu.act(&pick.id) }
-            Event::Shell(FromShell::Back(_)) => menu.back(),
+            Event::Shell(FromShell::Back(_)) => { menu.typed.clear(); menu.back() }
             Event::Shell(FromShell::Closed(closed)) => {
                 menu.closed = true;
                 if closed.reason == Reason::Picked && let Some(then) = menu.then.take() { menu.after(then) }
             }
-            Event::Done(page, found) => menu.found(page, take(found)),
+            Event::Done(page, found) => { menu.jobs -= 1; menu.found(page, take(found)) }
             _ => {}
         }
-        if menu.closed && !menu.works() { return }
+        // What was asked for is done to the end, also without a window. And the limit of a program that hangs ends with us
+        if menu.closed && menu.jobs == 0 { return }
     }
 }
 
@@ -66,6 +69,9 @@ fn name(page: u64) -> String { if page == 0 { "main".into() } else { format!("r{
 struct Menu {
     shell: Shell,
     settings: Settings,
+    order: Order,
+    /// How many are not done
+    jobs: usize,
     /// The languages of translate-shell, `None` until it has said them
     codes: Option<Vec<String>>,
     /// For the first page
@@ -75,17 +81,43 @@ struct Menu {
     last: u64,
     current: u64,
     /// The request that is worked on. An older one is not wanted any more when it is done
-    waits: Option<(u64, Request)>,
-    /// Typed before the languages were known
-    held: Option<String>,
-    /// The clipboard is read for a request
-    reading: Option<u64>,
+    waits: Option<Waits>,
+    /// One that cannot be worked on yet
+    pending: Option<Pending>,
     /// What is in the field, as far as we know
     typed: String,
     /// The text that the first page was left with
     first: String,
     then: Option<Then>,
     closed: bool,
+}
+
+struct Waits { page: u64, ticket: u64, request: Request }
+/// `typed`: waits for the languages, to know what that means. Without it, for the clipboard
+struct Pending { page: u64, ticket: u64, typed: Option<String> }
+
+/// Which request is the newest. Each window is a program of its own, and one that is closed may still work, so this is
+/// a file: the last ticket that was given out, and the one of the newest request. If that fails, all of them count
+struct Order(PathBuf);
+impl Order {
+    /// One for each Enter, as a request may have to wait before it begins
+    fn ticket(&self) -> u64 { self.change(|given, _| { *given += 1; *given }) }
+    /// The work begins. `false` if there is a newer one
+    fn begin(&self, ticket: u64) -> bool { self.change(|_, newest| { *newest = ticket.max(*newest); *newest == ticket }) }
+    fn counts(&self, ticket: u64) -> bool { self.change(|_, newest| *newest <= ticket) }
+
+    fn change<T>(&self, change: impl FnOnce(&mut u64, &mut u64) -> T) -> T {
+        let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(&self.0).ok().filter(|file| file.lock().is_ok());
+        let mut text = String::new();
+        if let Some(file) = &mut file { let _ = file.read_to_string(&mut text); }
+        let mut numbers = text.split_whitespace().map(|number| number.parse().unwrap_or(0));
+        let (mut given, mut newest) = (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0));
+        let result = change(&mut given, &mut newest);
+        let new = format!("{given} {newest}\n");
+        // It never gets shorter, as the numbers only grow
+        if let Some(mut file) = file && new != text { let _ = file.rewind().and_then(|()| file.write_all(new.as_bytes())); }
+        result
+    }
 }
 
 struct Page {
@@ -128,8 +160,10 @@ enum Then { Nothing, Paste }
 
 impl Menu {
     fn computer(&self) -> bool { self.settings.hey_computer.is_some() }
-    /// Something has to be done to the end, also without a window
-    fn works(&self) -> bool { self.waits.is_some() || self.held.is_some() || self.reading.is_some() }
+    fn job(&mut self, page: u64, work: impl FnOnce() -> Found + Send + 'static) {
+        self.jobs += 1;
+        job(&self.shell.events(), page, work);
+    }
 
     // ---- What is shown
 
@@ -148,23 +182,25 @@ impl Menu {
             icon: Icon::name("translate"),
             // Enter sends nothing on a page without a row and without this
             other: Some(Other::new("start", &self.label(&self.typed), When::Nomatch)),
-            busy: self.held.is_some() || self.reading.is_some() || page.is_none() && self.looking,
+            busy: page.is_none() && self.looking,
             ..Default::default()
         };
         let polish = || computer.then(|| row("polish", "polish", "Polish", "With Computer"));
         let mut rows = vec![];
         match page {
             None => if let Some(clipboard) = &self.clipboard {
-                view.body = Some(body("Clipboard".into(), cut(clipboard, PREVIEW)));
+                view.body = Some(body("Clipboard".into(), beginning(clipboard, PREVIEW)));
                 rows = vec![row("translate", "translate", "Translate", "To English")];
                 rows.extend(polish());
             },
             Some(Page { request, state: Stage::Working, .. }) => {
                 view.busy = true;
-                view.body = Some(body(progress(request), cut(&request.text, LONGEST)));
+                view.body = Some(body(progress(request), beginning(&request.text, PREVIEW)));
             }
             Some(Page { request, state: Stage::Done { title, text, copied }, .. }) => {
-                view.body = Some(body(format!("{title} · {}", short(&request.text)), cut(text, LONGEST)));
+                let shown = beginning(text, SHOWN);
+                let all = if shown == *text { None } else if *copied { Some("Only the beginning is shown, all of it is copied") } else { Some("Only the beginning is shown") };
+                view.body = Some(Body { detail: all.map(String::from), ..body(format!("{title} · {}", short(&request.text)), shown) });
                 rows = vec![
                     if *copied { Row { state: vec![State::Active], ..row("copy", "check", "Copied", "To the clipboard") } } else { row("copy", "copy", "Copy", "To the clipboard") },
                     row("type", "type", "Type", "And close"),
@@ -173,7 +209,7 @@ impl Menu {
             }
             Some(Page { request, state: Stage::Failed(why), .. }) => {
                 view.accent = Accent::Off;
-                view.body = Some(Body { detail: Some(why.clone()).filter(|why| !why.is_empty()), ..body(failed(request.mode).into(), cut(&request.text, LONGEST)) });
+                view.body = Some(Body { detail: Some(why.clone()).filter(|why| !why.is_empty()), ..body(failed(request.mode).into(), beginning(&request.text, PREVIEW)) });
                 rows = vec![row("retry", "refresh", "Try Again", "")];
             }
         }
@@ -213,80 +249,104 @@ impl Menu {
 
     /// Enter with a text in the field
     fn enter(&mut self, typed: String) {
-        // The languages are there within a moment. Until then nobody knows whether `is:` is one
-        if self.codes.is_none() { self.held = Some(typed); return self.show(None) }
-        let wish = self.wish(&typed);
-        self.typed = typed;
-        match wish.text {
-            Some(text) => self.start(Request { mode: wish.mode, language: wish.language, text }),
-            None => self.read(wish.mode, wish.language),
+        if self.codes.is_some() || !typed.split_once(':').is_some_and(|(prefix, _)| like_code(prefix)) {
+            let wish = self.wish(&typed);
+            return self.send(typed, wish);
         }
+        // The languages are there within a moment. Until then nobody knows whether `is:` is one
+        let ticket = self.order.ticket();
+        let page = self.open(typed.clone(), Request { mode: Mode::Translate, language: None, text: typed.clone() });
+        self.pending = Some(Pending { page, ticket, typed: Some(typed) });
     }
 
     fn act(&mut self, id: &str) {
         let page = self.pages.get(&self.current);
-        match (id, page.map(|page| &page.state)) {
-            ("translate", None) => self.read(Mode::Translate, None),
-            ("polish", None) => self.read(Mode::Rewrite(&REWRITES[0]), None),
+        let polish = |text| Wish { mode: Mode::Rewrite(&REWRITES[0]), language: None, text };
+        let wish = match (id, page.map(|page| &page.state)) {
+            ("translate", None) => Wish { mode: Mode::Translate, language: None, text: None },
+            ("polish", None) => polish(None),
             // What is shown, whatever is in the clipboard by now
-            ("polish", Some(Stage::Done { text, .. })) => self.start(Request { mode: Mode::Rewrite(&REWRITES[0]), language: None, text: text.clone() }),
-            ("copy", Some(Stage::Done { text, .. })) => self.copy(text.clone(), Then::Nothing),
-            ("type", Some(Stage::Done { text, .. })) => self.copy(text.clone(), Then::Paste),
+            ("polish", Some(Stage::Done { text, .. })) => polish(Some(text.clone())),
+            ("copy", Some(Stage::Done { text, .. })) => return self.copy(text.clone(), Then::Nothing),
+            ("type", Some(Stage::Done { text, .. })) => return self.copy(text.clone(), Then::Paste),
             ("retry", Some(Stage::Failed(_))) => {
-                let Some(page) = self.pages.remove(&self.current) else { return };
-                self.current = page.parent;
-                self.typed = self.left(page.parent).clone();
-                self.start(page.request);
+                let Some(Page { parent, request, .. }) = self.pages.remove(&self.current) else { return };
+                self.current = parent;
+                self.typed = self.left(parent).clone();
+                Wish { mode: request.mode, language: request.language, text: Some(request.text) }
             }
-            _ => {}
-        }
+            _ => return,
+        };
+        let typed = std::mem::take(&mut self.typed);
+        self.send(typed, wish);
     }
 
-    /// The clipboard as it is now, all of it
-    fn read(&mut self, mode: Mode, language: Option<String>) {
-        self.last += 1;
-        self.reading = Some(self.last);
-        self.show(None);
-        let common = self.settings.common.clone();
-        job(&self.shell.events(), self.last, move || Found::Text(mode, language, clipboard(&common)));
+    fn send(&mut self, typed: String, wish: Wish) {
+        let ticket = self.order.ticket();
+        // Most likely the clipboard is still the one that we know
+        let text = wish.text.clone().or_else(|| self.clipboard.clone()).unwrap_or_default();
+        let page = self.open(typed, Request { mode: wish.mode, language: wish.language.clone(), text });
+        self.go(page, ticket, wish);
     }
 
-    /// A new page, which takes the place of one without a result
-    fn start(&mut self, request: Request) {
+    /// A new page, which takes the place of one without a result. At once, so that what is typed from now on is for the
+    /// next request. `typed`: what the page before is left with
+    fn open(&mut self, typed: String, request: Request) -> u64 {
         let parent = match self.pages.get(&self.current) {
             Some(Page { parent, state: Stage::Working, .. }) => { let parent = *parent; self.pages.remove(&self.current); parent }
             _ => self.current,
         };
-        *self.left(parent) = std::mem::take(&mut self.typed);
+        *self.left(parent) = typed;
+        self.typed.clear();
         self.last += 1;
         self.current = self.last;
-        self.waits = Some((self.current, request.clone()));
-        self.reading = None;
-        self.pages.insert(self.current, Page { parent, request: request.clone(), state: Stage::Working, left: String::new() });
+        self.pages.insert(self.current, Page { parent, request, state: Stage::Working, left: String::new() });
         self.show(Some(String::new()));
-        let (trans, computer) = (self.settings.trans.clone(), self.settings.hey_computer.clone());
-        job(&self.shell.events(), self.current, move || Found::Result(work(&trans, computer.as_deref(), &request)));
+        self.current
     }
 
-    fn copy(&self, text: String, then: Then) {
+    fn go(&mut self, page: u64, ticket: u64, wish: Wish) {
+        let Wish { mode, language, text } = wish;
+        if let Some(text) = text { return self.start(page, ticket, Request { mode, language, text }) }
+        self.pending = Some(Pending { page, ticket, typed: None });
+        // As it is now, all of it
         let common = self.settings.common.clone();
-        job(&self.shell.events(), self.current, move || Found::Copied(then, clip::copy(&common, &text)));
+        self.job(page, move || Found::Text(mode, language, clipboard(&common)));
+    }
+
+    fn start(&mut self, page: u64, ticket: u64, request: Request) {
+        self.pending = None;
+        // One of a newer window was faster to begin
+        if !self.order.begin(ticket) && self.closed { return }
+        if let Some(shown) = self.pages.get_mut(&page) && (&shown.request.language, &shown.request.text) != (&request.language, &request.text) {
+            shown.request = request.clone();
+            if self.current == page { self.show(None) }
+        }
+        self.waits = Some(Waits { page, ticket, request: request.clone() });
+        let (trans, computer) = (self.settings.trans.clone(), self.settings.hey_computer.clone());
+        self.job(page, move || Found::Result(work(&trans, computer.as_deref(), &request)));
+    }
+
+    fn copy(&mut self, text: String, then: Then) {
+        let common = self.settings.common.clone();
+        self.job(self.current, move || Found::Copied(then, clip::copy(&common, &text)));
     }
 
     /// To the page before, with the text that was sent from there. A request goes on, as if the window was closed
     fn back(&mut self) {
         let Some(page) = self.pages.remove(&self.current) else { return };
         self.current = page.parent;
-        self.typed = self.left(page.parent).clone();
+        // Unless something is typed, if it was not the user who went back
+        if self.typed.trim().is_empty() { self.typed = self.left(page.parent).clone() }
         self.show(Some(self.typed.clone()));
         // Most likely the last result is in it now
         if self.current == 0 { self.look() }
     }
     fn left(&mut self, page: u64) -> &mut String { self.pages.get_mut(&page).map_or(&mut self.first, |page| &mut page.left) }
 
-    fn look(&self) {
+    fn look(&mut self) {
         let common = self.settings.common.clone();
-        job(&self.shell.events(), 0, move || Found::Clipboard(clipboard(&common)));
+        self.job(0, move || Found::Clipboard(clipboard(&common)));
     }
 
     // ---- What comes back
@@ -295,7 +355,10 @@ impl Menu {
         match found {
             Found::Codes(codes) => {
                 self.codes = Some(codes);
-                if let Some(typed) = self.held.take() { self.enter(typed) } else if !self.typed.trim().is_empty() { self.show(None) }
+                if let Some(Pending { page, ticket, typed: Some(typed) }) = self.pending.take_if(|pending| pending.typed.is_some()) {
+                    let wish = self.wish(&typed);
+                    self.go(page, ticket, wish);
+                } else if !self.typed.trim().is_empty() { self.show(None) }
             }
             Found::Clipboard(text) => {
                 self.looking = false;
@@ -304,19 +367,20 @@ impl Menu {
                 if self.current == 0 && (new || self.clipboard.is_none()) { self.show(None) }
             }
             // Something else was sent before it came
-            Found::Text(..) if self.reading != Some(page) => {}
             Found::Text(mode, language, text) => {
-                self.reading = None;
-                match text {
-                    Some(text) => self.start(Request { mode, language, text }),
-                    None => { self.show(None); self.shell.error(NOT_FOUND); }
-                }
+                let Some(Pending { ticket, .. }) = self.pending.take_if(|pending| pending.page == page && pending.typed.is_none()) else { return };
+                if let Some(text) = text { return self.start(page, ticket, Request { mode, language, text }) }
+                if self.closed { return self.say(true, failed(mode), NOT_FOUND) }
+                if self.current == page { self.back() }
+                self.shell.error(NOT_FOUND);
             }
             // Another request took its place. Nothing of it is copied, shown or said
-            Found::Result(_) | Found::Kept(..) if self.waits.as_ref().is_none_or(|(waits, _)| *waits != page) => {}
+            Found::Result(_) | Found::Kept(..) if self.waits.as_ref().is_none_or(|waits| waits.page != page) => {}
+            // One of a newer window did, and that has copied or will copy its own
+            Found::Result(_) if self.closed && self.waits.as_ref().is_some_and(|waits| !self.order.counts(waits.ticket)) => self.waits = None,
             Found::Result(Ok((title, text))) => {
                 let common = self.settings.common.clone();
-                job(&self.shell.events(), page, move || { let kept = clip::copy(&common, &text); Found::Kept(title, text, kept) });
+                self.job(page, move || { let kept = clip::copy(&common, &text); Found::Kept(title, text, kept) });
             }
             Found::Kept(title, text, kept) => {
                 self.waits = None;
@@ -338,7 +402,7 @@ impl Menu {
                 if let Some(problem) = problem { self.shell.error(problem); }
             }
             Found::Result(Err(why)) => {
-                let Some((_, request)) = self.waits.take() else { return };
+                let Some(Waits { request, .. }) = self.waits.take() else { return };
                 let title = failed(request.mode);
                 if self.closed { return self.say(true, title, &request.text) }
                 match self.pages.get_mut(&page) {
@@ -366,6 +430,15 @@ impl Menu {
 fn row(id: &str, icon: &str, title: &str, hint: &str) -> Row { Row { icon: Icon::name(icon), hint: Some(hint.into()).filter(|hint: &String| !hint.is_empty()), ..Row::new(id, title) } }
 fn body(caption: String, text: String) -> Body { Body { caption: Some(caption), text: Some(text), ..Default::default() } }
 fn cut(text: &str, most: usize) -> String { text.chars().take(most).collect() }
+/// The beginning of a text, and `…` if there is more
+fn beginning(text: &str, (most, lines): (usize, usize)) -> String {
+    let mut ends = 0;
+    for (n, (at, c)) in text.char_indices().enumerate() {
+        if n == most || ends == lines { return text[..at].trim_end().to_string() + "…" }
+        if matches!(c, '\n' | '\r' | '\u{2029}') { ends += 1 }
+    }
+    text.into()
+}
 /// The first words of a text, on one line
 fn short(text: &str) -> String {
     let line = cut(text, 200).split_whitespace().collect::<Vec<_>>().join(" ");
@@ -389,13 +462,14 @@ fn parse(typed: &str, computer: bool, codes: &[String]) -> Wish {
     let whole = Wish { mode: Mode::Translate, language: None, text: Some(typed.into()) };
     let Some((prefix, text)) = typed.split_once(':') else { return whole };
     if computer {
-        if let Some(language) = prefix.strip_suffix('!') && (language.is_empty() || is_code(language, codes) || language.split_once('-').is_some_and(|(base, _)| like_code(language) && is_code(base, codes))) {
+        // Any language, as Computer knows more of them than translate-shell
+        if let Some(language) = prefix.strip_suffix('!') && (language.is_empty() || like_code(language)) {
             return Wish { mode: Mode::Computer, language: Some(if language.is_empty() { "en" } else { language }.into()), text: rest(text) };
         }
         if let Some(rewrite) = rewrite(prefix) { return Wish { mode: Mode::Rewrite(rewrite), language: None, text: rest(text) } }
     }
-    // A link such as `is://`, and a postscript, which is not in Pashto
-    if text.starts_with("//") || prefix == "PS" || !is_code(prefix, codes) { return whole }
+    // A link such as `is://`, and `PS:` and `NB:`, which are not in Pashto and Norwegian
+    if text.starts_with("//") || matches!(prefix, "PS" | "NB") || !is_code(prefix, codes) { return whole }
     Wish { mode: Mode::Translate, language: Some(prefix.into()), text: rest(text) }
 }
 
@@ -405,15 +479,20 @@ fn like_code(word: &str) -> bool {
     match word.split_once('-') { Some((language, region)) => letters(language, 3) && letters(region, 4), None => letters(word, 3) }
 }
 
-/// Other names that translate-shell takes and does not list. With a region it is only one of these or of its list, as
-/// `to-do:` is no text in Tongan
-const MORE: [&str; 13] = ["nb", "nn", "en-GB", "en-US", "en-AU", "de-DE", "de-AT", "de-CH", "es-ES", "es-MX", "fr-FR", "it-IT", "nl-BE"];
+/// Other names that translate-shell (0.9.7.1) takes and does not list. Not those that are words before a colon, such as
+/// `tel:`, `mon:`, `in:` or `sh:`, as each has a second name in the list. With a region it is only one of these or of its
+/// list, as `to-do:` is no text in Tongan
+const MORE: &str = "afr amh ara asm aym aze bak bel bod bos bre bul ces chr chv cym dan deu dzo ell eng epo eus ewe fao fas fij fil fra \
+    gla gle glg gug guj hau heb hin hrv hun hye ibo iku ile isl ita iw jav ji jpn jw kal kat kaz khm kir kmr kor lav ltz lug \
+    mkd mlg mlt msa mww mya nb nep nld nn nor nya oci ori orm pol por pus que roh ron rus san slk slv smo sna snd som sot \
+    sqi srp srp-Cyrl srp-Latn swa swe tam tgk tha tir tsn tso tuk tur twi uig ukr urd uzb vie vol wol xho yid yor zho zul \
+    de-AT de-CH de-DE en-AU en-GB en-US es-ES es-MX fr-FR it-IT nl-BE zh-Hans zh-Hant";
 fn is_code(word: &str, codes: &[String]) -> bool {
     if !like_code(word) { return false }
     // It did not say which ones it knows
     if codes.is_empty() { return !word.contains('-') }
     // `pt` is fine if there is a `pt-BR`
-    codes.iter().map(String::as_str).chain(MORE).any(|code| code.eq_ignore_ascii_case(word) || code.split_once('-').is_some_and(|(language, _)| language.eq_ignore_ascii_case(word)))
+    codes.iter().map(String::as_str).chain(MORE.split(' ')).any(|code| code.eq_ignore_ascii_case(word) || code.split_once('-').is_some_and(|(language, _)| language.eq_ignore_ascii_case(word)))
 }
 
 /// Then Computer does it better
@@ -529,10 +608,20 @@ mod tests {
             ("sr-latn: x", "translate sr-latn x"),
             ("de-at: x", "translate de-at x"),
             ("nb: x", "translate nb x"),
+            // Second names
+            ("deu: x", "translate deu x"),
+            ("fil: x", "translate fil x"),
+            ("iw: x", "translate iw x"),
+            ("zh-hans: x", "translate zh-hans x"),
             // No languages
             ("Re: your mail", "translate - Re: your mail"),
             ("FYI: x", "translate - FYI: x"),
             ("PS: x", "translate - PS: x"),
+            ("NB: x", "translate - NB: x"),
+            ("Tel: 1", "translate - Tel: 1"),
+            ("Mon: x", "translate - Mon: x"),
+            ("In: x", "translate - In: x"),
+            ("gsw: x", "translate - gsw: x"),
             ("ftp://x.org", "translate - ftp://x.org"),
             ("is://x", "translate - is://x"),
             ("to-do: x", "translate - to-do: x"),
@@ -552,7 +641,8 @@ mod tests {
             ("short:", "short - CLIPBOARD"),
             ("bullets: a: b", "bullets - a: b"),
             ("de-li!: x", "computer de-li x"),
-            ("wow!: x", "translate - wow!: x"),
+            // Also if translate-shell does not know it
+            ("gsw!: x", "computer gsw x"),
             ("careful!: x", "translate - careful!: x"),
             ("polish x: y", "translate - polish x: y"),
         ] {
@@ -588,7 +678,29 @@ mod tests {
     }
 
     #[test]
+    fn the_newest_request_counts() {
+        let fakes = crate::common::test::fakes();
+        let order = Order(fakes.dir().join("order"));
+        let (old, new) = (order.ticket(), order.ticket());
+        // Opening a window or waiting is no request
+        assert!(order.begin(old) && order.counts(old));
+        assert!(order.begin(new) && order.counts(new) && !order.counts(old));
+        // It waited for longer than the other one
+        assert!(!order.begin(old) && order.counts(new));
+        // A broken file, and none at all
+        for (content, file) in [("x\n\n", "order"), ("", "missing/order")] {
+            if !content.is_empty() { std::fs::write(fakes.dir().join(file), content).unwrap() }
+            let order = Order(fakes.dir().join(file));
+            let ticket = order.ticket();
+            assert!(order.begin(ticket) && order.counts(ticket));
+        }
+    }
+
+    #[test]
     fn the_start_of_a_text() {
+        assert_eq!(beginning("äb\nc", (4, 2)), "äb\nc");
+        assert_eq!(beginning("äb\ncd", (4, 2)), "äb\nc…");
+        assert_eq!(beginning("a\r\nb\nc", (9, 2)), "a…");
         assert_eq!(short("a\n b"), "a b");
         assert_eq!(short(&"ä".repeat(41)), "ä".repeat(40) + "…");
     }
