@@ -142,6 +142,7 @@ in {
       rofi.enable = host.isGraphical;
       spotify-player.enable = host.isGraphical || host.isWSL;
       ssh.enable = true;
+      stremio.enable = lib.mkDefault (host.windowManager == "hyprland" && host.isDev);
       swappy.enable = host.isDesktop;
       swayimg.enable = host.isDesktop;
       tmux.enable = true;
