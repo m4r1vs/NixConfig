@@ -42,8 +42,11 @@ struct Tab {
     url: Vec<char>,
 }
 
-/// One line without control characters and without several spaces in a row
-fn clean(text: &str) -> String { text.split(|c: char| c.is_control() || c == ' ').filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ") }
+/// One line without control characters and without several spaces in a row. Unicode has two line breaks that are no control characters
+fn clean(text: &str) -> String { text.split(|c: char| c.is_control() || matches!(c, ' ' | '\u{2028}' | '\u{2029}')).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ") }
+
+/// A page can give itself any name, and an address with data in it can be very long. This much is searched
+const MOST: usize = 500;
 
 /// Without what all have
 fn bare(url: &str) -> String {
@@ -66,6 +69,7 @@ impl Tab {
         let url = bare(info.url.as_deref().unwrap_or_default());
         let space = info.space_name.as_deref().map(clean).filter(|space| space != "Pinned");
         let title = [&info.custom_label, &info.label, &info.url].into_iter().flatten().map(|name| clean(name)).find(|name| !name.is_empty()).unwrap_or_else(|| "Untitled".into());
+        let title: String = title.chars().take(MOST).collect();
         Some(Self {
             id: if browser.is_empty() { number } else { format!("{browser}:{number}") },
             browser,
@@ -73,8 +77,7 @@ impl Tab {
             // The browser may have deleted it
             icon: info.icon_path.filter(|path| path.is_file()),
             name: lower(&title),
-            // One with data in it can be very long
-            url: lower(&url).into_iter().take(500).collect(),
+            url: lower(&url).into_iter().take(MOST).collect(),
             title,
         })
     }
@@ -155,9 +158,10 @@ impl Pins {
         job(&self.shell.events(), LIST, move || list(&settings));
     }
     fn view(&self) {
+        let empty = if self.tabs.is_empty() { "No pinned tabs found." } else { "No pinned tab with this name" };
         self.shell.view(View {
             id: "main".into(), input: Input::Query, sort: Sort::None, icon: Icon::name("pin"), placeholder: Some("Jump to Pinned Tab…".into()),
-            busy: self.loading || self.switching.is_some(), status: self.status.clone(), empty: Some("No pinned tabs found.".into()), ..Default::default()
+            busy: self.loading || self.switching.is_some(), status: self.status.clone(), empty: Some(empty.into()), ..Default::default()
         });
     }
     /// Those that fit to a text, the best first, else in the order of the browser
@@ -279,7 +283,7 @@ mod tests {
         assert_eq!(site("example.com?b"), "example.com");
         assert_eq!(site(&"a".repeat(56)), "a".repeat(56));
         assert_eq!(site(&"ä".repeat(57)), "ä".repeat(55) + "…");
-        assert_eq!(clean(" a\n\tb   c\u{1f}"), "a b c");
+        assert_eq!(clean(" a\n\tb   c\u{1f}\u{2028}d\u{2029}"), "a b c d");
     }
 
     #[test]
@@ -323,6 +327,9 @@ mod tests {
         let data = format!("data:text/html,{}", "ab".repeat(200_000));
         let start = std::time::Instant::now();
         assert_eq!(best(&[("Page", &data)], "zz"), Vec::<String>::new());
+        // Letters apart takes the square of the length for this one
+        let long = tab(&"a".repeat(100_000), &data);
+        assert_eq!((long.title.len(), long.name.len(), long.url.len()), (MOST, MOST, MOST));
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

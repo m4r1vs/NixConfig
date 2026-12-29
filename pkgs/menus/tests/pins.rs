@@ -64,6 +64,8 @@ fn typed_text_gives_the_best_first_also_before_the_tabs_are_there() {
     assert_eq!(rows(&mut menu)[0].title, "Recipes");
     menu.query("zebra");
     assert!(rows(&mut menu).is_empty());
+    // Not that nothing is pinned
+    assert!(menu.log().iter().rfind(|line| line.contains(r#""view""#)).unwrap().contains("No pinned tab with this name"));
     menu.query("");
     assert_eq!(rows(&mut menu).len(), 6);
     menu.end();
