@@ -209,7 +209,9 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                         pins.tabs.clear();
                         pins.rows();
                         pins.view();
-                        pins.shell.error(error);
+                        // One line, a longer one would make the window wider
+                        let long = error.chars().count() > 80;
+                        pins.shell.error(if long { error.chars().take(79).chain(['…']).collect() } else { error });
                     }
                 }
             }
