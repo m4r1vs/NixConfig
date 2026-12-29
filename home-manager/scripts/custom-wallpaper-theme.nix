@@ -11,6 +11,31 @@
     name = "custom-wallpaper-theme";
     runtimeInputs = [pkgs.coreutils];
     text = ''
+      # The picture of this name and then the colors that go with it
+      ${lib.optionalString host.isDesktop ''
+        # What one sees at once comes first. With --wallpaper or --theme it is only one
+        # of the two, for the menu: the next picture does not wait for the last colors
+        what=all
+        case "''${1:-}" in
+          --wallpaper | --theme)
+            what=''${1#--}
+            shift
+            ;;
+        esac
+        failed=0
+        wallpaper="$HOME/Pictures/Wallpapers/''${1:-}"
+        if [ "$what" != theme ]; then
+          if [ -n "''${1:-}" ] && [ -f "$wallpaper" ]; then
+            ln -sfn "$wallpaper" "$HOME/.active_wallpaper.jpg" || failed=1
+            ${lib.getExe pkgs.awww} img "$wallpaper" --transition-type none || failed=1
+          elif [ "$what" = wallpaper ]; then
+            echo "custom-wallpaper-theme: there is no $wallpaper" >&2
+            failed=1
+          fi
+          [ "$what" != wallpaper ] || exit "$failed"
+        fi
+      ''}
+
       case "''${1:-}" in
         New_York_from_Staten_Island.jpg)
           PRIMARY_COLOR_HEX="#E8A88C"
@@ -232,12 +257,12 @@
 
       OBSIDIAN_APPEARANCE_JSON="$HOME/Documents/${systemArgs.obsidianVault or "Obsidian Vault"}/.obsidian/appearance.json"
       if [ -f "$OBSIDIAN_APPEARANCE_JSON" ]; then
-        ${lib.getExe pkgs.jq} --arg accent "$PRIMARY_COLOR_HEX" '.accentColor = $accent' "$OBSIDIAN_APPEARANCE_JSON" > "$OBSIDIAN_APPEARANCE_JSON.tmp" && mv "$OBSIDIAN_APPEARANCE_JSON.tmp" "$OBSIDIAN_APPEARANCE_JSON"
+        ${lib.getExe pkgs.jq} --arg accent "$PRIMARY_COLOR_HEX" '.accentColor = $accent' "$OBSIDIAN_APPEARANCE_JSON" > "$OBSIDIAN_APPEARANCE_JSON.tmp" && mv "$OBSIDIAN_APPEARANCE_JSON.tmp" "$OBSIDIAN_APPEARANCE_JSON" || true
       fi
 
       OBSIDIAN_THEME_CSS="$HOME/Documents/${systemArgs.obsidianVault or "Obsidian Vault"}/.obsidian/snippets/theme.css"
       if [ -f "$OBSIDIAN_THEME_CSS" ]; then
-        echo "body {--inline-title-color: rgba($SECONDARY_COLOR_RGB,1);--h1-color: rgba($SECONDARY_COLOR_RGB,1);--h2-color:rgba($SECONDARY_COLOR_RGB,0.85);--h2-color:rgba($SECONDARY_COLOR_RGB,0.78);--h3-color:rgba($SECONDARY_COLOR_RGB,0.74);--h4-color:rgba($SECONDARY_COLOR_RGB,0.69);--h5-color:rgba($SECONDARY_COLOR_RGB,0.55);}" > "$OBSIDIAN_THEME_CSS"
+        echo "body {--inline-title-color: rgba($SECONDARY_COLOR_RGB,1);--h1-color: rgba($SECONDARY_COLOR_RGB,1);--h2-color:rgba($SECONDARY_COLOR_RGB,0.85);--h2-color:rgba($SECONDARY_COLOR_RGB,0.78);--h3-color:rgba($SECONDARY_COLOR_RGB,0.74);--h4-color:rgba($SECONDARY_COLOR_RGB,0.69);--h5-color:rgba($SECONDARY_COLOR_RGB,0.55);}" > "$OBSIDIAN_THEME_CSS" || true
       fi
 
       ${lib.optionalString host.isDesktop
@@ -250,11 +275,13 @@
             ${scripts.mpris-hyprlock} --write-cache "''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-mpris" >/dev/null 2>&1 || true
           fi
           ${helpers.waybarSignal "SIGUSR2"}
-          ${pkgs.swaynotificationcenter}/bin/swaync-client -rs
+          ${pkgs.swaynotificationcenter}/bin/swaync-client -rs -sw || true
 
           if command -v rgb-theme >/dev/null 2>&1; then
             rgb-theme sync </dev/null >/dev/null 2>&1 &
           fi
+          # The colors are there, but the wallpaper is not
+          exit "$failed"
         ''}
     '';
   };

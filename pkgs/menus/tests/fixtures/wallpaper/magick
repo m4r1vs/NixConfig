@@ -1,0 +1,8 @@
+#!/bin/sh
+# In place of ImageMagick: writes down what it was asked for, and where that leads to. The result is only a few words.
+# If the file `slow` is next to it, it waits until that is gone
+for last in "$@"; do case $last in /*'[0]') source=$(readlink "${last%'[0]'}") ;; esac; done
+printf '%s|%s\n' "$source" "$*" >>"$0.calls"
+while [ -e "$(dirname "$0")/slow" ]; do sleep 0.02; done
+case $source in *broken*) echo "no decode delegate" >&2; exit 1 ;; esac
+printf 'small %s' "$source" >"${last#jpg:}"
