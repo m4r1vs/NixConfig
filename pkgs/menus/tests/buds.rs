@@ -29,6 +29,12 @@ fn failing(code: i32, err: &str) -> Answer { Answer { code, err: err.into(), ..D
 fn no_app(fakes: &Fakes) { fakes.answer("busctl", "", failing(1, "no such name")) }
 fn away(fakes: &Fakes) { fakes.answer("bluetoothctl", &format!("info {BUDS}"), "\tAlias: Test Buds\n\tConnected: no\n") }
 
+/// Fake programs that have not ended
+fn running(fakes: &Fakes) -> Vec<String> {
+    let all = std::fs::read_dir("/proc").unwrap().filter_map(|process| std::fs::read_to_string(process.ok()?.path().join("cmdline")).ok());
+    all.filter(|command| command.contains(&format!("{}/", fakes.dir().display()))).map(|command| command.replace('\0', " ")).collect()
+}
+
 impl Buds {
     /// The page as soon as nothing more comes, and its rows
     fn page(&mut self) -> (View, Vec<Row>) {
@@ -37,6 +43,16 @@ impl Buds {
     }
     fn rows(&mut self) -> Vec<Row> { self.menu.find("rows", |message| match message { ToShell::Set(rows) => Some(rows), _ => None }) }
     fn error(&mut self) -> String { self.menu.find("an error", |message| match message { ToShell::Error(error) => Some(error.text), _ => None }) }
+    /// The errors up to the page that is ready, as each one takes the place of the one before
+    fn errors(&mut self) -> Vec<String> {
+        let mut errors = vec![];
+        loop {
+            match self.menu.find("a page that is ready", |message| match message { ToShell::Error(error) => Some(Some(error.text)), ToShell::View(view) if !view.busy => Some(None), _ => None }) {
+                Some(error) => errors.push(error),
+                None => return errors,
+            }
+        }
+    }
     /// Picks a row and lets the window close, as the shell does it
     fn pick(mut self, id: &str) -> Fakes {
         self.menu.pick(id);
@@ -63,7 +79,7 @@ fn opens_at_once() {
 fn connected_with_the_app() {
     let mut buds = start(|_| {});
     let (view, rows) = buds.page();
-    assert_eq!((view.placeholder.as_deref(), view.status.as_deref(), view.columns, view.width), (Some("Test Buds…"), Some("AAC"), 2, Width::Wide));
+    assert_eq!((view.placeholder.as_deref(), view.status.as_deref(), view.columns, view.width), (Some("Test Buds…"), Some("AAC"), 0, Width::default()));
     let body = view.body.unwrap();
     assert_eq!((body.text.as_deref(), body.size), (Some("Left 80 % · Right 75 %"), Size::Large));
     // Both actions with the same title
@@ -103,7 +119,7 @@ fn connected_without_the_app() {
 fn not_connected() {
     let mut buds = start(|fakes| { away(fakes); no_app(fakes) });
     let (view, rows) = buds.page();
-    assert_eq!((view.accent, view.icon, view.status.as_deref(), view.columns), (Accent::Off, Icon::name("headphones-off"), Some("Disconnected"), 1));
+    assert_eq!((view.accent, view.icon, view.status.as_deref()), (Accent::Off, Icon::name("headphones-off"), Some("Disconnected")));
     assert_eq!(ids(&rows), ["connect", "open", "tray"]);
     assert_eq!((rows[0].title.as_str(), rows[2].hint.as_deref()), ("Connect", Some("GalaxyBudsClient")));
     buds.menu.end();
@@ -122,28 +138,58 @@ fn not_connected() {
 }
 
 #[test]
-fn without_bluetooth_or_pipewire() {
-    for broken in ["bluetoothctl", "pw-dump"] {
-        let mut buds = start(|fakes| {
-            no_app(fakes);
-            fakes.answer(broken, if broken == "pw-dump" { "" } else { "devices" }, failing(1, "No default controller available"));
-        });
-        let (view, rows) = buds.page();
-        if broken == "pw-dump" {
-            assert_eq!((view.status.as_deref(), ids(&rows)), (Some("80%"), vec!["connect", "disconnect", "open", "tray"]));
-        } else {
-            assert_eq!((view.placeholder.as_deref(), ids(&rows)), (Some("Galaxy Buds…"), vec!["connect", "open", "tray"]));
+fn what_failed_is_said() {
+    let shows = |fails: &[(&str, &str, Answer)], errors: &[&str], status: &str, rows: &[&str]| {
+        let mut buds = start(|fakes| for (program, args, answer) in fails { fakes.answer(program, args, answer.clone()) });
+        assert_eq!(buds.errors().last().map(String::as_str), errors.last().copied());
+        let last = buds.rows();
+        assert_eq!(ids(&last), rows);
+        // Still there after the other page, which has errors of its own
+        if rows.contains(&"codec") && !errors.is_empty() {
+            buds.menu.pick("codec");
+            buds.page();
+            buds.menu.back();
+            assert_eq!(buds.error(), *errors.last().unwrap());
         }
+        buds.menu.back();
+        assert_eq!(buds.page().0.status.unwrap_or_default(), status);
         buds.menu.end();
-    }
+    };
+    let no_app = || ("busctl", "", failing(1, "no such name"));
+    let all = ["disconnect", "action:AmbientToggle", "action:AncToggle", "action:LockTouchpadToggle", "battery", "codec", "open"];
+    shows(&[], &[], "AAC", &all);
+    // It writes that to its output
+    shows(&[no_app(), ("bluetoothctl", "devices", Answer { out: "No default controller available\n".into(), code: 1, ..Default::default() })], &["Bluetooth is not available"], "Disconnected", &["connect", "open", "tray"]);
+    shows(&[no_app(), ("bluetoothctl", &format!("info {BUDS}"), failing(1, "org.bluez.Error\n"))], &["Bluetooth is not available: org.bluez.Error"], "Disconnected", &["connect", "open", "tray"]);
+    shows(&[no_app(), ("pw-dump", "", failing(1, "can't connect"))], &["Could not read the audio devices: can't connect"], "80%", &["connect", "disconnect", "open", "tray"]);
+    shows(&[("pw-metadata", "", failing(1, "")), ("pw-metadata", "-n default 0 default.audio.sink", failing(1, ""))], &["Could not read the audio devices"], "AAC", &[&["connect"], &all[..]].concat());
+    // It ends with 0 also if it failed
+    shows(&[("app", "action --list", failing(0, "error: No reply from the service\n  at Tmds.DBus"))], &["GalaxyBudsClient did not list its actions: No reply from the service"], "AAC", &["disconnect", "battery", "codec", "open"]);
+    // That the app has no buds is an answer, that it has none is not
+    shows(&[("app", "device --get-all --json", failing(0, "error: not connected"))], &[], "80% · AAC", &all.into_iter().filter(|id| *id != "battery").collect::<Vec<_>>());
+    shows(&[("app", "device --get-all --json", failing(1, "error: no bus"))], &["GalaxyBudsClient did not say how the buds are: no bus"], "80% · AAC", &all.into_iter().filter(|id| *id != "battery").collect::<Vec<_>>());
+    // Both, as there is only room for one error
+    shows(&[("pw-dump", "", failing(1, "")), ("app", "action --list", failing(0, "error: no"))], &["Could not read the audio devices · GalaxyBudsClient did not list its actions: no"], "", &["connect", "disconnect", "battery", "open"]);
 }
 
 #[test]
 fn bluetooth_that_does_not_answer() {
     let mut buds = start(|fakes| { no_app(fakes); fakes.answer("bluetoothctl", "devices", Answer { wait: 20.0, ..Default::default() }) });
-    assert_eq!(ids(&buds.page().1), ["connect", "open", "tray"]);
-    assert_eq!(buds.error(), "Bluetooth did not answer in time");
+    assert_eq!(buds.errors(), ["Bluetooth did not answer in time"]);
+    assert_eq!(ids(&buds.rows()), ["connect", "open", "tray"]);
     buds.menu.end();
+}
+
+#[test]
+fn no_program_is_left_behind() {
+    let mut buds = start(|fakes| { no_app(fakes); fakes.answer("bluetoothctl", "devices", Answer { wait: 60.0, ..Default::default() }) });
+    buds.fakes.wait("bluetoothctl", 1);
+    buds.menu.until("the first page", |message| matches!(message, ToShell::View(_)));
+    buds.menu.closed(Reason::Cancelled);
+    assert!(!running(&buds.fakes).is_empty());
+    // Its limit ends with this program, so that has to wait
+    buds.menu.end();
+    assert_eq!(running(&buds.fakes), [""; 0]);
 }
 
 #[test]
@@ -222,6 +268,10 @@ fn battery_and_window() {
 
     let mut buds = start(|_| {});
     buds.page();
+    assert_eq!(app_calls(&buds.pick("open")), ["app --activate-window"]);
+    // Also before it has said anything
+    let mut buds = start(|fakes| fakes.answer("app", "device --get-all --json", Answer { out: CHARGES.into(), wait: 0.8, ..Default::default() }));
+    buds.menu.until("the first rows", |message| matches!(message, ToShell::Set(rows) if !rows.is_empty()));
     assert_eq!(app_calls(&buds.pick("open")), ["app --activate-window"]);
     // Started if that failed, or if it does not run
     let mut buds = start(|fakes| fakes.answer("app", "app", failing(0, "error: x")));

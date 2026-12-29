@@ -31,29 +31,34 @@ pub struct Settings {
 }
 
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
-    let mut menu = Menu { shell, settings, buds: None, app: None, actions: None, profiles: None, codec: false, then: None };
+    let mut menu = Menu { shell, settings, jobs: 0, closed: false, buds: None, app: None, actions: None, profiles: None, codec: false, troubles: vec![], then: None };
     menu.show();
     let settings = menu.settings.clone();
-    job(&menu.shell.events(), 0, move || Found::Buds(buds(&settings)));
+    menu.job(move || Found::Buds(buds(&settings)));
     let settings = menu.settings.clone();
-    job(&menu.shell.events(), 0, move || Found::App(app(&settings)));
+    menu.job(move || Found::App(app(&settings)));
     for event in events {
         match event {
             Event::Shell(FromShell::Pick(pick)) => menu.pick(&pick),
-            Event::Shell(FromShell::Back(_)) => { menu.codec = false; menu.show() }
+            Event::Shell(FromShell::Back(_)) => { menu.codec = false; menu.main_changed() }
             Event::Shell(FromShell::Closed(closed)) => {
+                menu.closed = true;
                 if closed.reason == Reason::Picked && let Some(then) = menu.then.take() { menu.after(then) }
-                return;
             }
-            Event::Done(_, found) => menu.found(take(found)),
+            Event::Done(_, found) => { menu.jobs -= 1; if !menu.closed { menu.found(take(found)) } }
             _ => {}
         }
+        // The limit of a program that hangs ends with us
+        if menu.closed && menu.jobs == 0 { return }
     }
 }
 
 struct Menu {
     shell: Shell,
     settings: Settings,
+    /// How many are not done
+    jobs: usize,
+    closed: bool,
     // `None` until it is known
     buds: Option<Buds>,
     app: Option<App>,
@@ -61,26 +66,33 @@ struct Menu {
     profiles: Option<Vec<Profile>>,
     /// The page of the audio profiles is open
     codec: bool,
+    /// What the main page could not find out, and why
+    troubles: Vec<String>,
     then: Option<Then>,
 }
 
 /// What Bluetooth and PipeWire know
 #[derive(Default)]
-struct Buds { address: String, name: Option<String>, connected: bool, charge: Option<u8>, audio: Option<Audio>, trouble: Option<String> }
+struct Buds { address: String, name: Option<String>, connected: bool, charge: Option<u8>, audio: Option<Audio>, troubles: Vec<String> }
 #[derive(Default, Debug, PartialEq)]
 struct Audio { codec: Option<String>, default: bool }
 /// What GalaxyBudsClient knows
 #[derive(Default)]
-struct App { runs: bool, connected: bool, charges: Vec<(&'static str, i64)> }
+struct App { runs: bool, connected: bool, charges: Vec<(&'static str, i64)>, trouble: Option<String> }
 #[derive(Debug, PartialEq)]
 struct Profile { name: String, title: String, hint: String, current: bool }
 
-enum Found { Buds(Buds), App(App), Actions(Vec<(String, String)>), Profiles(Result<Vec<Profile>, RunError>) }
+enum Found { Buds(Buds), App(App), Actions(Result<Vec<(String, String)>, String>), Profiles(Result<Vec<Profile>, RunError>) }
 
 /// What to do as soon as the window is gone
 enum Then { Connect, Disconnect, Profile(String), Action(String), Battery, Open, Tray }
 
 impl Menu {
+    fn job(&mut self, work: impl FnOnce() -> Found + Send + 'static) {
+        self.jobs += 1;
+        job(&self.shell.events(), 0, work);
+    }
+
     fn name(&self) -> &str { self.buds.as_ref().and_then(|buds| buds.name.as_deref()).unwrap_or(NAME) }
     fn app_runs(&self) -> bool { self.app.as_ref().is_some_and(|app| app.runs) }
     fn app_connected(&self) -> bool { self.app.as_ref().is_some_and(|app| app.connected) }
@@ -106,10 +118,6 @@ impl Menu {
         });
         let view = View {
             id: "main".into(),
-            // Without the buds there are too few rows for two
-            columns: if near { 2 } else { 1 },
-            // The titles of the app need the room, and it is not known yet when the window opens
-            width: Width::Wide,
             search: Search::Title,
             accent: if off { Accent::Off } else { Accent::default() },
             icon: Icon::name(if off { "headphones-off" } else { "headphones" }),
@@ -148,8 +156,6 @@ impl Menu {
         let view = View {
             id: "codec".into(),
             parent: Some("main".into()),
-            // As the page before
-            width: Width::Wide,
             search: Search::Title,
             icon: Icon::name("speaker"),
             placeholder: Some("Audio Profile…".into()),
@@ -172,14 +178,22 @@ impl Menu {
     fn found(&mut self, found: Found) {
         match found {
             Found::Buds(mut buds) => {
-                let trouble = buds.trouble.take();
+                self.troubles.append(&mut buds.troubles);
                 self.buds = Some(buds);
                 self.ask_actions();
                 self.main_changed();
-                if let Some(trouble) = trouble && !self.codec { self.shell.error(trouble); }
             }
-            Found::App(app) => { self.app = Some(app); self.ask_actions(); self.main_changed() }
-            Found::Actions(actions) => { self.actions = Some(actions); self.main_changed() }
+            Found::App(mut app) => {
+                self.troubles.extend(app.trouble.take());
+                self.app = Some(app);
+                self.ask_actions();
+                self.main_changed();
+            }
+            Found::Actions(actions) => {
+                if let Err(why) = &actions { self.troubles.push(because("GalaxyBudsClient did not list its actions", why)) }
+                self.actions = Some(actions.unwrap_or_default());
+                self.main_changed();
+            }
             // The user went back
             Found::Profiles(_) if !self.codec => {}
             Found::Profiles(profiles) => {
@@ -190,13 +204,18 @@ impl Menu {
             }
         }
     }
-    fn main_changed(&self) { if !self.codec { self.show() } }
+    fn main_changed(&self) {
+        if self.codec { return }
+        // Before the page, as an error also says that nothing is worked on any more
+        if !self.troubles.is_empty() { self.shell.error(self.troubles.join(" · ")); }
+        self.show();
+    }
 
     /// They only matter if the buds are here
-    fn ask_actions(&self) {
+    fn ask_actions(&mut self) {
         if self.buds.is_none() || !self.app_runs() || !(self.connected() || self.app_connected()) { return }
         let app = self.settings.galaxy_buds.clone();
-        job(&self.shell.events(), 0, move || Found::Actions(client(&app, &["action", "--list"]).map(|output| actions(&output)).unwrap_or_default()));
+        self.job(move || Found::Actions(client(&app, &["action", "--list"]).map(|output| actions(&output))));
     }
 
     fn pick(&mut self, pick: &Pick) {
@@ -209,7 +228,7 @@ impl Menu {
                 self.show();
                 let (program, address) = (self.settings.pw_dump.clone(), self.buds.as_ref().map(|buds| buds.address.clone()).unwrap_or_default());
                 // As they are now, not when the menu was opened
-                job(&self.shell.events(), 0, move || Found::Profiles(dump(&program).map(|dump| profiles(&dump, &address))));
+                self.job(move || Found::Profiles(dump(&program).map(|dump| profiles(&dump, &address))));
                 return;
             }
             "connect" => Then::Connect,
@@ -234,7 +253,8 @@ impl Menu {
                 self.failed("GalaxyBudsClient action failed", if why.is_empty() { &id } else { &why });
             },
             Then::Battery => { let _ = client(app, &["app", "--show-battery-popup"]); }
-            Then::Open => if !self.app_runs() || client(app, &["app", "--activate-window"]).is_err() { self.start(&[app]); },
+            // Asked again, as it may not have said yet that it runs, and may have ended since
+            Then::Open => if !runs(&self.settings) || client(app, &["app", "--activate-window"]).is_err() { self.start(&[app]); },
             Then::Tray => {
                 let systemctl = |args: &[&str]| run::run(&[&[self.settings.systemctl.as_str(), "--user"], args].concat(), None, LIMIT);
                 let started = if systemctl(&["list-unit-files", UNIT]).is_ok_and(|output| output.stdout.contains(UNIT)) {
@@ -282,20 +302,18 @@ fn icon(action: &str) -> &'static str {
 
 fn buds(settings: &Settings) -> Buds {
     let ask = |args: &[&str]| run::run(&[&[settings.bluetoothctl.as_str()], args].concat(), None, LIMIT);
-    let devices = match ask(&["devices"]) {
-        Ok(output) => output.stdout,
-        // It waits for a service that does not run. Without a controller it fails, and connecting may turn it on
-        Err(RunError::Timeout) => return Buds { trouble: Some("Bluetooth did not answer in time".into()), ..Default::default() },
-        Err(_) => return Buds::default(),
-    };
+    // Without a service that runs it waits for one. Without a controller it fails, but connecting may turn it on
+    let failed = |error: RunError| Buds { troubles: vec![if error == RunError::Timeout { "Bluetooth did not answer in time".into() } else { because("Bluetooth is not available", &why(error)) }], ..Default::default() };
+    let devices = match ask(&["devices"]) { Ok(output) => output.stdout, Err(error) => return failed(error) };
     let Some(address) = device(&devices, settings.device.as_deref()) else { return Buds::default() };
-    let (info, trouble) = match ask(&["info", &address]) {
-        Ok(output) => (output.stdout, None),
-        Err(RunError::Timeout) => (String::new(), Some("Bluetooth did not answer in time".into())),
-        Err(_) => (String::new(), None),
-    };
-    let mut buds = Buds { trouble, ..about(&info) };
-    if buds.connected { buds.audio = dump(&settings.pw_dump).ok().and_then(|dump| audio(&dump, &address, || default_sink(&settings.pw_metadata))) }
+    let mut buds = ask(&["info", &address]).map_or_else(failed, |output| about(&output.stdout));
+    if buds.connected {
+        let mut trouble = |error: RunError| buds.troubles.push(because("Could not read the audio devices", &why(error)));
+        match dump(&settings.pw_dump) {
+            Ok(dump) => buds.audio = audio(&dump, &address, || default_sink(&settings.pw_metadata).unwrap_or_else(|error| { trouble(error); None })),
+            Err(error) => trouble(error),
+        }
+    }
     buds.address = address;
     buds
 }
@@ -340,7 +358,7 @@ fn audio(dump: &[Value], address: &str, default: impl FnOnce() -> Option<String>
     let codec = card["info"]["params"]["Profile"][0]["description"].as_str().and_then(|text| Some(text.rsplit_once("codec ")?.1.split_once(')')?.0.to_string()));
     Some(Audio { codec: codec.filter(|codec| !codec.is_empty()), default: sink.is_some_and(|sink| default().as_deref() == Some(sink)) })
 }
-fn default_sink(program: &str) -> Option<String> { sink_name(&run::run(&[program, "-n", "default", "0", "default.audio.sink"], None, LIMIT).ok()?.stdout) }
+fn default_sink(program: &str) -> Result<Option<String>, RunError> { run::run(&[program, "-n", "default", "0", "default.audio.sink"], None, LIMIT).map(|output| sink_name(&output.stdout)) }
 /// `update: id:0 key:'default.audio.sink' value:'{"name":"the.sink"}' type:'Spa:String:JSON'`
 fn sink_name(output: &str) -> Option<String> {
     output.lines().find_map(|line| Some(line.split_once("\"name\"")?.1.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?.split_once('"')?.0.to_string()))
@@ -363,21 +381,30 @@ fn profiles(dump: &[Value], address: &str) -> Vec<Profile> {
 
 /// What it prints, or why it did not work. It ends with 0 also if it did not
 fn client(program: &str, args: &[&str]) -> Result<String, String> {
-    let output = match run::run(&[&[program], args].concat(), None, LIMIT) {
-        Ok(output) => output,
-        Err(RunError::Failed { stderr, .. }) => return Err(plain(&stderr)),
-        Err(error) => return Err(error.to_string()),
-    };
+    let output = asked(program, args)?;
     match output.stderr.lines().find(|line| line.trim_start().starts_with("error:")) { Some(line) => Err(plain(line)), None => Ok(output.stdout) }
 }
+/// Only an error if there is no answer at all
+fn asked(program: &str, args: &[&str]) -> Result<run::Output, String> {
+    run::run(&[&[program], args].concat(), None, LIMIT).map_err(why)
+}
+/// Empty if the program did not say it
+fn why(error: RunError) -> String { if let RunError::Failed { stderr, .. } = error { plain(&stderr) } else { error.to_string() } }
+/// One line for the window
+fn because(what: &str, why: &str) -> String { why.lines().map(str::trim).find(|line| !line.is_empty()).map_or(what.into(), |why| format!("{what}: {why}")) }
 fn plain(error: &str) -> String { let error = error.trim(); error.strip_prefix("error:").unwrap_or(error).trim().into() }
 
+fn runs(settings: &Settings) -> bool { run::run(&[&settings.busctl, "--user", "status", SERVICE], None, LIMIT).is_ok() }
 fn app(settings: &Settings) -> App {
-    if run::run(&[&settings.busctl, "--user", "status", SERVICE], None, LIMIT).is_err() { return App::default() }
-    let known = client(&settings.galaxy_buds, &["device", "--get-all", "--json"]).ok().and_then(|output| serde_json::from_str::<Value>(&output).ok()).filter(Value::is_object);
+    if !runs(settings) { return App::default() }
+    // That it is not connected to the buds is an answer
+    let (known, trouble) = match asked(&settings.galaxy_buds, &["device", "--get-all", "--json"]) {
+        Ok(output) => (serde_json::from_str::<Value>(&output.stdout).ok().filter(Value::is_object), None),
+        Err(why) => (None, Some(because("GalaxyBudsClient did not say how the buds are", &why))),
+    };
     // -1 if it does not know one
     let charge = |(name, key): (&'static str, &str)| Some((name, known.as_ref()?[key].as_i64().filter(|charge| (1..=100).contains(charge))?));
-    App { runs: true, connected: known.is_some(), charges: [("Left", "BatteryLeft"), ("Right", "BatteryRight"), ("Case", "BatteryCase")].into_iter().filter_map(charge).collect() }
+    App { runs: true, connected: known.is_some(), charges: [("Left", "BatteryLeft"), ("Right", "BatteryRight"), ("Case", "BatteryCase")].into_iter().filter_map(charge).collect(), trouble }
 }
 
 /// The id and the title of each action, each id once
