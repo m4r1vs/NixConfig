@@ -1,0 +1,21 @@
+[
+  { "id": 0, "type": "PipeWire:Interface:Core", "info": { "props": { "core.name": "pipewire-0" } } },
+  {
+    "id": 70, "type": "PipeWire:Interface:Device",
+    "info": {
+      "props": { "api.bluez5.address": "00:00:5E:00:53:02", "device.description": "Test Buds" },
+      "params": {
+        "Profile": [{ "index": 2, "name": "a2dp-sink", "description": "High Fidelity Playback (A2DP Sink, codec AAC)" }],
+        "EnumProfile": [
+          { "index": 0, "name": "off", "description": "Off", "priority": 0, "available": "yes" },
+          { "index": 1, "name": "headset-head-unit", "description": "Headset Head Unit (HSP/HFP, codec mSBC)", "priority": 6, "available": "yes" },
+          { "index": 2, "name": "a2dp-sink", "description": "High Fidelity Playback (A2DP Sink, codec AAC)", "priority": 131, "available": "yes" },
+          { "index": 3, "name": "a2dp-sink-sbc_xq", "description": "High Fidelity Playback (A2DP Sink, codec SBC-XQ)", "priority": 132, "available": "yes" },
+          { "index": 4, "name": "bap-sink", "description": "High Fidelity Playback (BAP Sink, codec LC3)", "priority": 200, "available": "no" }
+        ]
+      }
+    }
+  },
+  { "id": 71, "type": "PipeWire:Interface:Node", "info": { "props": { "device.id": 70, "media.class": "Audio/Source", "node.name": "bluez_input.test" } } },
+  { "id": 72, "type": "PipeWire:Interface:Node", "info": { "props": { "device.id": 70, "media.class": "Audio/Sink", "node.name": "bluez_output.test" } } }
+]
