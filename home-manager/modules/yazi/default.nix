@@ -29,7 +29,7 @@ with lib; let
       local cwd = tostring(tab.current.cwd)
       local sel = {}
       for _, u in pairs(tab.selected) do
-        sel[#sel + 1] = tostring(u)
+        sel[#sel + 1] = tostring(u.url)
       end
       table.sort(sel)
       local h = tab.current.hovered
