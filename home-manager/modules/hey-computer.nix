@@ -4,6 +4,7 @@
   config,
   osConfig,
   inputs,
+  options,
   pkgs,
   scripts,
   systemArgs,
@@ -1400,6 +1401,26 @@ in {
   };
 
   config = mkIf cfg.enable (mkMerge [
+    # Its menus in wayland-shell. An older hey-computer has none, then `scripts.menu`
+    # opens those of rofi
+    (optionalAttrs (!isDarwin && options.programs.hey-computer ? menus) {
+      programs.hey-computer.menus = {
+        # HEY_COMPUTER_POSE: the mascot as in notifications, cut to its cookie
+        poses =
+          genAttrs ["default" "with-notebook" "with-headphones" "with-microphone" "sending" "sleepy" "with-shield"]
+          (pose: ../../assets/nix-flake/notifications + "/${pose}.png");
+        schedules = listToAttrs (map (schedule:
+          nameValuePair schedule.name {
+            inherit (schedule) title;
+            icon = schedule.name;
+          })
+        helpers.builtinSchedules);
+        # The module of the bar shows a change at once
+        wake = ["${pkgs.writeShellScript "wake-hey-computer-bar" helpers.wakeHeyComputerWatcher}"];
+        hyprctl = "${pkgs.hyprland}/bin/hyprctl";
+        tmux = "${pkgs.tmux}/bin/tmux";
+      };
+    })
     {
       assertions = [
         {
@@ -1722,7 +1743,7 @@ in {
                 };
               };
           };
-          present.reply_command = ["${scripts.rofi-launch}" "ask" "{id}"];
+          present.reply_command = ["${scripts.menu}" "ask" "{id}"];
           notifications = mkIf (cfg.notifications.enable && cfg.notifications.extraSettings != {}) cfg.notifications.extraSettings;
           context = {
             time = true;
@@ -1978,7 +1999,7 @@ in {
           present.reply_command =
             if isDarwin
             then [(getExe pkgs.hey-computer-viewer-darwin) "--ask" "--reply-to" "{id}" "--placeholder" "Reply to #{id}…"]
-            else ["${scripts.rofi-launch}" "ask" "{id}"];
+            else ["${scripts.menu}" "ask" "{id}"];
           permissions.deny =
             if isDarwin
             then ["sudo" "su" "doas" "pkexec" "run0" "darwin-rebuild" "rebuild"]

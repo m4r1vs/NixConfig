@@ -1,0 +1,36 @@
+[package]
+name = "menus"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Menus of wayland-shell that depend on NixConfig"
+publish = false
+
+[dependencies]
+# `shell` is a link to the source of marius-wayland-shell, see default.nix. All of it, as
+# the crate takes its version and dependencies from the workspace there
+wayland-shell-protocol = { path = "shell/protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+default = ["powermode", "nightlight", "wallpaper", "obsidian", "lights", "gitlab", "pins", "calc", "translate", "buds"]
+# One for each menu, so one can be built and tested without the others
+powermode = []
+nightlight = []
+wallpaper = []
+obsidian = []
+lights = []
+gitlab = []
+pins = []
+calc = []
+translate = []
+buds = []
+
+[profile.release]
+# A panic in a thread closes the window instead of leaving it busy forever
+panic = "abort"
+lto = true
+
+[workspace]
+exclude = ["shell"]

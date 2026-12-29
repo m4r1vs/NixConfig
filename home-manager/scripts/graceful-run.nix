@@ -9,8 +9,7 @@
 }: let
   browsers = config.home-manager.users.${systemArgs.username}.programs.configured.browser.resolved.all;
   processNames = lib.unique (map (b: b.processName) browsers);
-in {
-  graceful-run = command:
+  build = command:
     helpers.mkScript {
       name = "graceful-run";
       runtimeInputs = [
@@ -71,4 +70,9 @@ in {
         ${command}
       '';
     };
+in {
+  # Closes what must not be killed, then runs a command: its arguments as a program
+  # (`"${scripts.graceful-run}" systemctl reboot`), or a line of bash that is built
+  # into it (`scripts.graceful-run "systemctl reboot"`)
+  graceful-run = build ''exec "$@"'' // {__functor = _: build;};
 }

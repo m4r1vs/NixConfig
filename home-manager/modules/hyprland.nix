@@ -101,16 +101,7 @@ with lib; let
       transparent = true;
     };
   exec = cmd: "hl.dsp.exec_cmd(${toLua cmd})";
-  # A menu of wayland-shell, or the one of rofi without it. Exit code 2 means that
-  # the shell could not open it, for example because it does not run
-  shellMenu = name: rofi: let
-    fallback = "${scripts.rofi-launch} ${rofi}";
-  in
-    exec (
-      if config.programs.configured.wayland-shell.enable
-      then "${config.programs.wayland-shell.package}/bin/wayland-shell menu ${name}; [ $? -ne 2 ] || ${fallback}"
-      else fallback
-    );
+  menu = name: exec "${scripts.menu} ${name}";
   moveOrTile = dir: x: y: ''
     function()
       local w = hl.get_active_window()
@@ -722,6 +713,10 @@ in {
             order = 4;
           }
           {
+            match.namespace = "wayland-shell-picker";
+            order = 4;
+          }
+          {
             match.namespace = "waybar";
             order = 5;
           }
@@ -914,14 +909,14 @@ in {
             (bindd "SUPER + Return" "Open Ghostty Terminal Emulator" (exec (lib.getExe pkgs.ghostty)))
             (bindd "SUPER + F" "Toggle fullscreen" "hl.dsp.window.fullscreen()")
             (bindd "SUPER + g" "Toggle zoomed out mode on this workspace" "function() zoomed_out.toggle() end")
-            (bindd "SUPER + d" "Launcher" (shellMenu "search" "search"))
+            (bindd "SUPER + d" "Launcher" (menu "search"))
             (bindd "SUPER + s" "Simple Screenshot" (exec "${scripts.screenshot}"))
           ]
           ++ lib.optionals host.isDev [
             (bindd "SUPER + SHIFT + x" "Open Linear ticket from clipboard" (exec "${scripts.open-linear-ticket}"))
           ]
           ++ lib.optionals (host.isDev && config.programs.configured.browser-integration.enable) [
-            (bindd "SUPER + n" "Jump to Pinned Tab" (exec "${scripts.rofi-launch} pins"))
+            (bindd "SUPER + n" "Jump to Pinned Tab" (menu "pins"))
           ]
           ++ [
             (bindd "SUPER + E" "Toggle file manager workspace" ''hl.dsp.workspace.toggle_special("yazi")'')
@@ -929,12 +924,12 @@ in {
               command = "${lib.getExe pkgs.ghostty} --class=ghostty.yazi_scratchpad -e ${pkgs.yazi}/bin/yazi ~/Downloads/";
               grep = "ghostty.yazi_scratchpad";
             }}"))
-            (bindd "SUPER + m" "Emoji Picker" (shellMenu "emoji" "emoji"))
+            (bindd "SUPER + m" "Emoji Picker" (menu "emoji"))
             (bindd "SUPER + c" (
               if hasHeyComputer
               then "Wolfram|Alpha & ${hcCopy.ai} Calculator"
               else "Query Wolfram|Alpha with ChatGPT fallback"
-            ) (exec "${scripts.rofi-launch} calc"))
+            ) (menu "calc"))
 
             (bindd "F8" "Toggle Spotify Workspace" ''hl.dsp.workspace.toggle_special("spotify_player")'')
             (bindd "F8" "Launch Spotify if not running" (exec "${scripts.spotify-player-launch}"))
@@ -950,10 +945,10 @@ in {
             }}"))
           ]
           ++ [
-            (bindd "SUPER + SHIFT + Return" "SSH Session Selection" (exec "${scripts.rofi-launch} ssh"))
+            (bindd "SUPER + SHIFT + Return" "SSH Session Selection" (menu "ssh"))
           ]
           ++ lib.optionals (systemArgs ? gitlab) [
-            (bindd "SUPER + SHIFT + G" "GitLab MR search" (exec "${scripts.rofi-launch} gitlab"))
+            (bindd "SUPER + SHIFT + G" "GitLab MR search" (menu "gitlab"))
           ]
           ++ [
             (bindd "SUPER + SHIFT + Space" "Toggle active window floating" ''hl.dsp.window.float({ action = "toggle" })'')
@@ -961,20 +956,20 @@ in {
             (bindd "SUPER + SHIFT + s" "Take Screenshot and then edit it" (exec "${scripts.screenshot} edit"))
             (bindd "SUPER + SHIFT + F" "Toggle fake fullscreen" toggleFakeFullscreen)
             (bindd "SUPER + SHIFT + N" "Move current workspace to next monitor" ''hl.dsp.workspace.move({ monitor = "+1" })'')
-            (bindd "SUPER + SHIFT + t" "Open Rofi Translation Menu" (exec "${scripts.rofi-launch} translate"))
+            (bindd "SUPER + SHIFT + t" "Translate" (menu "translate"))
             (bindd "SUPER + SHIFT + c" "Toggle Notification Center" (exec "${pkgs.swaynotificationcenter}/bin/swaync-client -t"))
             (bindd "SUPER + SHIFT + d" "Toggle Dark Mode" (exec "${pkgs.darkman}/bin/darkman toggle"))
-            (bindd "SUPER + SHIFT + w" "Change Wallpaper" (exec "${scripts.rofi-launch} wallpaper"))
+            (bindd "SUPER + SHIFT + w" "Change Wallpaper" (menu "wallpaper"))
             (bindd "SUPER + SHIFT + z" "Toggle zen mode" (exec "${scripts.toggle-zen}"))
             (bindd "SUPER + SHIFT + P" "Color picker" (exec "${pkgs.hyprpicker}/bin/hyprpicker -a"))
-            (bindd "SUPER + SHIFT + q" "Power Menu" (exec "${scripts.rofi-launch} power"))
+            (bindd "SUPER + SHIFT + q" "Power Menu" (menu "power"))
           ]
           ++ lib.optionals has1Password [
             (bindd "SUPER + SHIFT + i" "1Password quick access" (exec "${pkgs._1password-gui}/bin/1password --quick-access"))
           ]
           ++ [
-            (bindd "SUPER + SHIFT + v" "Clipboard History" (shellMenu "clipboard" "cliphist"))
-            (bindd "SUPER + SHIFT + o" "Obsidian Search" (exec "${scripts.rofi-launch} obsidian"))
+            (bindd "SUPER + SHIFT + v" "Clipboard History" (menu "clipboard"))
+            (bindd "SUPER + SHIFT + o" "Obsidian Search" (menu "obsidian"))
 
             (bindd "SUPER + CTRL + s" "Copy text from screen using OCR" (exec "${scripts.ocr-screenshot}"))
 
@@ -995,7 +990,7 @@ in {
               9)
           )
           ++ lib.optionals host.hasBluetooth [
-            (bindd "SUPER + SHIFT + b" "Rofi Bluetooth" (exec "${scripts.rofi-launch} bluetooth"))
+            (bindd "SUPER + SHIFT + b" "Bluetooth" (menu "bluetooth"))
           ]
           ++ lib.optionals config.programs.configured.npu-dictate.enable [
             (bindd "SUPER + v" "Dictate (hold to talk)" (exec "${npuDictate} start"))
@@ -1013,8 +1008,8 @@ in {
             (bindd "SUPER + CTRL + v" "Toggle ${hcCopy.app} wake word" (exec "${toggleWakeword}"))
           ]
           ++ lib.optionals hasHeyComputer [
-            (bindd "SUPER + a" hcCopy.ask (exec "${scripts.rofi-launch} ask"))
-            (bindd "SUPER + SHIFT + a" hcCopy.conversationsTitle (exec "${scripts.rofi-launch} history"))
+            (bindd "SUPER + a" hcCopy.ask (menu "ask"))
+            (bindd "SUPER + SHIFT + a" hcCopy.conversationsTitle (menu "history"))
             (bindd "SUPER + CTRL + a" hcCopy.toggleApp toggleHeyComputerViewer)
             (bindd "SUPER + SHIFT + F8" "${hcCopy.ask} about current Spotify track" (exec "${scripts.spotify-info}"))
           ]

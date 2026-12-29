@@ -723,6 +723,34 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         end;
     '';
 
+  # The schedules that this configuration gives to hey-computer. The icon has the same name
+  builtinSchedules = [
+    {
+      name = "morning-digest";
+      title = "Morning Brief";
+    }
+    {
+      name = "pre-daily";
+      title = "Pre-Daily Brief";
+    }
+    {
+      name = "pre-meeting";
+      title = "Pre-Meeting Dossier";
+    }
+    {
+      name = "evening-wrapup";
+      title = "Evening Wrap-Up";
+    }
+    {
+      name = "tornqvist-monthly";
+      title = "Törnqvist Coffee";
+    }
+    {
+      name = "weekly-distill";
+      title = "Weekly Distill";
+    }
+  ];
+
   # jq definitions for the schedules hey-computer runs, same rules as heyComputerJq
   heyComputerScheduleJq =
     # jq
@@ -734,16 +762,11 @@ Lives outside scripts/ so it isn't picked up as a script itself.
       # Built-in schedules by name: their display title and icon, or null
       def builtin_schedule_title($name):
         {
-          "morning-digest": "Morning Brief",
-          "pre-daily": "Pre-Daily Brief",
-          "pre-meeting": "Pre-Meeting Dossier",
-          "evening-wrapup": "Evening Wrap-Up",
-          "tornqvist-monthly": "Törnqvist Coffee",
-          "weekly-distill": "Weekly Distill"
+          ${lib.concatMapStringsSep ",\n    " (s: ''"${s.name}": "${s.title}"'') builtinSchedules}
         }[$name];
       def schedule_icon($name):
         {
-          ${lib.concatMapStringsSep ",\n    " (name: ''"${name}": "${rofiIcons.${name}.glyph}"'') ["morning-digest" "pre-daily" "pre-meeting" "evening-wrapup" "tornqvist-monthly" "weekly-distill"]}
+          ${lib.concatMapStringsSep ",\n    " (s: ''"${s.name}": "${rofiIcons.${s.name}.glyph}"'') builtinSchedules}
         }[$name];
       # Title of the schedule `.`, given its own title as $title: a managed
       # schedule prefers the built-in title, an agent-created one its own
@@ -1082,5 +1105,5 @@ in {
     if isDarwin
     then _: ""
     else rofi.rofiLayout;
-  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq rofiQuestion rofiJobs heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
+  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq rofiQuestion rofiJobs heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq builtinSchedules hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

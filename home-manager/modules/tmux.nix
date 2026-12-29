@@ -68,7 +68,7 @@ with lib; let
       else ''
         HEY_COMPUTER_ATTACH_FILE="''${tmp}"$'\n' \
           HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about tmux pane…" \
-          ${scripts.rofi-launch} ask
+          ${scripts.menu} --wait ask
       ''
     }
   '';

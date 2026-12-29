@@ -351,8 +351,8 @@ in {
               interval = "once";
               rotate = 0;
               tooltip = false;
-              on-click = "${scripts.rofi-launch} search";
-              on-click-right = "${scripts.rofi-launch} power";
+              on-click = "${scripts.menu} search";
+              on-click-right = "${scripts.menu} power";
             };
 
             "custom/media" = {
@@ -457,7 +457,7 @@ in {
               signal = 11;
               interval = 60;
               exec-on-event = false;
-              on-click = "${scripts.rofi-launch} powermode";
+              on-click = "${scripts.menu} powermode";
               return-type = "json";
               tooltip = true;
             };
@@ -604,7 +604,7 @@ in {
               tooltip-format-enumerate-connected = "{device_alias}";
               tooltip-format-enumerate-connected-battery = "{device_alias}\t{device_battery_percentage}%";
               on-click = "${lib.getExe pkgs.overskride}";
-              on-click-right = "${scripts.rofi-launch} bluetooth";
+              on-click-right = "${scripts.menu} bluetooth";
             };
 
             tray = {

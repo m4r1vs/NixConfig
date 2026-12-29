@@ -12,10 +12,12 @@
 in {
   spotify-info = helpers.mkScript {
     name = "spotify-info";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.jq
-    ];
+    runtimeInputs =
+      [
+        pkgs.coreutils
+        pkgs.jq
+      ]
+      ++ lib.optional (!host.isDarwin) pkgs.findutils;
     text = ''
       now_json=$(${scripts.spotify-ctl} now --json 2>/dev/null || printf '{"status":"stopped"}')
       status=$(jq -r '.status // "stopped"' <<<"$now_json")
@@ -46,7 +48,15 @@ in {
       runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
       ctx_dir="$runtime_dir/hey-computer-spotify"
       install -d -m 700 "$ctx_dir"
-      ctx_file="$ctx_dir/now.md"
+      ${
+        if host.isDarwin
+        then ''ctx_file="$ctx_dir/now.md"''
+        else ''
+          # One for each call, as the menu may read it after the next song was asked about
+          ctx_file="$ctx_dir/now-$$.md"
+          find "$ctx_dir" -maxdepth 1 -type f -name 'now*.md' -mmin +1440 -delete || true
+        ''
+      }
       {
         printf '# Currently Playing Audio Context\n\n'
         printf -- '- **Status:** %s\n' "$status"
@@ -91,7 +101,6 @@ in {
             done
           fi
 
-          # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
           HEY_COMPUTER_ATTACH_FILE="''${ctx_file}"$'\n' \
             HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${track:0:32}…" \
             HEY_COMPUTER_CONTEXT="$label" \
@@ -99,9 +108,7 @@ in {
             HEY_COMPUTER_DEFAULT_LABEL="Overview" \
             HEY_COMPUTER_DEFAULT_HINT="Track, album, artist and similar listens" \
             HEY_COMPUTER_DEFAULT_PROMPT=${lib.escapeShellArg overviewPrompt} \
-            ${pkgs.rofi}/bin/rofi \
-            -modi ask:${scripts.rofi-ask} \
-            -show ask
+            ${scripts.menu} ask
         ''
       }
     '';

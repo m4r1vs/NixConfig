@@ -82,12 +82,10 @@ in {
             ${helpers.heyComputerViewer} --ask --attach "$OCR_TXT" --placeholder "${hcCopy.ask} about OCR text…"
           ''
           else ''
-            # Invoke rofi directly (not via scripts.rofi-launch) to avoid a Nix fixpoint cycle with rofi-launch.
+            # Until it is closed, as the text is deleted at the end
             HEY_COMPUTER_ATTACH_FILE="''${OCR_TXT}"$'\n' \
               HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about OCR text…" \
-              ${pkgs.rofi}/bin/rofi \
-              -modi ask:${scripts.rofi-ask} \
-              -show ask
+              ${scripts.menu} --wait ask
           ''
         }
         fi

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stands in for another program: a link to this file with any name. Next to the link are
+#   NAME.calls         how it was called: arguments, each ended by \037, then \035, its input and \036
+#   NAME.answers/KEY   what it prints. KEY is its arguments with spaces between them and _ for each /,
+#                      or their first words, or `default`. KEY.err, KEY.code and KEY.wait (seconds)
+#                      are optional. Without that directory it only writes down the call and does not
+#                      read its input, which may be that of another program
+# common::test::Fakes makes them for the tests in Rust.
+key=$(printf '%s ' "$@" | tr '/\n' '__')
+key=${key% }
+input=
+[ ! -d "$0.answers" ] || input=$(cat)
+if [ $# -gt 0 ]; then args=$(printf '%s\037' "$@"); else args=; fi
+printf '%s\035%s\036' "$args" "$input" >>"$0.calls"
+while [ -n "$key" ] && [ ! -e "$0.answers/$key" ]; do
+  case $key in
+    *' '*) key=${key% *} ;;
+    *) key= ;;
+  esac
+done
+answer=$0.answers/${key:-default}
+[ ! -s "$answer.wait" ] || sleep "$(cat "$answer.wait")"
+[ ! -e "$answer" ] || cat "$answer"
+[ ! -e "$answer.err" ] || cat "$answer.err" >&2
+exit "$(cat "$answer.code" 2>/dev/null || echo 0)"

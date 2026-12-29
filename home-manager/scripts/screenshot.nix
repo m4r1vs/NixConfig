@@ -64,7 +64,7 @@ in {
         if [[ "$RESPONSE" == "ask" ]]; then
           HEY_COMPUTER_ATTACH_IMAGE="''${OUTPUT}"$'\n' \
             HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about screenshot…" \
-            ${scripts.rofi-launch} ask &
+            ${scripts.menu} ask &
         fi
       ''}
 

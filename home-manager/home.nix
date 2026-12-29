@@ -146,7 +146,9 @@ in {
       swappy.enable = host.isDesktop;
       swayimg.enable = host.isDesktop;
       tmux.enable = true;
+      wallpapers.enable = host.isGraphical;
       waybar.enable = lib.mkDefault (host.isDarwin || host.windowManager == "hyprland");
+      wayland-shell.enable = lib.mkDefault (host.isGraphical && host.isLinux);
       yazi.enable = lib.mkDefault (host.isGraphical || host.isDev);
       zen.enable = usesBrowser "zen" || host.isDarwin;
       zsh.enable = true;

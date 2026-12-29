@@ -465,18 +465,18 @@ in {
           rofi-ssh = {
             name = "SSH Launcher";
             genericName = "SUPER+Shift+Enter";
-            comment = "Launch SSH session via Rofi";
+            comment = "Start an SSH session";
             icon = "network-server";
-            exec = "${scripts.rofi-launch} ssh";
+            exec = "${scripts.menu} ssh";
             type = "Application";
             categories = ["Network" "Utility"];
           };
           rofi-obsidian = {
             name = "Search Obsidian Notes";
             genericName = "SUPER+Shift+O";
-            comment = "Search Obsidian Notes using rofi";
+            comment = "Search Obsidian Notes";
             icon = "obsidian";
-            exec = "${scripts.rofi-launch} obsidian";
+            exec = "${scripts.menu} obsidian";
             type = "Application";
             categories = ["Utility"];
           };
@@ -485,7 +485,7 @@ in {
             genericName = "SUPER+N";
             comment = "Fuzzy-find pinned and essential tabs across all Zen Spaces";
             icon = browser.icons.personal;
-            exec = "${scripts.rofi-launch} pins";
+            exec = "${scripts.menu} pins";
             type = "Application";
             categories = ["Network" "Utility"];
             settings = {
@@ -495,9 +495,9 @@ in {
           rofi-gitlab = mkIf systemArgs.useWorkProfileByDefault {
             name = "Search GitLab MRs";
             genericName = "SUPER+Shift+G";
-            comment = "Search GitLab Merge Requests using rofi";
+            comment = "Search GitLab Merge Requests";
             icon = "gitlab";
-            exec = "${scripts.rofi-launch} gitlab";
+            exec = "${scripts.menu} gitlab";
             type = "Application";
             categories = ["Utility"];
           };
@@ -506,7 +506,7 @@ in {
             genericName = "SUPER+M";
             comment = "Pick and copy emojis";
             icon = "it.mijorus.smile";
-            exec = "${scripts.rofi-launch} emoji";
+            exec = "${scripts.menu} emoji";
             type = "Application";
             categories = ["Utility"];
           };
@@ -519,9 +519,9 @@ in {
             comment =
               if hasHeyComputer
               then "Calculator with ${hcCopy.ai} fallback"
-              else "Rofi based calculator";
+              else "Calculator with ChatGPT fallback";
             icon = "wolfram-language";
-            exec = "${scripts.rofi-launch} calc";
+            exec = "${scripts.menu} calc";
             type = "Application";
             categories = ["Utility"];
           };
@@ -530,7 +530,7 @@ in {
             genericName = "SUPER+Shift+W";
             comment = "Change desktop wallpaper";
             icon = "background";
-            exec = "${scripts.rofi-launch} wallpaper";
+            exec = "${scripts.menu} wallpaper";
             type = "Application";
             categories = ["Settings"];
           };
@@ -539,7 +539,7 @@ in {
             genericName = "SUPER+Shift+Q";
             comment = "System power options";
             icon = "system-shutdown";
-            exec = "${scripts.rofi-launch} power";
+            exec = "${scripts.menu} power";
             type = "Application";
             categories = ["System"];
           };
@@ -548,7 +548,7 @@ in {
             genericName = "SUPER+Shift+B";
             comment = "Manage bluetooth connections";
             icon = "bluetooth";
-            exec = "${scripts.rofi-launch} bluetooth";
+            exec = "${scripts.menu} bluetooth";
             type = "Application";
             categories = ["Settings" "Network"];
           };
@@ -557,7 +557,7 @@ in {
             genericName = "Connect, ANC, EQ & Audio Codec";
             comment = "Quick-connect Galaxy Buds4 Pro, switch audio output/input, and control ANC/EQ via GalaxyBudsClient";
             icon = "audio-headset";
-            exec = "${scripts.rofi-launch} buds";
+            exec = "${scripts.menu} buds";
             type = "Application";
             categories = ["AudioVideo" "Audio" "Settings" "Utility"];
             settings = {
@@ -569,7 +569,7 @@ in {
             genericName = "SUPER+Shift+V";
             comment = "Browse clipboard history";
             icon = "xclipboard";
-            exec = "${scripts.rofi-launch} cliphist";
+            exec = "${scripts.menu} clipboard";
             type = "Application";
             categories = ["Utility"];
           };
@@ -596,7 +596,7 @@ in {
             genericName = "Performance/Auto/Light";
             comment = "Change system power profile";
             icon = "mate-power-manager";
-            exec = "${scripts.rofi-launch} powermode";
+            exec = "${scripts.menu} powermode";
             type = "Application";
             categories = ["Settings" "System"];
           };
@@ -605,7 +605,7 @@ in {
             genericName = "Adjust Color Temperature (Hyprsunset)";
             comment = "Switch solar schedule or pick a custom screen color temperature";
             icon = "redshift";
-            exec = "${scripts.rofi-launch} nightlight";
+            exec = "${scripts.menu} nightlight";
             type = "Application";
             categories = ["Settings"];
             settings = {
@@ -665,7 +665,7 @@ in {
             genericName = "Philips Hue Rooms & Scenes";
             comment = "Control Philips Hue rooms, brightness, all-day schedules, and scenes";
             icon = "gammastep";
-            exec = "${scripts.rofi-launch} lights";
+            exec = "${scripts.menu} lights";
             type = "Application";
             categories = ["Settings" "Utility"];
             settings = {
@@ -677,7 +677,7 @@ in {
             genericName = "Manage Wi-Fi networks";
             comment = "Manage Wi-Fi connections";
             icon = "fern-wifi-cracker";
-            exec = "${scripts.rofi-launch} wifi";
+            exec = "${scripts.menu} wifi";
             type = "Application";
             categories = ["Settings" "Network"];
           };
@@ -685,7 +685,7 @@ in {
             name = "AirDrop";
             comment = "Send and receive files or links with nearby Apple devices via Owly";
             icon = "network-wireless";
-            exec = "${scripts.rofi-launch} airdrop";
+            exec = "${scripts.menu} airdrop";
             type = "Application";
             categories = ["Network" "Utility"];
             settings = {
@@ -709,7 +709,7 @@ in {
             genericName = "Send Articles, Files & Browse Cloud";
             comment = "Send web pages, PDFs, EPUBs, or Markdown to reMarkable Cloud and pull documents";
             icon = "accessories-ebook-reader";
-            exec = "${scripts.rofi-launch} remarkable";
+            exec = "${scripts.menu} remarkable";
             type = "Application";
             categories = ["Office" "Utility"];
             settings = {
@@ -733,7 +733,7 @@ in {
             genericName = "SUPER+Shift+T";
             comment = "Translate clipboard or manual text on the fly";
             icon = "gnome-translate";
-            exec = "${scripts.rofi-launch} translate";
+            exec = "${scripts.menu} translate";
             type = "Application";
             categories = ["Utility"];
           };
@@ -742,7 +742,7 @@ in {
             genericName = "SUPER+A";
             comment = hcCopy.ask;
             icon = "hey-computer";
-            exec = "${scripts.rofi-launch} ask";
+            exec = "${scripts.menu} ask";
             type = "Application";
             categories = ["Utility"];
             settings = {
@@ -754,7 +754,7 @@ in {
             genericName = "SUPER+Shift+A";
             comment = "Browse ${hcCopy.app} conversations and manage active background tasks";
             icon = "gnome-activity-journal";
-            exec = "${scripts.rofi-launch} history";
+            exec = "${scripts.menu} history";
             type = "Application";
             categories = ["Utility"];
             settings = {
@@ -766,7 +766,7 @@ in {
             genericName = "Morning Brief & ${hcCopy.schedules}";
             comment = "Inspect, run, pause, or delete ${hcCopy.app} schedules";
             icon = "gnome-schedule";
-            exec = "${scripts.rofi-launch} schedules";
+            exec = "${scripts.menu} schedules";
             type = "Application";
             categories = ["Utility" "Settings"];
             settings = {
@@ -778,7 +778,7 @@ in {
             genericName = "Scoped ${hcCopy.projects} & Memory";
             comment = "Browse ${hcCopy.app} projects, open project workspace, or ask in project scope";
             icon = "folder-bookmark";
-            exec = "${scripts.rofi-launch} projects";
+            exec = "${scripts.menu} projects";
             type = "Application";
             categories = ["Utility" "Development"];
             settings = {
@@ -790,7 +790,7 @@ in {
             genericName = "Claude Code & Antigravity Sessions";
             comment = "Jump into live or recent Claude Code and Antigravity CLI sessions";
             icon = "utilities-terminal";
-            exec = "${scripts.rofi-launch} coding-history";
+            exec = "${scripts.menu} coding";
             type = "Application";
             categories = ["Utility" "Development"];
             settings = {

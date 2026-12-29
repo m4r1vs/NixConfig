@@ -32,6 +32,8 @@ in {
         google-workspace-mcp = prev.callPackage ./pkgs/google-workspace-mcp {};
         gomarkablestream = prev.callPackage ./pkgs/gomarkablestream.nix {};
         livesync-cli = prev.callPackage ./pkgs/livesync-cli {};
+        # Menus of wayland-shell that depend on this configuration
+        menus = final.callPackage ./pkgs/menus {shellSrc = inputs.marius-wayland-shell;};
         nix-mascot-icons = prev.callPackage ./pkgs/nix-mascot-icons.nix {};
         nix-mascot-notification-icons = prev.callPackage ./pkgs/nix-mascot-notification-icons.nix {};
         owly = prev.callPackage ./pkgs/owly.nix {};
@@ -147,6 +149,8 @@ in {
       # hyprlandPlugins.macos-zoom, built against the Hyprland above
       inputs.hyprland-macos-zoom.overlays.default
       inputs.hey-computer.overlays.default
+      # wayland-shell, for the module and for scripts of downstream hosts
+      inputs.marius-wayland-shell.overlays.default
     ];
   };
 }
