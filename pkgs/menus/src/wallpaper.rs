@@ -29,6 +29,11 @@ const SET: u64 = 1;
 const THEME: u64 = 2;
 const LIMIT: Duration = Duration::from_secs(60);
 
+/// The longest name of a file, in bytes
+const NAME_MAX: usize = 255;
+/// Of the current one. Its color can be nearly that of the selected one, as both come from the wallpaper. So it has a pin, too
+const CURRENT: [State; 2] = [State::Active, State::Pinned];
+
 struct Wallpaper { name: String, extension: String, small: PathBuf }
 
 /// All pictures of the directory, by name. `cache` is where the small ones are, with the time of the original in their
@@ -39,11 +44,21 @@ fn wallpapers(directory: &Path, cache: &Path) -> Vec<Wallpaper> {
         let extension = name.rsplit_once('.')?.1.to_lowercase();
         // Of what a link leads to
         let file = fs::metadata(entry.path()).ok().filter(|file| file.is_file() && KINDS.contains(&extension.as_str()))?;
-        let small = cache.join(format!("{name}-{}.jpg", file.mtime()));
+        let small = cache.join(small_name(&name, file.mtime()));
         Some(Wallpaper { name, extension, small })
     }).collect();
     all.sort_by_cached_key(|wallpaper| (wallpaper.name.to_lowercase(), wallpaper.name.clone()));
     all
+}
+
+/// Of the small picture. If that is too long, the end is a hash of all of it
+fn small_name(name: &str, changed: i64) -> String {
+    let end = format!("-{changed}.jpg");
+    if name.len() + end.len() <= NAME_MAX { return format!("{name}{end}") }
+    // FNV-1a, as that of the standard library may be another one tomorrow
+    let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3));
+    let end = format!("-{hash:016x}{end}");
+    format!("{}{end}", &name[..name.floor_char_boundary(NAME_MAX - end.len())])
 }
 
 /// `New_York_Subway.jpg` is `New York Subway`
@@ -106,15 +121,17 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
     let all = wallpapers(&settings.directory, &cache);
     let mut current = fs::read_link(&settings.current).ok().and_then(|path| Some(path.file_name()?.to_str()?.to_string()));
     let folder = match env::home_dir().and_then(|home| settings.directory.strip_prefix(home).ok().map(Path::to_path_buf)) { Some(rest) => format!("~/{}", rest.display()), None => settings.directory.display().to_string() };
-    let view = |busy| View {
-        id: "main".into(), layout: Layout::Tiles, columns: 3, width: Width::Wide, accent: Accent::Secondary, search: Search::Title, icon: Icon::name("find"),
+    let view = |busy, unreadable: bool| View {
+        // The current one is drawn in secondary, and in light mode primary is often the same as that
+        id: "main".into(), layout: Layout::Tiles, columns: 3, width: Width::Wide, accent: Accent::Tertiary, search: Search::Title, icon: Icon::name("find"),
         placeholder: Some("Find a Wallpaper…".into()), empty: Some(format!("No pictures in {folder}")), busy,
+        status: unreadable.then(|| "Some pictures cannot be read".into()),
         other: Some(Other::new("none", "No wallpaper with this name", When::Nomatch)), ..Default::default()
     };
-    shell.view(View { select: current.clone(), ..view(false) });
+    shell.view(View { select: current.clone(), ..view(false, false) });
     let there: Vec<bool> = all.iter().map(|wallpaper| ready(&wallpaper.small)).collect();
     shell.rows(all.iter().zip(&there).map(|(wallpaper, there)| Row {
-        image: there.then(|| wallpaper.small.clone()), state: if current.as_ref() == Some(&wallpaper.name) { vec![State::Active] } else { vec![] },
+        image: there.then(|| wallpaper.small.clone()), state: if current.as_ref() == Some(&wallpaper.name) { CURRENT.into() } else { vec![] },
         ..Row::new(wallpaper.name.clone(), title(&wallpaper.name))
     }).collect());
 
@@ -125,16 +142,23 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
     missing.sort_by_key(|(i, _)| i.abs_diff(at));
     let mut workers = missing.len().min(WORKERS);
     let missing = Arc::new(Mutex::new(VecDeque::from(missing)));
+    let mut unreadable = false;
     for _ in 0..workers {
         let (shell, missing, magick, directory) = (shell.clone(), missing.clone(), settings.magick.clone(), settings.directory.clone());
-        job(&shell.events(), SMALL, move || loop {
-            let next = missing.lock().ok().and_then(|mut missing| missing.pop_front());
-            let Some((_, Wallpaper { name, extension, small })) = next.filter(|_| !shell.is_closed()) else { break };
-            // Without one the tile stays as it is. Never the original, that could be 100 MiB
-            if shrink(&magick, &directory.join(&name), &extension, &small).is_ok() { shell.update(Update { id: name, image: Some(small), ..Default::default() }); }
+        job(&shell.events(), SMALL, move || {
+            let mut unreadable = false;
+            loop {
+                let next = missing.lock().ok().and_then(|mut missing| missing.pop_front());
+                let Some((_, Wallpaper { name, extension, small })) = next.filter(|_| !shell.is_closed()) else { return unreadable };
+                let made = shrink(&magick, &directory.join(&name), &extension, &small).is_ok();
+                unreadable |= !made;
+                // Without one the tile has a sign in its place. Never the original, that could be 100 MiB
+                let (image, icon) = if made { (Some(small), None) } else { (None, Icon::name("warning")) };
+                shell.update(Update { id: name, image, icon, ..Default::default() });
+            }
         });
     }
-    if workers > 0 { shell.view(view(true)); }
+    if workers > 0 { shell.view(view(true, false)); }
     std::thread::spawn(move || clean(&cache, &wanted));
 
     let (mut set, mut theme) = (Line::new(SET, &settings.set), Line::new(THEME, &settings.theme));
@@ -147,13 +171,13 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                     shell.error(format!("{} is gone", title(&pick.id)));
                 }
             }
-            Event::Done(SMALL, _) => workers -= 1,
+            Event::Done(SMALL, some) => { workers -= 1; unreadable |= take::<bool>(some) }
             Event::Done(SET, ended) => {
                 let (worked, name) = (take::<Result<(), RunError>>(ended).is_ok(), set.ended(&shell));
                 if worked {
                     let state = |id: &str, state| { shell.update(Update { id: id.into(), state: Some(state), ..Default::default() }); };
                     if let Some(old) = current.replace(name.clone()) { state(&old, vec![]) }
-                    state(&name, vec![State::Active]);
+                    state(&name, CURRENT.into());
                     theme.push(&shell, name.clone());
                 }
                 // The next one says it for both
@@ -167,7 +191,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
             _ => continue,
         }
         let busy = workers > 0 || !set.idle() || !theme.idle();
-        if shell.is_closed() { if !busy { return } } else { shell.view(view(busy)); }
+        if shell.is_closed() { if !busy { return } } else { shell.view(view(busy, unreadable)); }
     }
 }
 
@@ -191,5 +215,17 @@ mod tests {
     #[test]
     fn titles() {
         for (name, wanted) in [("New_York-Subway.jpg", "New York Subway"), ("v1.2_final.PNG", "v1.2 final"), ("Vögel.heic", "Vögel")] { assert_eq!(title(name), wanted) }
+    }
+
+    #[test]
+    fn names_of_small_pictures() {
+        assert_eq!(small_name("a.jpg", 7), "a.jpg-7.jpg");
+        let longest = "x".repeat(249);
+        assert_eq!(small_name(&longest, 7), format!("{longest}-7.jpg"));
+        for name in ["x".repeat(250), format!("x{}", "ä".repeat(127)), "🌅".repeat(63)] {
+            let small = small_name(&name, 1_800_000_000);
+            assert!((250..=NAME_MAX).contains(&small.len()) && small.ends_with("-1800000000.jpg"), "{small}");
+            assert_ne!(small, small_name(&name.replacen(&name[name.len() - 4..], "abcd", 1), 1_800_000_000));
+        }
     }
 }

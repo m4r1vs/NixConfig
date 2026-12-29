@@ -1,7 +1,7 @@
 #![cfg(feature = "wallpaper")]
 use menus::{common::test::{Answer, Fakes, Menu, fakes}, wallpaper::*};
 use std::{collections::BTreeMap, ffi::OsStr, fs, os::unix::{ffi::OsStrExt, fs::symlink}, path::{Path, PathBuf}, time::Duration};
-use wayland_shell_protocol::{Layout, Reason, Row, State, ToShell, Update, View, Width};
+use wayland_shell_protocol::{Accent, Layout, Reason, Row, State, ToShell, Update, View, Width};
 
 /// Made up pictures, and the first one is the current one
 fn home(fakes: &Fakes, names: &[&str]) -> PathBuf {
@@ -20,6 +20,7 @@ fn start(fakes: &Fakes) -> Menu {
 }
 fn rows(menu: &mut Menu) -> Vec<Row> { menu.find("the tiles", |m| match m { ToShell::Rows(rows) => Some(rows), _ => None }) }
 fn update(menu: &mut Menu) -> Update { menu.find("a change of a tile", |m| match m { ToShell::Update(update) => Some(update), _ => None }) }
+fn picture(menu: &mut Menu) -> Update { menu.find("a picture", |m| match m { ToShell::Update(update) if update.image.is_some() => Some(update), _ => None }) }
 fn idle(menu: &mut Menu) -> View { menu.find("a page that is not busy", |m| match m { ToShell::View(view) if !view.busy => Some(*view), _ => None }) }
 fn note(menu: &mut Menu) { menu.until("the note", |m| matches!(m, ToShell::Note(note) if note.text == "Wallpaper set")); }
 fn runs(fakes: &Fakes) -> Vec<String> { fakes.calls("theme").into_iter().map(|c| c.args.join(" ")).collect() }
@@ -41,10 +42,12 @@ fn the_window_does_not_wait_for_small_pictures() {
     let mut menu = start(&fakes);
     let view = menu.find("the page", |m| match m { ToShell::View(view) => Some(*view), _ => None });
     assert_eq!((view.layout, view.columns, view.width, view.select.as_deref(), view.placeholder.as_deref()), (Layout::Tiles, 3, Width::Wide, Some("New_York.jpg"), Some("Find a Wallpaper…")));
+    // The shell draws the current one in secondary, so the selected one needs another color
+    assert_eq!(view.accent, Accent::Tertiary);
     let rows = rows(&mut menu);
     assert_eq!(rows.iter().map(|r| (r.id.as_str(), r.title.as_str())).collect::<Vec<_>>(), [("a-dune.PNG", "a dune"), ("b.webp", "b"), ("c.gif", "c"), ("d.heic", "d"), ("e.jpeg", "e"), ("f.jpg", "f"), ("New_York.jpg", "New York")]);
     assert!(rows.iter().all(|r| r.image.is_none()));
-    assert_eq!(rows.iter().filter(|r| r.state.contains(&State::Active)).map(|r| r.id.as_str()).collect::<Vec<_>>(), ["New_York.jpg"]);
+    assert_eq!(rows.iter().filter(|r| !r.state.is_empty()).map(|r| (r.id.as_str(), r.state.as_slice())).collect::<Vec<_>>(), [("New_York.jpg", [State::Active, State::Pinned].as_slice())]);
     menu.until("busy", |m| matches!(m, ToShell::View(view) if view.busy));
     assert_eq!(menu.next(Duration::from_millis(100)), None);
     // The nearest ones first
@@ -66,7 +69,7 @@ fn small_pictures_are_kept_and_cleaned() {
     let dir = home(&fakes, &["one.jpg", "two.jpg", "broken.jpg", "100%d [1]*.jpg"]);
     let mut menu = start(&fakes);
     assert!(rows(&mut menu).iter().all(|r| r.image.is_none()));
-    let made: Vec<String> = (0..3).map(|_| update(&mut menu).id).collect();
+    let made: Vec<String> = (0..3).map(|_| picture(&mut menu).id).collect();
     assert!(!made.contains(&"broken.jpg".to_string()));
     idle(&mut menu);
     menu.end();
@@ -92,6 +95,50 @@ fn small_pictures_are_kept_and_cleaned() {
 }
 
 #[test]
+fn a_picture_that_cannot_be_read_says_so() {
+    let fakes = fakes();
+    home(&fakes, &["a.jpg", "broken.png"]);
+    let mut menu = start(&fakes);
+    let updates: BTreeMap<String, Update> = (0..2).map(|_| update(&mut menu)).map(|u| (u.id.clone(), u)).collect();
+    let icon = |id: &str| updates[id].icon.as_ref().and_then(|icon| icon.name.as_deref());
+    assert_eq!((updates["a.jpg"].image.is_some(), icon("a.jpg")), (true, None));
+    // Never the original instead of it
+    assert_eq!((updates["broken.png"].image.is_some(), icon("broken.png")), (false, Some("warning")));
+    assert_eq!(idle(&mut menu).status.as_deref(), Some("Some pictures cannot be read"));
+    // It can be chosen all the same
+    menu.pick("broken.png");
+    note(&mut menu);
+    assert_eq!(idle(&mut menu).status.as_deref(), Some("Some pictures cannot be read"));
+    menu.end();
+
+    let fakes = menus::common::test::fakes();
+    home(&fakes, &["a.jpg"]);
+    let mut menu = start(&fakes);
+    picture(&mut menu);
+    assert_eq!(idle(&mut menu).status, None);
+    menu.end();
+}
+
+#[test]
+fn names_as_long_as_a_file_can_have() {
+    let fakes = fakes();
+    // The first two only differ at the end, and ä is two bytes
+    let names = [format!("{}1.jpg", "L".repeat(250)), format!("{}2.jpg", "L".repeat(250)), format!("a{}.jpeg", "ä".repeat(124))];
+    assert!(names.iter().all(|name| name.len() >= 254));
+    home(&fakes, &names.each_ref().map(String::as_str));
+    let mut menu = start(&fakes);
+    let made: BTreeMap<String, PathBuf> = (0..3).map(|_| picture(&mut menu)).map(|u| (u.id, u.image.unwrap())).collect();
+    for name in &names { assert_eq!(fs::read_to_string(&made[name]).unwrap(), format!("small {}", fakes.dir().join("Wallpapers").join(name).display())) }
+    idle(&mut menu);
+    menu.end();
+    // And they are found again
+    let mut menu = start(&fakes);
+    assert!(rows(&mut menu).iter().all(|r| r.image.is_some()));
+    menu.end();
+    assert_eq!(small(&fakes).len(), 3);
+}
+
+#[test]
 fn several_can_be_tried() {
     let fakes = fakes();
     home(&fakes, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
@@ -103,7 +150,7 @@ fn several_can_be_tried() {
     menu.pick("b.jpg");
     note(&mut menu);
     let changes: Vec<_> = menu.log().iter().filter(|line| line.contains("\"state\"") && line.contains("update")).cloned().collect();
-    assert_eq!(changes, [r#"{"update":{"id":"a.jpg","state":[]}}"#, r#"{"update":{"id":"b.jpg","state":["active"]}}"#]);
+    assert_eq!(changes, [r#"{"update":{"id":"a.jpg","state":[]}}"#, r#"{"update":{"id":"b.jpg","state":["active","pinned"]}}"#]);
     // While the colors of the first are not there yet, and faster than it can be
     menu.pick("a.jpg");
     menu.pick("c.jpg");
