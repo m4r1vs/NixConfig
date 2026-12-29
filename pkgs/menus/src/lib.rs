@@ -19,6 +19,7 @@ macro_rules! menus { ($($name:tt $module:ident)*) => {
     $(#[cfg(feature = $name)] pub mod $module;)*
 
     /// Until the window is closed and the work of the menu is done. `None` if there is no such menu
+    #[cfg_attr(not(any($(feature = $name),*)), allow(unused_variables))]
     pub fn open(name: &str, settings: &Path, args: Vec<String>) -> Option<ExitCode> {
         match name {
             $(#[cfg(feature = $name)] $name => Some(common::open($module::run, settings, args)),)*
