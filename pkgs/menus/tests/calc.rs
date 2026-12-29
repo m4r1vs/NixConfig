@@ -255,7 +255,7 @@ fn typing_asks_nothing() {
 #[test]
 fn nothing_is_no_question() {
     let mut calc = start(true);
-    calc.menu.until("all of the page", |message| matches!(message, ToShell::Done(_)));
+    calc.menu.until("all of the page", |message| matches!(message, ToShell::Set(_)));
     for text in ["", " ", ". ", ".", ".  "] { calc.ask(text) }
     assert_eq!(calc.menu.next(SHORT), None);
     calc.menu.end();

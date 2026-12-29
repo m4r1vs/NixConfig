@@ -1,6 +1,6 @@
 //! Notes of the Obsidian vault, by their name or their folder
-use crate::common::{notify, prelude::*};
-use std::{env, fs, io, path::{Path, PathBuf}};
+use crate::common::{notify, prelude::*, text};
+use std::{fs, io, path::{Path, PathBuf}};
 
 #[derive(Deserialize)]
 pub struct Settings {
@@ -56,11 +56,6 @@ fn encoded(text: &str) -> String {
     }).collect()
 }
 
-/// As people write it
-fn short(path: &Path) -> String {
-    match env::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) { Some(rest) => format!("~/{}", rest.display()), None => path.display().to_string() }
-}
-
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
     let view = |busy| View {
         id: "main".into(), accent: Accent::Secondary, search: Search::Title, placeholder: Some("Open Obsidian Note…".into()), icon: Icon::name("obsidian"), busy,
@@ -83,8 +78,8 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                 reading = false;
                 match take::<io::Result<Vec<String>>>(found) {
                     Ok(notes) => { shell.rows(notes.into_iter().map(row).collect()); shell.done(); }
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => { shell.error(format!("Vault not found: {}", short(&settings.vault))); }
-                    Err(error) => { shell.error(format!("Could not read {}: {error}", short(&settings.vault))); }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => { shell.error(format!("Vault not found: {}", text::path(&settings.vault))); }
+                    Err(error) => { shell.error(format!("Could not read {}: {error}", text::path(&settings.vault))); }
                 }
             }
             Event::Shell(FromShell::Pick(pick)) if chosen.is_none() && !pick.id.is_empty() => { chosen = Some(pick.id); shell.close(); }
@@ -98,7 +93,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
             Event::Done(OPEN, opened) => {
                 let note = opening.as_deref().unwrap_or_default();
                 notify::send(&settings.common, match take::<Result<(), RunError>>(opened) {
-                    Ok(()) => Notice { title: "Opened in Obsidian:", body: note, urgency: Urgency::Low, icon: "nix-mascot-with-notebook", tag: "obsidian", ms: 1200, transient: true },
+                    Ok(()) => Notice { title: "Opened in Obsidian:", body: note, urgency: Urgency::Low, icon: "nix-mascot-with-notebook", tag: "obsidian", ms: 1200, transient: true, ..Default::default() },
                     Err(_) => Notice { title: "Could not open the note:", body: note, urgency: Urgency::Critical, icon: "nix-mascot-confused", tag: "obsidian", ..Default::default() },
                 });
                 return;

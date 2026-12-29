@@ -11,7 +11,11 @@ have too, and `scripts.menu` opens it from the shell from then on:
     };
   }
 
-Those in Rust are in pkgs/menus. One that is still a stub there has no file here.
+`view` next to `run` is what the window shows until the program has said something: its
+first page. With the same `id` and `input`, what is typed that early is not lost. Menus
+whose rows are there at once have none: without it the window waits a moment for them.
+
+Those in Rust are in pkgs/menus, those in Python next to their scripts.
 */
 {lib, ...}: {
   imports =

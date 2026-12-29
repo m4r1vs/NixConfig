@@ -4,7 +4,7 @@
 //! in a `job` and comes back as `Event::Done`.
 use serde::de::DeserializeOwned;
 use std::{env, path::Path, process::ExitCode, sync::mpsc::Receiver};
-use wayland_shell_protocol::View;
+use wayland_shell_protocol::{Icon, Row, View};
 
 pub mod clip;
 pub mod http;
@@ -13,6 +13,7 @@ pub mod run;
 pub mod settings;
 pub mod shell;
 pub mod test;
+pub mod text;
 
 /// For the files of the menus
 pub mod prelude {
@@ -29,6 +30,11 @@ pub mod prelude {
     };
 }
 
+/// A row for an action, without a hint if that is empty
+pub fn row(id: &str, icon: &str, title: &str, hint: &str) -> Row {
+    Row { icon: Icon::name(icon), hint: Some(hint.into()).filter(|hint: &String| !hint.is_empty()), ..Row::new(id, title) }
+}
+
 /// The `run` of a menu
 pub type Run<S> = fn(shell::Shell, Receiver<shell::Event>, S, Vec<String>);
 
@@ -43,6 +49,7 @@ pub fn open<S: DeserializeOwned>(run: Run<S>, file: &Path, args: Vec<String>) ->
     match settings {
         Ok((settings, _)) => {
             run(shell, events, settings, args);
+            run::finish();
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -52,11 +59,4 @@ pub fn open<S: DeserializeOwned>(run: Run<S>, file: &Path, args: Vec<String>) ->
             ExitCode::FAILURE
         }
     }
-}
-
-/// The `run` of a menu that is not written yet. It is not registered, so rofi's opens instead
-pub fn stub(shell: shell::Shell, events: Receiver<shell::Event>) {
-    shell.view(View { id: "main".into(), empty: Some("Not built yet".into()), ..Default::default() });
-    shell.done();
-    shell::closed(&events);
 }

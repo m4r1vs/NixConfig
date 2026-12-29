@@ -4,7 +4,7 @@
 //! Each question is a page, and the one before is behind it. Only the newest question counts: an answer for a
 //! page that is not shown any more is thrown away, and Computer is only asked for one that is. Nothing is asked
 //! while typing, as each question is a request to someone else.
-use crate::common::{clip, http, notify, prelude::*, run};
+use crate::common::{clip, http, notify, prelude::*, row, run, text::{SHOWN, beginning}};
 use std::collections::BTreeMap;
 
 const WEBSITE: &str = "https://wolframalpha.com/input?i=";
@@ -12,9 +12,6 @@ const CHATGPT: &str = "https://chatgpt.com/?q=";
 /// These are for Computer, the first one without the dot
 const FOR_COMPUTER: [&str; 5] = [". ", "How ", "how ", "paste ", "Paste "];
 const PROMPT: &str = "Answer concisely in plain text with no markdown formatting, no code fences, and no preamble, so the result can be copied or typed directly. If the answer is a value, command, formula, or short phrase, output only that. Do not run commands with side effects.";
-/// Characters and lines of an answer that are shown. The shell stands still while it lays out a text, a third of a
-/// second for this much and several for ten times of it
-const SHOWN: (usize, usize) = (20_000, 1_000);
 
 #[derive(Deserialize)]
 pub struct Settings {
@@ -136,11 +133,11 @@ impl Menu {
                     if computer { view.accent = Accent::Tertiary }
                     view.busy = true;
                     body.caption = Some(format!("Asking {}…", if computer { ai } else { "Wolfram|Alpha" }));
-                    body.text = Some(beginning(&page.question));
+                    body.text = Some(beginning(&page.question, SHOWN));
                 }
                 Asked::Answer { text, turn } => {
                     view.columns = 3;
-                    body.text = Some(beginning(text));
+                    body.text = Some(beginning(text, SHOWN));
                     rows = vec![row("copy", "copy", "Copy", "To the clipboard"), row("type-keep", "continue", "Continue", "With this answer"), row("type-exit", "type", "Type", "And close")];
                     if turn.is_some() {
                         (view.accent, view.columns) = (Accent::Tertiary, 2);
@@ -161,11 +158,8 @@ impl Menu {
         }
         // Enter is for the text then, whatever it is
         if !self.typed.trim().is_empty() { rows.clear() }
-        let done = !view.busy;
         self.shell.view(view);
         self.shell.set(rows);
-        // Without it, the first page has an empty bar where the rows would be
-        if done { self.shell.done(); }
     }
 
     /// Only what Enter does changes with the text
@@ -308,20 +302,10 @@ impl Menu {
     }
 }
 
-fn row(id: &str, icon: &str, title: &str, hint: &str) -> Row { Row { icon: Icon::name(icon), hint: Some(hint.into()).filter(|hint: &String| !hint.is_empty()), ..Row::new(id, title) } }
 /// On one line
 fn line(text: &str) -> String { text.split_whitespace().collect::<Vec<_>>().join(" ") }
 /// Programs begin their errors in lower case
 fn sentence(text: &str) -> String { let mut c = text.chars(); c.next().map_or(String::new(), |first| first.to_uppercase().chain(c).collect()) }
-/// With `…` if there is more
-fn beginning(text: &str) -> String {
-    let mut ends = 0;
-    for (n, (at, c)) in text.char_indices().enumerate() {
-        if n == SHOWN.0 || ends == SHOWN.1 { return text[..at].trim_end().to_string() + "…" }
-        if matches!(c, '\n' | '\r' | '\u{2029}') { ends += 1 }
-    }
-    text.into()
-}
 fn for_computer(text: &str) -> bool { FOR_COMPUTER.iter().any(|start| text.trim_start().starts_with(start)) }
 
 fn wolfram(common: &Common, url: &str) -> Wolfram {

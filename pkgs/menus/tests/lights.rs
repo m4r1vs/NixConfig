@@ -19,7 +19,7 @@ impl Bridge {
         thread::sleep(slow);
         if request.headers.get("hue-application-key").map(String::as_str) != Some("hidden-key") { return Response { status: 403, ..Default::default() } }
         let path = request.path.strip_prefix("/clip/v2/resource/").unwrap_or_default();
-        let broken = self.broken.lock().unwrap().iter().any(|end| path == *end);
+        let broken = self.broken.lock().unwrap().contains(&path);
         let mut home = self.home.lock().unwrap();
         if request.method == "GET" {
             if broken { return Response { status: 500, ..Default::default() } }
@@ -320,9 +320,9 @@ fn long_names_do_not_make_the_window_wider() {
     menu.back();
     page(&mut menu);
     menu.pick("every");
-    let said = error(&mut menu);
-    assert!(said.starts_with("Failed to turn off A room") && said.ends_with('…') && said.chars().count() == 80, "{said}");
-    // A notification has room for all of it
+    // All of them, the window has lines enough
+    assert_eq!(error(&mut menu), format!("Failed to turn off {name}, {name}"));
+    // As in the notification
     bridge.delays(300);
     menu.until("one more try is possible", |message| matches!(message, ToShell::Set(rows) if rows.last().unwrap().state == [State::Quiet]));
     menu.pick("every");

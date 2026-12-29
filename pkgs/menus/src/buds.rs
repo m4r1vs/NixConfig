@@ -2,7 +2,7 @@
 //!
 //! What Bluetooth and PipeWire know is there in a moment and comes first, with the row to connect. The app starts
 //! a .NET runtime for each question, so its charges and actions follow. A choice closes the window and runs after.
-use crate::common::{notify, prelude::*, run};
+use crate::common::{notify, prelude::*, row, run};
 use serde_json::Value;
 
 const LIMIT: Duration = Duration::from_secs(5);
@@ -100,10 +100,8 @@ impl Menu {
 
     fn show(&self) {
         let (view, rows) = if self.codec { self.codec_page() } else { self.main_page() };
-        let done = !view.busy;
         self.shell.view(view);
         self.shell.set(rows);
-        if done { self.shell.done(); }
     }
 
     fn main_page(&self) -> (View, Vec<Row>) {
@@ -276,18 +274,16 @@ impl Menu {
     fn connect(&self, args: &[&str], title: &str) {
         match run::run(&[&[self.settings.connect.as_str()], args].concat(), None, CONNECT_LIMIT) {
             Ok(_) => {}
-            Err(RunError::Failed { code: 1, stderr }) if stderr.trim().is_empty() => {}
+            Err(RunError::Failed { code: 1, stderr, .. }) if stderr.trim().is_empty() => {}
             Err(error) => self.failed(title, &error.to_string()),
         }
     }
 
     fn failed(&self, title: &str, body: &str) { self.say(Urgency::Normal, 5000, "nix-mascot-panicked", title, body) }
     fn say(&self, urgency: Urgency, ms: u32, icon: &str, title: &str, body: &str) {
-        notify::send(&self.settings.common, Notice { title, body, urgency, icon, ms, transient: true, tag: "connect-galaxy-buds" });
+        notify::send(&self.settings.common, Notice { title, body, urgency, icon, ms, transient: true, tag: "connect-galaxy-buds", ..Default::default() });
     }
 }
-
-fn row(id: &str, icon: &str, title: &str, hint: &str) -> Row { Row { icon: Icon::name(icon), hint: Some(hint.into()).filter(|hint: &String| !hint.is_empty()), ..Row::new(id, title) } }
 
 /// By the name of the action, as its title is in the language of the app
 fn icon(action: &str) -> &'static str {
@@ -340,7 +336,7 @@ fn about(info: &str) -> Buds {
 
 fn dump(program: &str) -> Result<Vec<Value>, RunError> {
     let output = run::run(&[program], None, LIMIT)?;
-    serde_json::from_str(&output.stdout).map_err(|_| RunError::Failed { code: 0, stderr: "The answer of PipeWire is not readable".into() })
+    serde_json::from_str(&output.stdout).map_err(|_| RunError::new("The answer of PipeWire is not readable"))
 }
 fn card<'a>(dump: &'a [Value], address: &str) -> Option<&'a Value> {
     dump.iter().find(|object| object["type"] == "PipeWire:Interface:Device" && object["info"]["props"]["api.bluez5.address"].as_str().is_some_and(|other| other.eq_ignore_ascii_case(address)))
@@ -388,8 +384,8 @@ fn client(program: &str, args: &[&str]) -> Result<String, String> {
 fn asked(program: &str, args: &[&str]) -> Result<run::Output, String> {
     run::run(&[&[program], args].concat(), None, LIMIT).map_err(why)
 }
-/// Empty if the program did not say it
-fn why(error: RunError) -> String { if let RunError::Failed { stderr, .. } = error { plain(&stderr) } else { error.to_string() } }
+/// Empty if the program did not say it. bluetoothctl says it in its output
+fn why(error: RunError) -> String { if let RunError::Failed { stdout, stderr, .. } = error { plain(if stderr.trim().is_empty() { &stdout } else { &stderr }) } else { error.to_string() } }
 /// One line for the window
 fn because(what: &str, why: &str) -> String { why.lines().map(str::trim).find(|line| !line.is_empty()).map_or(what.into(), |why| format!("{what}: {why}")) }
 fn plain(error: &str) -> String { let error = error.trim(); error.strip_prefix("error:").unwrap_or(error).trim().into() }

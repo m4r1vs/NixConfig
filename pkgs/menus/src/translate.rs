@@ -3,12 +3,9 @@
 //! Short texts go to translate-shell, longer ones and all rewrites to Computer. `de: text` names a language and
 //! `polish: text` a rewrite, `de!: text` a language and Computer. Closing the window does not cancel anything:
 //! the result is copied and a notification says so. Only a newer request takes the place of one.
-use crate::common::{clip, notify, prelude::*, run};
+use crate::common::{clip, notify, prelude::*, row, run, text::{SHOWN, beginning}};
 use std::{collections::BTreeMap, fs::OpenOptions, io::{Read, Seek, Write}, os::unix::fs::OpenOptionsExt, path::PathBuf};
 
-/// Characters and lines of a result that are shown. The shell stands still while it lays out a text, a third of a
-/// second for this much and several for ten times of it
-const SHOWN: (usize, usize) = (20_000, 1_000);
 /// Of a text to work with, only to see which one it is
 const PREVIEW: (usize, usize) = (4_000, 200);
 const NOT_FOUND: &str = "Nothing in the clipboard to work with";
@@ -217,11 +214,8 @@ impl Menu {
         view.columns = rows.len() as u8;
         // Enter is for the text then, whatever it is
         if !self.typed.trim().is_empty() { rows.clear() }
-        let done = !view.busy;
         self.shell.view(view);
         self.shell.set(rows);
-        // Without it, the first page has an empty bar where the rows would be
-        if done { self.shell.done(); }
     }
 
     /// What Enter does with this text
@@ -423,22 +417,12 @@ impl Menu {
 
     fn say(&self, bad: bool, title: &str, text: &str) {
         let (icon, ms) = if bad { ("nix-mascot-panicked", 3000) } else { ("nix-mascot-with-clipboard", 2000) };
-        notify::send(&self.settings.common, Notice { title, body: &cut(text, 240), urgency: Urgency::Low, icon, ms, transient: true, tag: "translation" });
+        notify::send(&self.settings.common, Notice { title, body: &cut(text, 240), urgency: Urgency::Low, icon, ms, transient: true, tag: "translation", ..Default::default() });
     }
 }
 
-fn row(id: &str, icon: &str, title: &str, hint: &str) -> Row { Row { icon: Icon::name(icon), hint: Some(hint.into()).filter(|hint: &String| !hint.is_empty()), ..Row::new(id, title) } }
 fn body(caption: String, text: String) -> Body { Body { caption: Some(caption), text: Some(text), ..Default::default() } }
 fn cut(text: &str, most: usize) -> String { text.chars().take(most).collect() }
-/// The beginning of a text, and `…` if there is more
-fn beginning(text: &str, (most, lines): (usize, usize)) -> String {
-    let mut ends = 0;
-    for (n, (at, c)) in text.char_indices().enumerate() {
-        if n == most || ends == lines { return text[..at].trim_end().to_string() + "…" }
-        if matches!(c, '\n' | '\r' | '\u{2029}') { ends += 1 }
-    }
-    text.into()
-}
 /// The first words of a text, on one line
 fn short(text: &str) -> String {
     let line = cut(text, 200).split_whitespace().collect::<Vec<_>>().join(" ");
@@ -543,7 +527,7 @@ fn translate(trans: &str, language: &str, text: &str) -> Result<String, String> 
     // Without the user's own settings, as those could change what is printed
     let argv = [trans, "-no-init", "-b", "-t", &spelling(language), "--"];
     let output = run::run(&argv, Some(line.as_bytes()), Duration::from_secs(15)).map_err(|error| match error {
-        RunError::Failed { code, stderr } => reason(&stderr).unwrap_or(format!("It failed with code {code}")),
+        RunError::Failed { code, stderr, .. } => reason(&stderr).unwrap_or(format!("It failed with code {code}")),
         error => error.to_string(),
     })?;
     let result = output.stdout.trim_end_matches(['\n', '\r']).trim_start_matches(' ').replace('\r', "\n");

@@ -39,9 +39,6 @@ in {
         # Only the path. The token never gets into the store, arguments or the environment
         token_file = configured.mcp.gitlab.patFile;
         project_prefix = "meetovo-";
-        # Without the VPN nobody answers at all. The menus only have a limit for the
-        # whole request, 10 s. `-q` has to stay the first argument
-        curl = "${pkgs.writeShellScript "curl-connect-timeout" ''exec ${lib.getExe pkgs.curl} "$@" --connect-timeout 3''}";
         ask =
           if configured.hey-computer.enable
           then {

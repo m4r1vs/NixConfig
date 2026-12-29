@@ -176,7 +176,6 @@ fn nothing_pinned_and_no_browser() {
         (Answer { code: 1, ..r#"{"ok": false, "code": "NO_BRIDGE", "error": "No running browser with the NixOS Integration extension is connected."}"#.into() }, "No running browser with the NixOS Integration extension is connected."),
         (r#"{"ok": true, "browsers": [{"browser": "zen", "ok": false}, {"browser": "helium", "ok": false, "error": "It is asleep"}], "tabs": []}"#.into(), "It is asleep"),
         (r#"{"ok": true, "browsers": [{"browser": "zen", "ok": false}], "tabs": []}"#.into(), "Failed to query pinned tabs from browser"),
-        (r#"{"ok": false, "error": "1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890"}"#.into(), "1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 12…"),
         ("oops".into(), "No browser connected to nixos-browser-ctl"),
         ("".into(), "No browser connected to nixos-browser-ctl"),
     ] {

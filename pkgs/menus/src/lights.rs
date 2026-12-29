@@ -3,7 +3,7 @@
 //!
 //! This menu searches its rows itself, by whole words. The shell also takes a row that only has the letters somewhere,
 //! and `night` must not select `Turn lights off`
-use crate::common::{http, notify, prelude::*, run};
+use crate::common::{http, notify, prelude::*, run, text::{cut, fits}};
 use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::PathBuf, sync::{Arc, atomic::{AtomicU64, Ordering}}, thread};
 
@@ -125,14 +125,6 @@ fn level(level: u8) -> Row {
     Row { icon: Icon::name(icon), ..Row::new("level", title) }
 }
 
-/// Every word is in the title or in the keywords
-fn fits(row: &Row, text: &str) -> bool {
-    let (title, more) = (row.title.to_lowercase(), row.keywords.as_deref().unwrap_or_default().to_lowercase());
-    text.to_lowercase().split_whitespace().all(|word| title.contains(word) || more.contains(word))
-}
-fn cut(text: &str, most: usize) -> String {
-    if text.chars().count() > most { text.chars().take(most - 1).chain(['…']).collect() } else { text.into() }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 enum Change { Off, On, Level(u8), /** By one of the rows for 10 % */ Step(u8), Light(String, bool), Smart(String), Scene(String), /** Every room off */ Every }
@@ -312,8 +304,6 @@ impl Lights {
         let number = typed(text).filter(|_| matches!(self.page, Page::Room(_))).map(level);
         number.into_iter().chain(rows.into_iter().filter(|row| fits(row, text))).collect()
     }
-    /// One line, a longer one would make the window wider than the screen
-    fn error(&self, text: &str) { self.shell.error(cut(text, 80)); }
     /// All rows of the page
     fn rows(&self) -> Vec<Row> {
         let retry = Row { icon: Icon::name("refresh"), state: if self.reading { vec![State::Busy] } else { vec![] }, ..Row::new("retry", "Try again") };
@@ -394,7 +384,7 @@ impl Lights {
         }
         if open { self.draw() }
         if let Err(error) = result {
-            if open { self.error(&error) } else {
+            if open { self.shell.error(error); } else {
                 notify::send(&self.settings.common, Notice { title: "Manage Lights", body: &error, icon: "nix-mascot-with-lantern", tag: "manage-lights", ms: 4000, transient: true, ..Default::default() });
             }
         }
@@ -418,8 +408,8 @@ impl Lights {
                 self.draw();
                 match problem {
                     Problem::NoBridge => {}
-                    Problem::Refused(address) => self.error(&format!("Hue Bridge at {address} does not accept the key")),
-                    Problem::Silent(address) => self.error(&format!("{} Hue Bridge at {address}", if again { "Still unable to reach" } else { "Could not reach" })),
+                    Problem::Refused(address) => { self.shell.error(format!("Hue Bridge at {address} does not accept the key")); }
+                    Problem::Silent(address) => { self.shell.error(format!("{} Hue Bridge at {address}", if again { "Still unable to reach" } else { "Could not reach" })); }
                 }
             }
             // Later it only is not newer

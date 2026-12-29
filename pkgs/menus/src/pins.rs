@@ -1,6 +1,6 @@
 //! Pinned and essential tabs of all browsers with our extension, from `nixos-browser-ctl`. It is asked at each
 //! opening, as the numbers of tabs are new after a restart of the browser
-use crate::common::{notify, prelude::*, run};
+use crate::common::{notify, prelude::*, run, text::{clean, cut}};
 use serde_json::Value;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
@@ -42,9 +42,6 @@ struct Tab {
     url: Vec<char>,
 }
 
-/// One line without control characters and without several spaces in a row. Unicode has two line breaks that are no control characters
-fn clean(text: &str) -> String { text.split(|c: char| c.is_control() || matches!(c, ' ' | '\u{2028}' | '\u{2029}')).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ") }
-
 /// A page can give itself any name, and an address with data in it can be very long. This much is searched
 const MOST: usize = 500;
 
@@ -55,10 +52,7 @@ fn bare(url: &str) -> String {
     url.strip_prefix("www.").unwrap_or(url).trim_end_matches('/').into()
 }
 
-fn site(bare: &str) -> String {
-    let site = bare.split(['/', '?', '#']).next().unwrap_or_default();
-    if site.chars().count() > 56 { site.chars().take(55).chain(['…']).collect() } else { site.into() }
-}
+fn site(bare: &str) -> String { cut(bare.split(['/', '?', '#']).next().unwrap_or_default(), 56) }
 
 fn lower(text: &str) -> Vec<char> { text.to_lowercase().chars().collect() }
 
@@ -125,10 +119,13 @@ fn apart(text: &[char], word: &[char]) -> Option<usize> {
 
 /// The tabs, and the browsers that did not answer. An error is a text for the window
 fn list(settings: &Settings) -> Result<(Vec<Tab>, Vec<String>), String> {
-    // It prints an error as JSON too and then fails, and `run` only gives us what a program without a failure prints
-    let output = run::run(&["/bin/sh", "-c", r#""$0" list-pinned-tabs --json; exit 0"#, &settings.browser_ctl], None, Duration::from_secs(4));
-    let output = output.map_err(|error| if error == RunError::Timeout { "The browser did not answer in time".into() } else { error.to_string() })?;
-    let Ok(answer) = serde_json::from_str::<Answer>(&output.stdout) else { return Err("No browser connected to nixos-browser-ctl".into()) };
+    let output = match run::run(&[&settings.browser_ctl, "list-pinned-tabs", "--json"], None, Duration::from_secs(4)) {
+        // An error is JSON too
+        Ok(run::Output { stdout, .. }) | Err(RunError::Failed { stdout, .. }) => stdout,
+        Err(RunError::Timeout) => return Err("The browser did not answer in time".into()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let Ok(answer) = serde_json::from_str::<Answer>(&output) else { return Err("No browser connected to nixos-browser-ctl".into()) };
     let (good, bad): (Vec<_>, Vec<_>) = answer.browsers.into_iter().partition(|browser| browser.ok);
     match answer.tabs {
         Some(tabs) if answer.ok && (!good.is_empty() || bad.is_empty()) => Ok((
@@ -213,9 +210,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                         pins.tabs.clear();
                         pins.rows();
                         pins.view();
-                        // One line, a longer one would make the window wider
-                        let long = error.chars().count() > 80;
-                        pins.shell.error(if long { error.chars().take(79).chain(['…']).collect() } else { error });
+                        pins.shell.error(error);
                     }
                 }
             }
@@ -283,7 +278,6 @@ mod tests {
         assert_eq!(site("example.com?b"), "example.com");
         assert_eq!(site(&"a".repeat(56)), "a".repeat(56));
         assert_eq!(site(&"ä".repeat(57)), "ä".repeat(55) + "…");
-        assert_eq!(clean(" a\n\tb   c\u{1f}\u{2028}d\u{2029}"), "a b c d");
     }
 
     #[test]

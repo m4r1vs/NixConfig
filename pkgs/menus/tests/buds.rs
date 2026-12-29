@@ -158,8 +158,8 @@ fn what_failed_is_said() {
     let no_app = || ("busctl", "", failing(1, "no such name"));
     let all = ["disconnect", "action:AmbientToggle", "action:AncToggle", "action:LockTouchpadToggle", "battery", "codec", "open"];
     shows(&[], &[], "AAC", &all);
-    // It writes that to its output
-    shows(&[no_app(), ("bluetoothctl", "devices", Answer { out: "No default controller available\n".into(), code: 1, ..Default::default() })], &["Bluetooth is not available"], "Disconnected", &["connect", "open", "tray"]);
+    // It writes that to its output and not to its errors
+    shows(&[no_app(), ("bluetoothctl", "devices", Answer { out: "No default controller available\n".into(), code: 1, ..Default::default() })], &["Bluetooth is not available: No default controller available"], "Disconnected", &["connect", "open", "tray"]);
     shows(&[no_app(), ("bluetoothctl", &format!("info {BUDS}"), failing(1, "org.bluez.Error\n"))], &["Bluetooth is not available: org.bluez.Error"], "Disconnected", &["connect", "open", "tray"]);
     shows(&[no_app(), ("pw-dump", "", failing(1, "can't connect"))], &["Could not read the audio devices: can't connect"], "80%", &["connect", "disconnect", "open", "tray"]);
     shows(&[("pw-metadata", "", failing(1, "")), ("pw-metadata", "-n default 0 default.audio.sink", failing(1, ""))], &["Could not read the audio devices"], "AAC", &[&["connect"], &all[..]].concat());

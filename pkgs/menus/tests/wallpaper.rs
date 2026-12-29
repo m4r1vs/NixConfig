@@ -200,7 +200,7 @@ fn the_colors_come_also_if_the_window_is_closed() {
     menu.closed(Reason::Cancelled);
     menu.end();
     assert_eq!(runs(&fakes), ["--wallpaper b.jpg", "--theme b.jpg"]);
-    assert_eq!(fakes.wait("notify", 1)[0].args, ["-u", "low", "-e", "-i", dir.join("b.jpg").to_str().unwrap(), "-h", "string:synchronous:wallpaper-change", "-t", "1800", "--", "New Wallpaper:", "b.jpg"]);
+    assert_eq!(fakes.wait("notify", 1)[0].args, ["-u", "low", "-i", dir.join("b.jpg").to_str().unwrap(), "-h", "string:synchronous:wallpaper-change", "-t", "1800", "-e", "--", "New Wallpaper:", "b.jpg"]);
 }
 
 #[test]

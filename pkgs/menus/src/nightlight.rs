@@ -159,7 +159,8 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
     shell.view(page.view());
     ask();
 
-    let mut closing = false;
+    // `is_closed` is known before the last Enter was read
+    let (mut closing, mut closed) = (false, false);
     for event in &events {
         match event {
             Event::Shell(FromShell::Query(typed)) => { page.typed = typed.text; shell.set(page.rows()); }
@@ -169,7 +170,10 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                 page.push(act);
                 if page.running.is_none() { start(&mut page); shell.view(page.view()); }
             }
-            Event::Shell(FromShell::Closed(_)) if page.running.is_none() => return,
+            Event::Shell(FromShell::Closed(_)) => {
+                closed = true;
+                if page.running.is_none() { return }
+            }
             // Another one comes after what is running
             Event::Done(STATUS, found) if page.running.is_none() => {
                 page.asking = false;
@@ -193,7 +197,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                 }
                 start(&mut page);
                 if page.running.is_some() { continue }
-                if shell.is_closed() { return }
+                if closed { return }
                 if closing { shell.close(); } else { ask() }
             }
             _ => {}

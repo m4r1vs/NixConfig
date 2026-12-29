@@ -27,6 +27,8 @@ impl Shell {
     }
     /// For `job` and `tick`
     pub fn events(&self) -> Sender<Event> { self.events.clone() }
+    /// Known before the menu has read its last events. So one that returns because of this can miss an Enter, and has to
+    /// wait for `Closed` or to look at all events first
     pub fn is_closed(&self) -> bool { self.closed.load(Ordering::Acquire) }
 
     /// `false` if the window is gone
@@ -70,8 +72,12 @@ impl Shell {
     }
     /// Until the window is closed. There is always a `Closed`, also if the shell just ends
     fn listen(&self, mut input: impl BufRead) {
-        while !self.is_closed() && let Ok(Some(message)) = read(&mut input) { self.deliver(message) }
-        if !self.is_closed() { self.deliver(FromShell::Closed(Closed { reason: Reason::Error })) }
+        while let Ok(Some(message)) = read(&mut input) {
+            let last = matches!(message, FromShell::Closed(_));
+            self.deliver(message);
+            if last { return }
+        }
+        self.deliver(FromShell::Closed(Closed { reason: Reason::Error }));
     }
 }
 
@@ -197,6 +203,22 @@ mod tests {
         assert!(events.try_recv().is_err());
         assert!(!shell.error("too late"));
         assert!(lines(&written).is_empty());
+    }
+
+    #[test]
+    fn a_window_that_takes_nothing_more_is_closed_once() {
+        struct Broken;
+        impl Write for Broken {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> { Err(io::ErrorKind::BrokenPipe.into()) }
+            fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        }
+        for input in [&b""[..], b"{\"closed\":{\"reason\":\"cancelled\"}}\n"] {
+            let (shell, events) = Shell::new(Broken);
+            assert!(!shell.note("Nobody reads it"));
+            shell.listen(input);
+            closed(&events);
+            assert!(events.try_recv().is_err());
+        }
     }
 
     #[test]

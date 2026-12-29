@@ -15,6 +15,9 @@ pub struct Request<'a> {
     pub insecure: bool,
 }
 
+/// Where nobody answers at all, as a server behind a VPN that is off, waiting longer does not help
+const CONNECT: Duration = Duration::from_secs(3);
+
 /// An answer of the server, whatever its `status` is
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reply {
@@ -67,6 +70,7 @@ fn config(method: &str, request: &Request, limit: Duration) -> String {
     set("url", request.url);
     set("request", method);
     set("max-time", &limit.as_secs_f64().to_string());
+    set("connect-timeout", &limit.min(CONNECT).as_secs_f64().to_string());
     // A line break would begin another header
     for (name, value) in request.headers { set("header", &format!("{name}: {}", value.replace(['\r', '\n'], " ").trim())) }
     // As it is, also if it starts with an @, which would be a file with `data`
@@ -82,13 +86,13 @@ fn send(common: &Common, method: &str, request: Request) -> Result<Reply, RunErr
         .map_err(|error| match error {
             RunError::Failed { code: 28, .. } => RunError::Timeout,
             // `curl: (7) Failed to connect to …`, and what write-out says without an answer
-            RunError::Failed { code, stderr } => {
+            RunError::Failed { code, stderr, .. } => {
                 let text = stderr.lines().find_map(|line| line.strip_prefix("curl: (")?.split_once(") ")).map_or("", |(_, text)| text);
-                RunError::Failed { code, stderr: text.into() }
+                RunError::Failed { code, stdout: String::new(), stderr: text.into() }
             }
             error => error,
         })?;
-    let broken = || RunError::Failed { code: 0, stderr: "curl did not say what the server answered".into() };
+    let broken = || RunError::new("curl did not say what the server answered");
     let (status, headers) = output.stderr.trim().split_once(' ').ok_or_else(broken)?;
     let headers: BTreeMap<String, Vec<String>> = serde_json::from_str(headers).map_err(|_| broken())?;
     Ok(Reply {
@@ -135,7 +139,7 @@ mod tests {
         let fakes = fakes();
         let common: Common = fakes.settings(serde_json::json!({}));
         // Nobody listens on port 1
-        let Err(RunError::Failed { code: 7, stderr }) = get(&common, Request { url: "http://127.0.0.1:1/?appid=secret", ..Default::default() }) else { panic!("connected") };
+        let Err(RunError::Failed { code: 7, stderr, .. }) = get(&common, Request { url: "http://127.0.0.1:1/?appid=secret", ..Default::default() }) else { panic!("connected") };
         assert!(stderr.contains("127.0.0.1") && !stderr.contains("secret") && !stderr.contains("curl"), "{stderr}");
         let server = server(|_| { std::thread::sleep(Duration::from_secs(3)); "late".into() });
         let request = Request { url: &server.url, limit: Duration::from_millis(200), ..Default::default() };

@@ -2,8 +2,8 @@
 //!
 //! Setting one has two halves of `custom-wallpaper-theme`: the picture, which is there at once, and all the colors that
 //! come from it, which take a while. Whoever tries the next one does not wait for the colors of the last
-use crate::common::{prelude::*, run};
-use std::{collections::{HashSet, VecDeque}, env, fs, os::unix::fs::{MetadataExt, symlink}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}}, time::SystemTime};
+use crate::common::{notify, prelude::*, run, text};
+use std::{collections::{HashSet, VecDeque}, fs, os::unix::fs::{MetadataExt, symlink}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}}, time::SystemTime};
 
 #[derive(Deserialize)]
 pub struct Settings {
@@ -120,11 +120,10 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
     let _ = fs::create_dir_all(&cache);
     let all = wallpapers(&settings.directory, &cache);
     let mut current = fs::read_link(&settings.current).ok().and_then(|path| Some(path.file_name()?.to_str()?.to_string()));
-    let folder = match env::home_dir().and_then(|home| settings.directory.strip_prefix(home).ok().map(Path::to_path_buf)) { Some(rest) => format!("~/{}", rest.display()), None => settings.directory.display().to_string() };
     let view = |busy, unreadable: bool| View {
         // The current one is drawn in secondary, and in light mode primary is often the same as that
         id: "main".into(), layout: Layout::Tiles, columns: 3, width: Width::Wide, accent: Accent::Tertiary, search: Search::Title, icon: Icon::name("find"),
-        placeholder: Some("Find a Wallpaper…".into()), empty: Some(format!("No pictures in {folder}")), busy,
+        placeholder: Some("Find a Wallpaper…".into()), empty: Some(format!("No pictures in {}", text::path(&settings.directory))), busy,
         status: unreadable.then(|| "Some pictures cannot be read".into()),
         other: Some(Other::new("none", "No wallpaper with this name", When::Nomatch)), ..Default::default()
     };
@@ -161,6 +160,8 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
     if workers > 0 { shell.view(view(true, false)); }
     std::thread::spawn(move || clean(&cache, &wanted));
 
+    // `is_closed` is known before the last Enter was read
+    let mut closed = false;
     let (mut set, mut theme) = (Line::new(SET, &settings.set), Line::new(THEME, &settings.theme));
     for event in &events {
         match event {
@@ -187,11 +188,12 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                 let (worked, name) = (take::<Result<(), RunError>>(ended).is_ok(), theme.ended(&shell));
                 if !worked && theme.idle() { tell(&shell, &settings, false, &name, "Could not change the colors") }
             }
-            Event::Shell(FromShell::Closed(_)) => {}
+            Event::Shell(FromShell::Closed(_)) => closed = true,
             _ => continue,
         }
         let busy = workers > 0 || !set.idle() || !theme.idle();
-        if shell.is_closed() { if !busy { return } } else { shell.view(view(busy, unreadable)); }
+        if closed && !busy { return }
+        shell.view(view(busy, unreadable));
     }
 }
 
@@ -202,9 +204,9 @@ fn tell(shell: &Shell, settings: &Settings, worked: bool, name: &str, failed: &s
         (false, false) => { shell.error(failed); }
         (true, true) => {
             let picture = settings.directory.join(name);
-            let _ = run::detached(&run::argv(&settings.common.notify, ["-u", "low", "-e", "-i", &picture.to_string_lossy(), "-h", "string:synchronous:wallpaper-change", "-t", "1800", "--", "New Wallpaper:", name]));
+            notify::send(&settings.common, Notice { title: "New Wallpaper:", body: name, picture: &picture.to_string_lossy(), urgency: Urgency::Low, tag: "wallpaper-change", ms: 1800, transient: true, ..Default::default() });
         }
-        (true, false) => crate::common::notify::send(&settings.common, Notice { title: failed, body: name, icon: "nix-mascot-confused", urgency: Urgency::Critical, ..Default::default() }),
+        (true, false) => notify::send(&settings.common, Notice { title: failed, body: name, icon: "nix-mascot-confused", urgency: Urgency::Critical, ..Default::default() }),
     }
 }
 

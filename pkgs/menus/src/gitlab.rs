@@ -2,7 +2,7 @@
 //!
 //! The list is searched here, by whole words. The shell also takes a title that only has the letters somewhere, and a
 //! long one has those of many words
-use crate::common::{clip, http, notify, prelude::*, run};
+use crate::common::{clip, http, notify, prelude::*, run, text::{clean, cut, fits}};
 use serde_json::Value;
 use std::{collections::BTreeMap, fs, sync::Arc};
 
@@ -53,28 +53,17 @@ struct Mr {
     review: bool,
 }
 
-/// Other people write these. Without line breaks nobody can add lines to a prompt. Unicode has two that are no control characters
-fn clean(text: Option<String>) -> String {
-    text.unwrap_or_default().split(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ").trim().into()
-}
-fn cut(text: &str, most: usize) -> String {
-    if text.chars().count() > most { text.chars().take(most - 1).chain(['…']).collect() } else { text.into() }
-}
-
 /// The name of a branch as one word of a shell. Git allows `;`, `$` and quotes in it, and the prompts have commands
 /// with it that Computer runs. What people really use stays as it is
 fn word(branch: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "/._-+@".contains(c);
     if branch.chars().all(plain) { branch.into() } else { format!("'{}'", branch.replace('\'', r"'\''")) }
 }
-/// Every word is in the title or in the keywords
-fn fits(row: &Row, text: &str) -> bool {
-    let (title, more) = (row.title.to_lowercase(), row.keywords.as_deref().unwrap_or_default().to_lowercase());
-    text.to_lowercase().split_whitespace().all(|word| title.contains(word) || more.contains(word))
-}
 
 impl Mr {
     fn new(answer: Answer, review: bool, prefix: &str) -> Option<Self> {
+        // Other people write these. Without line breaks nobody can add lines to a prompt
+        let clean = |text: Option<String>| clean(&text.unwrap_or_default());
         let url = clean(answer.web_url);
         if !url.starts_with("https://") && !url.starts_with("http://") { return None }
         let full = clean(answer.references.full);
@@ -218,7 +207,7 @@ impl Gitlab {
         if busy { return }
         self.shell.view(page(false));
         if let Some(problem) = problem {
-            self.shell.error(cut(&if none { problem.text().into() } else { format!("Some merge requests are missing: {}", problem.text()) }, 80));
+            self.shell.error(if none { problem.text().into() } else { format!("Some merge requests are missing: {}", problem.text()) });
         }
     }
 
@@ -228,8 +217,7 @@ impl Gitlab {
             id: format!("mr:{}", mr.url), parent: Some("main".into()), search: Search::Title, icon: mr.icon(), placeholder: Some("Select an Action…".into()),
             busy: self.working.is_some(), select: new.then(|| "open".into()), query: new.then(String::new),
             body: Some(Body {
-                // A longer line would make the window wider
-                text: Some(mr.name()), detail: Some(cut(&mr.place(&mr.project), 64)), icon: mr.icon(), state: if mr.review && !mr.draft { State::Active } else { State::Other }, ..Default::default()
+                text: Some(mr.name()), detail: Some(mr.place(&mr.project)), icon: mr.icon(), state: if mr.review && !mr.draft { State::Active } else { State::Other }, ..Default::default()
             }),
             ..Default::default()
         });
@@ -299,8 +287,7 @@ impl Gitlab {
         };
         if self.shell.is_closed() { return notify(&failed) }
         if let Some(mr) = self.shown() { self.actions(mr, false) }
-        // One line, a longer one would make the window wider
-        self.shell.error(cut(&failed, 80));
+        self.shell.error(failed);
     }
 }
 
@@ -351,11 +338,6 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn long_texts() {
-        assert_eq!((cut("äöü", 3), cut("äöüß", 3)), ("äöü".into(), "äö…".into()));
-    }
 
     fn mr(full: Option<&str>, title: &str) -> Mr {
         let answer = Answer { iid: 12, web_url: Some("https://git.example/a".into()), title: Some(title.into()), references: References { full: full.map(Into::into) }, ..Default::default() };
