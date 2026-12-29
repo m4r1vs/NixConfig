@@ -569,6 +569,29 @@
         "type": "github"
       }
     },
+    "marius-wayland-shell": {
+      "inputs": {
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798548304,
+        "narHash": "sha256-t+ZTw48t84O9ZQFtP5HhJqkV81sizg36seTxrv5HTw8=",
+        "owner": "m4r1vs",
+        "repo": "marius-wayland-shell",
+        "rev": "8ec219702f4d25414ec84288897bed774c4fe825",
+        "type": "github"
+      },
+      "original": {
+        "owner": "m4r1vs",
+        "repo": "marius-wayland-shell",
+        "type": "github"
+      }
+    },
     "niks3": {
       "inputs": {
         "nixpkgs": "nixpkgs_2",
@@ -895,6 +918,7 @@
         "keypress-visualizer": "keypress-visualizer",
         "light-yazi": "light-yazi",
         "m3-expressive": "m3-expressive",
+        "marius-wayland-shell": "marius-wayland-shell",
         "niks3": "niks3",
         "nix-amd-ai": "nix-amd-ai",
         "nix-darwin": "nix-darwin",

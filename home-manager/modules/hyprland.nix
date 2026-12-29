@@ -101,6 +101,16 @@ with lib; let
       transparent = true;
     };
   exec = cmd: "hl.dsp.exec_cmd(${toLua cmd})";
+  # A menu of wayland-shell, or the one of rofi without it. Exit code 2 means that
+  # the shell could not open it, for example because it does not run
+  shellMenu = name: rofi: let
+    fallback = "${scripts.rofi-launch} ${rofi}";
+  in
+    exec (
+      if config.programs.configured.wayland-shell.enable
+      then "${config.programs.wayland-shell.package}/bin/wayland-shell menu ${name}; [ $? -ne 2 ] || ${fallback}"
+      else fallback
+    );
   moveOrTile = dir: x: y: ''
     function()
       local w = hl.get_active_window()
@@ -904,7 +914,7 @@ in {
             (bindd "SUPER + Return" "Open Ghostty Terminal Emulator" (exec (lib.getExe pkgs.ghostty)))
             (bindd "SUPER + F" "Toggle fullscreen" "hl.dsp.window.fullscreen()")
             (bindd "SUPER + g" "Toggle zoomed out mode on this workspace" "function() zoomed_out.toggle() end")
-            (bindd "SUPER + d" "Rofi search" (exec "${scripts.rofi-launch} search"))
+            (bindd "SUPER + d" "Launcher" (shellMenu "search" "search"))
             (bindd "SUPER + s" "Simple Screenshot" (exec "${scripts.screenshot}"))
           ]
           ++ lib.optionals host.isDev [
@@ -919,7 +929,7 @@ in {
               command = "${lib.getExe pkgs.ghostty} --class=ghostty.yazi_scratchpad -e ${pkgs.yazi}/bin/yazi ~/Downloads/";
               grep = "ghostty.yazi_scratchpad";
             }}"))
-            (bindd "SUPER + m" "Emoji Picker" (exec "${scripts.rofi-launch} emoji"))
+            (bindd "SUPER + m" "Emoji Picker" (shellMenu "emoji" "emoji"))
             (bindd "SUPER + c" (
               if hasHeyComputer
               then "Wolfram|Alpha & ${hcCopy.ai} Calculator"
@@ -963,7 +973,7 @@ in {
             (bindd "SUPER + SHIFT + i" "1Password quick access" (exec "${pkgs._1password-gui}/bin/1password --quick-access"))
           ]
           ++ [
-            (bindd "SUPER + SHIFT + v" "Rofi Clipboard History" (exec "${scripts.rofi-launch} cliphist"))
+            (bindd "SUPER + SHIFT + v" "Clipboard History" (shellMenu "clipboard" "cliphist"))
             (bindd "SUPER + SHIFT + o" "Obsidian Search" (exec "${scripts.rofi-launch} obsidian"))
 
             (bindd "SUPER + CTRL + s" "Copy text from screen using OCR" (exec "${scripts.ocr-screenshot}"))

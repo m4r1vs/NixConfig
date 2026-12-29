@@ -151,6 +151,13 @@
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    marius-wayland-shell = {
+      # Our own shell for Hyprland, which takes over from rofi menu by menu. Its
+      # home-manager is only used by its checks.
+      url = "github:m4r1vs/marius-wayland-shell";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+    };
     darwin-shims = {
       # The macOS app behind rofi and the menu bar items, plus small native tools
       url = "github:m4r1vs/DarwinShims";

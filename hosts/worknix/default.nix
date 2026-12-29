@@ -218,6 +218,7 @@ in {
     programs.configured = {
       # M3c canary cutover: connect worknix as a thin Host Node to centralized brainix.
       hey-computer.mode = "node";
+      wayland-shell.enable = true;
       npu-dictate.wake = {
         micNode = "alsa_input.pci-0000_65_00.6.analog-stereo";
       };

@@ -58,7 +58,8 @@ in {
   to ~/.theme/waybar, those of the notifications (modules/swaync/style.nix) to
   ~/.theme/swaync, and those of the lock screen (modules/hyprlock) to
   ~/.theme/hyprlock (with `current` linking to the active mode and 3x PNGs
-  rasterized via resvg).
+  rasterized via resvg). ~/.theme/theme.json has the colors of both modes for
+  wayland-shell, which watches it.
   */
   material-theme = helpers.mkScript {
     name = "material-theme";
@@ -138,6 +139,7 @@ in {
         rmdir "$new"
       }
 
+      declare -A roles_json
       for mode in dark light; do
         fill=() rasi="" css="" hyprlock_conf="" hyprlock_pairs=()
         for key in "''${!palette[@]}"; do
@@ -159,6 +161,7 @@ in {
         hyprlock_conf+="\$clock_shadow_boost = 0.58"$'\n'
         hyprlock_json=$(printf '%s\n' "''${hyprlock_pairs[@]}" | jq -Rn '
           reduce inputs as $k ({}; .[$k] = input)')
+        roles_json[$mode]=$hyprlock_json
         for shape in ${helpers.rofiShapes}/*.svg; do
           name=$(basename "$shape" .svg)
           rasi+="  $name: url(\"$theme_dir/rofi/m3/$mode/$name.svg\", both);"$'\n'
@@ -168,6 +171,10 @@ in {
         printf '%s' "$css" | write_theme "$theme_dir/swaync/$mode" ${helpers.swayncShapes} colors.css
         write_hyprlock_theme "$theme_dir/hyprlock/$mode" ${helpers.hyprlockShapes}
       done
+
+      new=$(mktemp "$theme_dir/.theme.json.XXXXXX")
+      jq -n --argjson dark "''${roles_json[dark]}" --argjson light "''${roles_json[light]}" '{$dark, $light}' >"$new"
+      mv -f "$new" "$theme_dir/theme.json"
 
       mode=$(cat "$HOME/.theme/mode" 2>/dev/null || true)
       [ "$mode" = light ] || mode=dark
