@@ -1,8 +1,11 @@
 //! Rooms, scenes and lights of a Hue bridge, over its own interface (CLIP v2). The configuration of `openhue`
-//! has its address and our key
+//! has its address and our key.
+//!
+//! This menu searches its rows itself, by whole words. The shell also takes a row that only has the letters somewhere,
+//! and `night` must not select `Turn lights off`
 use crate::common::{http, notify, prelude::*, run};
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf, sync::{Arc, atomic::{AtomicU64, Ordering}}, thread};
+use std::{collections::HashMap, fs, path::PathBuf, sync::{Arc, atomic::{AtomicU64, Ordering}}, thread};
 
 #[derive(Deserialize)]
 pub struct Settings {
@@ -80,7 +83,8 @@ impl Room {
                 (true, false, 0 | 1) => "1% min".into(),
                 _ => format!("{} → {}%", self.value(), self.step(up)),
             };
-            rows.push(quiet(id, icon, title, Some(hint)));
+            // Its title has a real minus sign, which nobody types
+            rows.push(Row { keywords: (!up).then(|| "-10%".into()), ..quiet(id, icon, title, Some(hint)) });
         }
         let mut add = |id: String, icon: &str, title: &str, hint: Option<String>, active: bool, section: &str| {
             rows.push(Row { icon: Icon::name(icon), hint, section: Some(section.into()), state: if active { vec![State::Active] } else { vec![] }, ..Row::new(id, title) });
@@ -106,15 +110,28 @@ impl Room {
     }
 }
 
-/// `45`, `45 %` or `2,5` as a brightness. The shell also takes signs for a number
-fn typed(text: &str) -> Option<Result<u8, String>> {
+/// `45`, `45 %` or `2,5` as a brightness. With a sign it is one of the rows for 10 % more or less
+fn typed(text: &str) -> Option<u8> {
     let text = text.trim();
     let digits = text.strip_suffix('%').unwrap_or(text).trim_end().replace(',', ".");
     // Not `1e3` or `inf`
-    let number: f64 = digits.parse().ok().filter(|_| !digits.contains(|c: char| c.is_alphabetic()))?;
-    if number < 0.0 { return Some(Err("The brightness goes from 0 to 100%".into())) }
+    let number: f64 = digits.parse().ok().filter(|_| digits.starts_with(|c: char| c.is_ascii_digit()) && !digits.contains(|c: char| c.is_alphabetic()))?;
     // Only 0 is off
-    Some(Ok(if number == 0.0 { 0 } else { number.round().clamp(1.0, 100.0) as u8 }))
+    Some(if number == 0.0 { 0 } else { number.round().clamp(1.0, 100.0) as u8 })
+}
+/// Says what Enter does with a number
+fn level(level: u8) -> Row {
+    let (icon, title) = if level == 0 { ("light-off", "Turn lights off".into()) } else { ("brighter", format!("Set brightness to {level}%")) };
+    Row { icon: Icon::name(icon), ..Row::new("level", title) }
+}
+
+/// Every word is in the title or in the keywords
+fn fits(row: &Row, text: &str) -> bool {
+    let (title, more) = (row.title.to_lowercase(), row.keywords.as_deref().unwrap_or_default().to_lowercase());
+    text.to_lowercase().split_whitespace().all(|word| title.contains(word) || more.contains(word))
+}
+fn cut(text: &str, most: usize) -> String {
+    if text.chars().count() > most { text.chars().take(most - 1).chain(['…']).collect() } else { text.into() }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -248,6 +265,8 @@ struct Lights {
     reading: bool,
     /// The page that the window shows
     drawn: String,
+    /// What is in the field of each page, or was when it was left, as the shell brings that back
+    texts: HashMap<String, String>,
     /// Counts orders, so that an answer from before the last one is not used
     turn: Arc<AtomicU64>,
 }
@@ -273,7 +292,12 @@ impl Lights {
     fn leaving(&self) -> bool { self.sending.iter().chain(&self.waiting).any(Order::last) }
     /// A new page has to be there before its rows. On the same one the rows come first, or it would say for a moment
     /// that there are none
-    fn show(&mut self, view: View, rows: Vec<Row>) {
+    fn show(&mut self, mut view: View, rows: Vec<Row>) {
+        if let Some(query) = &view.query { self.texts.insert(view.id.clone(), query.clone()); }
+        let text = self.texts.get(&view.id).cloned().unwrap_or_default();
+        let rows = self.matching(rows, &text);
+        // Not on the first one, where something may be typed already
+        if !self.drawn.is_empty() && self.drawn != view.id { view.query = Some(text) }
         if self.drawn == view.id {
             self.shell.set(rows);
             self.shell.view(view);
@@ -283,41 +307,57 @@ impl Lights {
             self.shell.set(rows);
         }
     }
-    fn draw(&mut self) { self.draw_with(None, None) }
-    /// The page that is shown, with another selection or text in the field
-    fn draw_with(&mut self, select: Option<String>, query: Option<&str>) {
-        let view = View { icon: Icon::name("light-on"), search: Search::Title, sort: Sort::None, select, query: query.map(Into::into), busy: self.reading || self.leaving(), ..Default::default() };
+    /// The rows for a text, in their order. A number is a brightness first, also if it is in a title
+    fn matching(&self, rows: Vec<Row>, text: &str) -> Vec<Row> {
+        let number = typed(text).filter(|_| matches!(self.page, Page::Room(_))).map(level);
+        number.into_iter().chain(rows.into_iter().filter(|row| fits(row, text))).collect()
+    }
+    /// One line, a longer one would make the window wider than the screen
+    fn error(&self, text: &str) { self.shell.error(cut(text, 80)); }
+    /// All rows of the page
+    fn rows(&self) -> Vec<Row> {
+        let retry = Row { icon: Icon::name("refresh"), state: if self.reading { vec![State::Busy] } else { vec![] }, ..Row::new("retry", "Try again") };
+        let setup = |title| Row { icon: Icon::name("settings"), ..Row::new("setup", title) };
         match &self.page {
             Page::Rooms => {
-                let on = self.shown.iter().filter(|room| room.on).count();
                 let mut rows: Vec<Row> = self.shown.iter().map(Room::card).collect();
-                if on > 0 {
+                if self.shown.iter().any(|room| room.on) {
                     let busy = self.sending.as_ref().is_some_and(|order| order.change == Change::Every);
                     rows.push(Row {
                         value: Some("All off".into()), icon: Icon::name("light-off"), keywords: Some("all lights off".into()),
                         state: [State::Quiet].into_iter().chain(busy.then_some(State::Busy)).collect(), ..Row::new("every", "Every room")
                     });
                 }
+                rows
+            }
+            Page::Room(id) => self.shown.iter().find(|room| room.id == *id).map(Room::rows).unwrap_or_default(),
+            Page::Silent => vec![retry, setup("Set up the bridge")],
+            Page::NoBridge => vec![setup("Pair Philips Hue Bridge")],
+        }
+    }
+    fn draw(&mut self) { self.draw_with(None, None) }
+    /// The page that is shown, with another selection or text in the field
+    fn draw_with(&mut self, select: Option<String>, query: Option<&str>) {
+        let rows = self.rows();
+        let view = View { icon: Icon::name("light-on"), input: Input::Query, sort: Sort::None, select, query: query.map(Into::into), busy: self.reading || self.leaving(), ..Default::default() };
+        match &self.page {
+            Page::Rooms => {
+                let on = self.shown.iter().filter(|room| room.on).count();
                 let status = match (self.shown.len(), on) { _ if self.reading => None, (0, _) => Some("No rooms".into()), (_, 0) => Some("All off".into()), (all, on) => Some(format!("{on} of {all} on")) };
-                let view = View { id: "main".into(), layout: Layout::Tiles, columns: 3, placeholder: Some("Select a Room…".into()), status, empty: Some("No Hue rooms found".into()), ..view };
+                let view = View { id: "main".into(), layout: Layout::Tiles, columns: 3, placeholder: Some("Select a Room…".into()), status, empty: Some(if self.shown.is_empty() { "No Hue rooms found" } else { "No room with this name" }.into()), ..view };
                 self.show(view, rows);
             }
             Page::Room(id) => {
                 let Some(room) = self.shown.iter().find(|room| room.id == *id) else { return };
-                let rows = room.rows();
                 let view = View {
-                    id: format!("room:{id}"), parent: Some("main".into()), placeholder: Some("Action or Brightness %…".into()), status: Some(format!("{} · {}", room.name, room.value())),
-                    other: Some(Other { icon: Icon::name("brighter"), ..Other::new("level", "Set brightness", When::Number) }), ..view
+                    // Beside a longer name there is no room for the text
+                    id: format!("room:{id}"), parent: Some("main".into()), placeholder: Some("Action or Brightness %…".into()), status: Some(format!("{} · {}", cut(&room.name, 26), room.value())),
+                    empty: Some("No scene or light with this name".into()), ..view
                 };
                 self.show(view, rows);
             }
             Page::NoBridge | Page::Silent => {
-                let retry = Row { icon: Icon::name("refresh"), state: if self.reading { vec![State::Busy] } else { vec![] }, ..Row::new("retry", "Try again") };
-                let setup = |title| Row { icon: Icon::name("settings"), ..Row::new("setup", title) };
-                let (id, columns, title, rows) = match self.page {
-                    Page::Silent => ("silent", 2, "Hue Bridge Unreachable", vec![retry, setup("Set up the bridge")]),
-                    _ => ("none", 1, "No Hue Bridge Yet", vec![setup("Pair Philips Hue Bridge")]),
-                };
+                let (id, columns, title) = if self.page == Page::Silent { ("silent", 2, "Hue Bridge Unreachable") } else { ("none", 1, "No Hue Bridge Yet") };
                 self.show(View { id: id.into(), layout: Layout::Tiles, columns, accent: Accent::Off, icon: Icon::name("link-off"), placeholder: Some(title.into()), ..view }, rows);
             }
         }
@@ -354,7 +394,7 @@ impl Lights {
         }
         if open { self.draw() }
         if let Err(error) = result {
-            if open { self.shell.error(error); } else {
+            if open { self.error(&error) } else {
                 notify::send(&self.settings.common, Notice { title: "Manage Lights", body: &error, icon: "nix-mascot-with-lantern", tag: "manage-lights", ms: 4000, transient: true, ..Default::default() });
             }
         }
@@ -378,8 +418,8 @@ impl Lights {
                 self.draw();
                 match problem {
                     Problem::NoBridge => {}
-                    Problem::Refused(address) => { self.shell.error(format!("Hue Bridge at {address} does not accept the key")); }
-                    Problem::Silent(address) => { self.shell.error(format!("{} Hue Bridge at {address}", if again { "Still unable to reach" } else { "Could not reach" })); }
+                    Problem::Refused(address) => self.error(&format!("Hue Bridge at {address} does not accept the key")),
+                    Problem::Silent(address) => self.error(&format!("{} Hue Bridge at {address}", if again { "Still unable to reach" } else { "Could not reach" })),
                 }
             }
             // Later it only is not newer
@@ -387,9 +427,19 @@ impl Lights {
         }
     }
 
+    fn typed(&mut self, typed: Text) {
+        // Nothing but the text has changed, so the page stays as it is
+        if typed.view == self.drawn { self.shell.set(self.matching(self.rows(), &typed.text)); }
+        self.texts.insert(typed.view, typed.text);
+    }
+
     fn pick(&mut self, pick: Pick) {
-        if self.reading || self.leaving() { return }
-        let (kind, of) = pick.id.split_once(':').unwrap_or((&pick.id, ""));
+        if self.reading || self.leaving() || pick.view != self.drawn { return }
+        // Enter can come before the rows for the last key, and then the row is one for an older text
+        let rows = self.matching(self.rows(), &pick.query);
+        let Some(id) = rows.iter().find(|row| row.id == pick.id).or(rows.first()).map(|row| row.id.clone()) else { return };
+        self.texts.insert(pick.view, pick.query.clone());
+        let (kind, of) = id.split_once(':').unwrap_or((&id, ""));
         match (&self.page.clone(), kind) {
             (_, "setup") => {
                 if run::detached(&self.settings.setup).is_err() { self.shell.error("Could not open a terminal"); return }
@@ -409,29 +459,23 @@ impl Lights {
                 // Not where it was left the last time
                 self.draw_with(Some(first), Some(""));
             }
-            (Page::Room(id), kind) => {
-                let Some(room) = self.shown.iter().find(|room| room.id == *id) else { return };
+            (Page::Room(room), kind) => {
+                let Some(shown) = self.shown.iter().find(|shown| shown.id == *room) else { return };
                 let change = match kind {
-                    "" => match typed(&pick.query) {
-                        Some(Ok(0)) => Change::Off,
-                        Some(Ok(level)) => Change::Level(level),
-                        Some(Err(error)) => { self.shell.error(error); return }
-                        // No number and no row
-                        None => return self.draw_with(None, Some("")),
-                    },
+                    "level" => match typed(&pick.query) { Some(0) => Change::Off, Some(level) => Change::Level(level), None => return },
                     "off" => Change::Off,
                     "on" => Change::On,
-                    "up" | "down" => Change::Step(room.step(kind == "up")),
-                    "light" => match room.lights.iter().find(|light| light.id == of) { Some(light) => Change::Light(of.into(), !light.on), None => return },
+                    "up" | "down" => Change::Step(shown.step(kind == "up")),
+                    "light" => match shown.lights.iter().find(|light| light.id == of) { Some(light) => Change::Light(of.into(), !light.on), None => return },
                     "smart" => Change::Smart(of.into()),
                     "scene" => Change::Scene(of.into()),
                     _ => return,
                 };
-                let stays = !kind.is_empty() && matches!(change, Change::Step(_) | Change::Light(..));
-                self.order(id, change);
+                let stays = matches!(change, Change::Step(_) | Change::Light(..));
+                self.order(room, change);
                 // The same row again and again, also if it was found by typing. After a number the first one
                 let clear = !pick.query.is_empty() && !self.leaving();
-                self.draw_with((clear && stays).then(|| pick.id.clone()), clear.then_some(""));
+                self.draw_with((clear && stays).then_some(id), clear.then_some(""));
             }
             _ => {}
         }
@@ -440,7 +484,7 @@ impl Lights {
 
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
     let mut lights = Lights {
-        shell, settings: Arc::new(settings), bridge: None, page: Page::Rooms, known: vec![], shown: vec![], sending: None, waiting: vec![], reading: false, drawn: String::new(), turn: Arc::default(),
+        shell, settings: Arc::new(settings), bridge: None, page: Page::Rooms, known: vec![], shown: vec![], sending: None, waiting: vec![], reading: false, drawn: String::new(), texts: HashMap::new(), turn: Arc::default(),
     };
     lights.read();
     lights.draw();
@@ -456,6 +500,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
         match event {
             Event::Done(READ, home) => lights.found(take(home)),
             Event::Done(SENT, result) => lights.sent(take(result)),
+            Event::Shell(FromShell::Query(typed)) => lights.typed(typed),
             Event::Shell(FromShell::Pick(pick)) => lights.pick(pick),
             Event::Shell(FromShell::Back(_)) => if let Page::Room(id) = std::mem::replace(&mut lights.page, Page::Rooms) {
                 lights.draw_with(Some(format!("room:{id}")), None);

@@ -2,7 +2,7 @@
 use menus::{common::test::{Fakes, Menu, Request, Response, Server, fakes, server}, lights::*};
 use serde_json::{Value, json};
 use std::{fs, sync::{Arc, Mutex}, thread, time::{Duration, Instant}};
-use wayland_shell_protocol::{Accent, Layout, Reason, Row, State, ToShell, View, When};
+use wayland_shell_protocol::{Accent, Input, Layout, Reason, Row, State, ToShell, View};
 
 /// A bridge that does what it is told and says how it is
 #[derive(Clone)]
@@ -71,6 +71,8 @@ fn room(menu: &mut Menu, id: &str) -> (View, Vec<Row>) {
     menu.pick(&format!("room:{id}"));
     page(menu)
 }
+fn rows(menu: &mut Menu) -> Vec<Row> { menu.find("rows", |message| match message { ToShell::Set(rows) => Some(rows), _ => None }) }
+fn ids(rows: &[Row]) -> Vec<&str> { rows.iter().map(|row| row.id.as_str()).collect() }
 fn hint<'a>(rows: &'a [Row], id: &str) -> &'a str { rows.iter().find(|row| row.id == id).unwrap_or_else(|| panic!("no {id}")).hint.as_deref().unwrap_or("") }
 fn named(row: &Row) -> &str { row.icon.as_ref().unwrap().name.as_deref().unwrap() }
 
@@ -93,8 +95,7 @@ fn the_rooms() {
         ("Unnamed Room", "Off", "", "light-off", &[]), ("Every room", "All off", "", "light-off", &[State::Quiet]),
     ]);
     assert_eq!((rows[2].keywords.as_deref(), rows[4].keywords.as_deref()), (Some("Relax"), Some("all lights off")));
-    // Text that is no room does nothing
-    assert_eq!(view.other, None);
+    assert_eq!((view.input, view.other), (Input::Query, None));
     menu.end();
     assert!(puts(&server).is_empty());
     assert_eq!(server.requests().len(), 5);
@@ -106,7 +107,7 @@ fn a_room() {
     let mut menu = start(&fakes, &address(&server));
     let (view, rows) = room(&mut menu, "r-living");
     assert_eq!((view.placeholder.as_deref(), view.status.as_deref(), view.parent.as_deref()), (Some("Action or Brightness %…"), Some("living room · 45%"), Some("main")));
-    assert_eq!((view.select.as_deref(), view.query.as_deref(), view.other.unwrap().when), (Some("off"), Some(""), When::Number));
+    assert_eq!((view.select.as_deref(), view.query.as_deref(), view.input), (Some("off"), Some(""), Input::Query));
     let shown: Vec<_> = rows.iter().map(|row| (row.title.as_str(), row.hint.as_deref().unwrap_or(""), named(row), row.state.as_slice(), row.section.as_deref().unwrap_or(""))).collect();
     assert_eq!(shown, [
         ("Turn lights off", "", "light-off", &[State::Quiet][..], ""), ("Brightness +10%", "45% → 55%", "brighter", &[State::Quiet], ""), ("Brightness −10%", "45% → 35%", "darker", &[State::Quiet], ""),
@@ -134,7 +135,7 @@ fn a_room() {
 fn choices_that_close() {
     for (id, choice, query, expected) in [
         ("r-living", "off", "", vec![r#"grouped_light/g-living {"on":{"on":false}}"#]),
-        ("r-living", "", " 00 % ", vec![r#"grouped_light/g-living {"on":{"on":false}}"#]),
+        ("r-living", "level", " 00 % ", vec![r#"grouped_light/g-living {"on":{"on":false}}"#]),
         ("r-bed", "on", "", vec![r#"smart_scene/a-bed {"recall":{"action":"activate"}}"#]),
         ("r-kitchen", "smart:a-day", "", vec![r#"smart_scene/a-day {"recall":{"action":"activate"}}"#]),
         ("r-living", "scene:s-read", "", vec![r#"scene/s-read {"recall":{"action":"active"}}"#]),
@@ -190,21 +191,144 @@ fn typed_numbers() {
     let (fakes, (_, server)) = (fakes(), Bridge::start());
     let mut menu = start(&fakes, &address(&server));
     room(&mut menu, "r-living");
-    // `10` is also in the names of two rows
+    // What Enter will do comes first, although `10` is also in the names of other rows
+    menu.query("10");
+    let found = rows(&mut menu);
+    assert_eq!((found[0].title.as_str(), ids(&found)), ("Set brightness to 10%", vec!["level", "up", "down", "scene:s-read"]));
+    menu.query(" 250");
+    assert_eq!(rows(&mut menu)[0].title, "Set brightness to 100%");
+    menu.query("0%");
+    assert_eq!(rows(&mut menu)[0].title, "Turn lights off");
     for (typed, level) in [("10", 10), ("007", 7), (" 45 % ", 45), ("250", 100), ("2,5", 3), ("0.2", 1), ("99999999999999999999999", 100)] {
-        menu.act("", "level", typed);
+        // Before the row for it is there
+        menu.act("off", "", typed);
         let (view, rows) = page(&mut menu);
         assert_eq!((view.status, view.query.as_deref(), view.select), (Some(format!("living room · {level}%")), Some(""), None));
         assert_eq!((hint(&rows, "light:l-shelf"), hint(&rows, "light:l-plug")), (format!("{level}%").as_str(), "On"));
     }
-    menu.act("", "level", "-3");
-    assert_eq!(error(&mut menu), "The brightness goes from 0 to 100%");
-    for typed in ["sauna", "%", "1e1"] {
-        menu.act("", "level", typed);
-        menu.until("an empty field", |message| matches!(message, ToShell::View(view) if view.query.as_deref() == Some("") && !view.busy));
-    }
+    // It is not a number in a row that was chosen
+    menu.act("scene:s-read", "", "10");
+    close(&mut menu);
     menu.end();
-    assert_eq!(puts(&server).last().unwrap(), r#"grouped_light/g-living {"dimming":{"brightness":100},"on":{"on":true}}"#);
+    assert_eq!(puts(&server).last().unwrap(), r#"scene/s-read {"recall":{"action":"active"}}"#);
+}
+
+#[test]
+fn a_sign_is_more_or_less() {
+    for (typed, id, level) in [("+10", "up", 55), ("+10%", "up", 55), (" -10 ", "down", 35), ("-10%", "down", 35), ("−10", "down", 35)] {
+        let (fakes, (_, server)) = (fakes(), Bridge::start());
+        let mut menu = start(&fakes, &address(&server));
+        room(&mut menu, "r-living");
+        menu.query(typed);
+        assert_eq!(ids(&rows(&mut menu)), [id]);
+        menu.act(id, "", typed);
+        let (view, rows) = page(&mut menu);
+        assert_eq!((view.status, view.query.as_deref(), view.select.as_deref(), rows.len()), (Some(format!("living room · {level}%")), Some(""), Some(id), 8));
+        menu.end();
+        assert_eq!(puts(&server), [format!(r#"grouped_light/g-living {{"dimming":{{"brightness":{level}}},"on":{{"on":true}}}}"#)]);
+    }
+}
+
+#[test]
+fn only_whole_words_are_found() {
+    let (fakes, (_, server)) = (fakes(), Bridge::start());
+    let mut menu = start(&fakes, &address(&server));
+    room(&mut menu, "r-bed");
+    // `Turn lights on` has all of these letters in this order
+    menu.query("NIGHT");
+    assert_eq!(ids(&rows(&mut menu)), ["scene:s-night"]);
+    for none in ["nosuch", "tlo", "-3", "1e1", "+5", "night zebra"] {
+        menu.query(none);
+        assert!(rows(&mut menu).is_empty(), "{none}");
+        // Enter with a row of before
+        menu.act("on", "", none);
+    }
+    // Nothing says that Enter would do something
+    menu.back();
+    let (view, _) = page(&mut menu);
+    assert_eq!((view.id.as_str(), view.empty.as_deref()), ("main", Some("No room with this name")));
+    menu.pick("room:r-bed");
+    let (view, all) = page(&mut menu);
+    assert_eq!((view.other, view.empty.as_deref()), (None, Some("No scene or light with this name")));
+    // The same for Enter before the rows for the last key: neither the light nor the first row of all
+    assert_eq!(all[0].id, "on");
+    menu.act("on", "", "night");
+    close(&mut menu);
+    menu.end();
+    assert_eq!(puts(&server), [r#"scene/s-night {"recall":{"action":"active"}}"#]);
+}
+
+#[test]
+fn rooms_are_found_and_the_text_is_there_again() {
+    let (fakes, (bridge, server)) = (fakes(), Bridge::start());
+    bridge.delays(200);
+    let mut menu = start(&fakes, &address(&server));
+    // Typed before the rooms are there. Nothing may empty the field
+    assert_eq!(page(&mut menu).0.query, None);
+    menu.query("relax room");
+    let (view, found) = home(&mut menu);
+    assert_eq!((view.query, ids(&found)), (None, vec!["room:r-living"]));
+    menu.query("lights OFF");
+    assert_eq!(ids(&rows(&mut menu)), ["every"]);
+    // `Unnamed Room` and `Every room` have the letters of it
+    menu.query("rom");
+    assert!(rows(&mut menu).is_empty());
+    menu.query("room e");
+    assert_eq!(ids(&rows(&mut menu)), ["room:r-bed", "room:r-living", "room:r-hall", "every"]);
+    menu.act("room:r-hall", "", "room e");
+    let (view, found) = page(&mut menu);
+    assert_eq!((view.query.as_deref(), found.len()), (Some(""), 3));
+    // The shell brings back the text of the page without a word
+    menu.back();
+    let (view, found) = page(&mut menu);
+    assert_eq!((view.query.as_deref(), view.select.as_deref()), (Some("room e"), Some("room:r-hall")));
+    assert_eq!(ids(&found), ["room:r-bed", "room:r-living", "room:r-hall", "every"]);
+    // A second Enter for the page of before must not switch anything
+    menu.pick("room:r-living");
+    menu.pick("room:r-living");
+    page(&mut menu);
+    assert_eq!(menu.next(Duration::from_millis(50)), None);
+    menu.end();
+    assert!(puts(&server).is_empty());
+}
+
+#[test]
+fn a_search_stays_while_the_bridge_answers() {
+    let (fakes, (bridge, server)) = (fakes(), Bridge::start());
+    let mut menu = start(&fakes, &address(&server));
+    room(&mut menu, "r-living");
+    menu.pick("light:l-plug");
+    page(&mut menu);
+    menu.query("shelf");
+    assert_eq!(ids(&rows(&mut menu)), ["light:l-shelf"]);
+    // The answer for the change, and what is read again after it
+    bridge.home.lock().unwrap()["light"].as_array_mut().unwrap().iter_mut().find(|light| light["id"] == "l-shelf").unwrap()["dimming"]["brightness"] = 77.into();
+    menu.until("what was read again", |message| matches!(message, ToShell::Set(rows) if { assert_eq!(ids(rows), ["light:l-shelf"]); hint(rows, "light:l-shelf") == "77%" }));
+    menu.end();
+}
+
+#[test]
+fn long_names_do_not_make_the_window_wider() {
+    let (fakes, (bridge, server)) = (fakes(), Bridge::start());
+    let name = "A room with a name that nobody would ever say as a whole";
+    bridge.home.lock().unwrap()["room"].as_array_mut().unwrap().iter_mut().for_each(|room| room["metadata"]["name"] = name.into());
+    bridge.breaks(&["grouped_light/g-living", "grouped_light/g-kitchen"]);
+    let mut menu = start(&fakes, &address(&server));
+    let (view, rows) = room(&mut menu, "r-living");
+    // The brightness is still there
+    assert_eq!((view.status.as_deref(), rows.len()), (Some("A room with a name that n… · 45%"), 8));
+    menu.back();
+    page(&mut menu);
+    menu.pick("every");
+    let said = error(&mut menu);
+    assert!(said.starts_with("Failed to turn off A room") && said.ends_with('…') && said.chars().count() == 80, "{said}");
+    // A notification has room for all of it
+    bridge.delays(300);
+    menu.until("one more try is possible", |message| matches!(message, ToShell::Set(rows) if rows.last().unwrap().state == [State::Quiet]));
+    menu.pick("every");
+    menu.closed(Reason::Cancelled);
+    menu.end();
+    assert_eq!(fakes.wait("notify", 1)[0].args.last().unwrap(), &format!("Failed to turn off {name}, {name}"));
 }
 
 #[test]
@@ -238,7 +362,7 @@ fn what_the_bridge_refuses_is_taken_back() {
     let mut menu = start(&fakes, &address(&server));
     room(&mut menu, "r-living");
     for (id, query, expected) in [
-        ("up", "", "Failed to adjust brightness"), ("", "80", "Failed to set brightness to 80%"), ("light:l-shelf", "", "Failed to switch the light"),
+        ("up", "", "Failed to adjust brightness"), ("level", "80", "Failed to set brightness to 80%"), ("light:l-shelf", "", "Failed to switch the light"),
         ("scene:s-read", "", "Failed to activate scene"), ("off", "", "Failed to turn room off"),
     ] {
         menu.act(id, "", query);
@@ -252,6 +376,7 @@ fn what_the_bridge_refuses_is_taken_back() {
     menu.until("the rooms", |message| matches!(message, ToShell::Set(rows) if rows[0].id == "room:r-bed"));
     // A room without lights
     menu.pick("room:r-hall");
+    page(&mut menu);
     menu.pick("on");
     assert_eq!(error(&mut menu), "Failed to turn room on");
     assert!(fakes.calls("notify").is_empty());

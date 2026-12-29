@@ -20,6 +20,7 @@ in {
       // {
         view = {
           id = "main";
+          input = "query";
           placeholder = "Select a Room…";
           icon.name = "light-on";
           busy = true;
