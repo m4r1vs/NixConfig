@@ -38,12 +38,15 @@
   ];
   # On Linux, a script mode opens its own view (helpers.rofiLayout)
   darwinTheme = theme: lib.optionalString host.isDarwin " -theme-str ${lib.escapeShellArg theme}";
+  # rofi hands text that matches nothing to the first mode, and drun would run it as a
+  # command, so an empty mode takes it
+  noMatchMode = lib.optionalString (!host.isDarwin) "none:${pkgs.coreutils}/bin/true,";
   search =
     if host.isDarwin
-    then ''${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi search:${scripts.rofi-search},drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"''
+    then ''${pkgs.rofi}/bin/rofi -theme-str "entry {placeholder: \"Launch a Program...\";padding: 10 10 0 4;}" -combi-modi ${noMatchMode}drun -show combi -drun-display-format "{name} [<span weight='regular' size='small'> {generic}</span>]"''
     else ''
       ${helpers.rofiView "launcher"}
-      ${pkgs.rofi}/bin/rofi "''${rofi_view[@]}" -combi-modi search:${scripts.rofi-search},drun -show combi -eh 2 \
+      ${pkgs.rofi}/bin/rofi "''${rofi_view[@]}" -combi-modi ${noMatchMode}drun -show combi -eh 2 \
         -combi-display-format "{text}" \
         -drun-display-format "{name}[&#10;<span size='12pt' weight='regular' alpha='75%'>{generic}</span>]"
     '';
