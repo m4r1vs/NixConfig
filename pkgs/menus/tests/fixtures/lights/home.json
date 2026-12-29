@@ -1,0 +1,33 @@
+{
+  "room": [
+    {"id": "r-living", "type": "room", "metadata": {"name": "living room", "archetype": "living_room"}, "children": [{"rid": "d-1", "rtype": "device"}, {"rid": "d-2", "rtype": "device"}, {"rid": "d-3", "rtype": "device"}], "services": [{"rid": "g-living", "rtype": "grouped_light"}]},
+    {"id": "r-kitchen", "type": "room", "metadata": {"name": "Kitchen", "archetype": "kitchen"}, "children": [{"rid": "d-4", "rtype": "device"}], "services": [{"rid": "x-1", "rtype": "motion"}, {"rid": "g-kitchen", "rtype": "grouped_light"}]},
+    {"id": "r-bed", "type": "room", "metadata": {"name": "Bedroom", "archetype": "bedroom"}, "children": [{"rid": "d-5", "rtype": "device"}], "services": [{"rid": "g-bed", "rtype": "grouped_light"}]},
+    {"id": "r-hall", "type": "room", "metadata": {"archetype": "hallway"}, "children": [{"rid": "d-6", "rtype": "device"}], "services": []}
+  ],
+  "grouped_light": [
+    {"id": "g-all", "owner": {"rid": "home", "rtype": "bridge_home"}, "on": {"on": true}},
+    {"id": "g-living", "owner": {"rid": "r-living", "rtype": "room"}, "on": {"on": true}, "dimming": {"brightness": 45.06}},
+    {"id": "g-kitchen", "owner": {"rid": "r-kitchen", "rtype": "room"}, "on": {"on": true}, "dimming": {"brightness": 100.0}},
+    {"id": "g-bed", "owner": {"rid": "r-bed", "rtype": "room"}, "on": {"on": false}, "dimming": {"brightness": 0.0}}
+  ],
+  "light": [
+    {"id": "l-shelf", "owner": {"rid": "d-1", "rtype": "device"}, "metadata": {"name": "Shelf"}, "on": {"on": true}, "dimming": {"brightness": 60.4}},
+    {"id": "l-ceiling", "owner": {"rid": "d-2", "rtype": "device"}, "metadata": {"name": "ceiling"}, "on": {"on": true}, "dimming": {"brightness": 29.7}},
+    {"id": "l-plug", "owner": {"rid": "d-3", "rtype": "device"}, "metadata": {"name": "Plug"}, "on": {"on": true}},
+    {"id": "l-stove", "owner": {"rid": "d-4", "rtype": "device"}, "metadata": {"name": "Stove"}, "on": {"on": true}, "dimming": {"brightness": 100.0}},
+    {"id": "l-bed", "owner": {"rid": "d-5", "rtype": "device"}, "metadata": {"name": "Bedside"}, "on": {"on": false}, "dimming": {"brightness": 80.0}},
+    {"id": "l-other", "owner": {"rid": "d-99", "rtype": "device"}, "metadata": {"name": "In no room"}, "on": {"on": true}}
+  ],
+  "scene": [
+    {"id": "s-relax", "metadata": {"name": "Relax"}, "group": {"rid": "r-living", "rtype": "room"}, "status": {"active": "static"}},
+    {"id": "s-read", "metadata": {"name": "read 10"}, "group": {"rid": "r-living", "rtype": "room"}, "status": {"active": "inactive"}},
+    {"id": "s-bright", "metadata": {"name": "Bright"}, "group": {"rid": "r-kitchen", "rtype": "room"}, "status": {"active": "inactive"}},
+    {"id": "s-night", "metadata": {"name": "Nightlight"}, "group": {"rid": "r-bed", "rtype": "room"}, "status": {"active": "static"}},
+    {"id": "s-zone", "metadata": {"name": "Of a zone"}, "group": {"rid": "z-1", "rtype": "zone"}, "status": {"active": "static"}}
+  ],
+  "smart_scene": [
+    {"id": "a-day", "metadata": {"name": "Natural light"}, "group": {"rid": "r-kitchen", "rtype": "room"}, "state": "active"},
+    {"id": "a-bed", "metadata": {}, "group": {"rid": "r-bed", "rtype": "room"}, "state": {"status": "inactive"}}
+  ]
+}
