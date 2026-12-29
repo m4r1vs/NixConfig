@@ -259,6 +259,12 @@ fn computer_does_not_answer() {
     assert_eq!(error(&mut menu), "Could not ask Computer: The daemon is not running");
     assert!(begin.elapsed() > Duration::from_millis(150));
     assert!(fakes.calls("copy").is_empty() && fakes.calls("notify").is_empty() && fakes.calls("waybar").is_empty());
+    // A long reason stays in one line of the window
+    fakes.answer("hey-computer", "ask", Answer { code: 1, err: "busy ".repeat(30), ..Default::default() });
+    menu.pick("review");
+    let said = error(&mut menu);
+    assert!(said.starts_with("Could not ask Computer: busy busy") && said.ends_with('…') && said.chars().count() == 80, "{said}");
+    fakes.answer("hey-computer", "ask", Answer { code: 1, err: "The daemon is not running\n".into(), wait: 0.2, ..Default::default() });
     // The same with the window gone
     menu.pick("review");
     menu.closed(Reason::Cancelled);

@@ -198,7 +198,7 @@ impl Gitlab {
         if busy { return }
         self.shell.view(page(false));
         if let Some(problem) = problem {
-            self.shell.error(if none { problem.text().into() } else { format!("Some merge requests are missing: {}", problem.text()) });
+            self.shell.error(cut(&if none { problem.text().into() } else { format!("Some merge requests are missing: {}", problem.text()) }, 80));
         }
     }
 
@@ -279,7 +279,8 @@ impl Gitlab {
         };
         if self.shell.is_closed() { return notify(&failed) }
         if let Some(mr) = self.shown() { self.actions(mr, false) }
-        self.shell.error(failed);
+        // One line, a longer one would make the window wider
+        self.shell.error(cut(&failed, 80));
     }
 }
 
