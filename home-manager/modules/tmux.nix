@@ -68,7 +68,11 @@ with lib; let
       else ''
         HEY_COMPUTER_ATTACH_FILE="''${tmp}"$'\n' \
           HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about tmux pane…" \
-          ${scripts.menu} --wait ask
+          ${scripts.menu} --wait ask || {
+            # 1: closed without asking. tmux shows any code but 0 over the pane
+            rc=$?
+            [ "$rc" -eq 1 ] || exit "$rc"
+          }
       ''
     }
   '';

@@ -136,12 +136,13 @@ in {
         ''}
           ${lib.optionalString hasAirdrop ''
           airdrop)
-            ${scripts.rofi-airdrop}
+            # Its command opens the menu of the shell, see scripts.menu
+            MENU_FALLBACK=airdrop ${scripts.rofi-airdrop}
             ;;
         ''}
           ${lib.optionalString hasRemarkable ''
           remarkable)
-            ${scripts.rofi-remarkable}
+            ${lib.optionalString (!host.isDarwin) "MENU_FALLBACK=remarkable "}${scripts.rofi-remarkable}
             ;;
         ''}
           ${lib.optionalString hasHeyComputerLinux ''
