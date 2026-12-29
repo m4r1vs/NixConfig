@@ -147,9 +147,13 @@ class TestUrlPrompt(unittest.TestCase):
         shell = {"REMARKABLE_PICK": "/bin/wayland-shell"}
         url, cmd, rows = self.ask(shell, stdout='{"text":"https://example.org/a"}\n')
         self.assertEqual(cmd, ["/bin/wayland-shell", "pick", "--json", "--other", "Send this URL", "--icon", "link", "--placeholder", "https://…"])
-        self.assertEqual((url, rows), ("https://example.org/a", ""))
+        self.assertEqual(url, "https://example.org/a")
+        [view] = [json.loads(line)["view"] for line in rows.splitlines()]
+        self.assertEqual((view["id"], view["text"]), ("pick", "No page is open in the browser • The article becomes a PDF"))
         url, _cmd, rows = self.ask(shell, "https://example.org/a", stdout='{"id":"https://example.org/a"}\n')
-        self.assertEqual((url, json.loads(rows)["row"]["id"]), ("https://example.org/a", "https://example.org/a"))
+        view, row = map(json.loads, rows.splitlines())
+        self.assertIn("From the clipboard", view["view"]["text"])
+        self.assertEqual((url, row["row"]["id"]), ("https://example.org/a", "https://example.org/a"))
         self.assertEqual(self.ask(shell, stdout='{"text":" example.org/b "}\n')[0], "https://example.org/b")
         self.assertEqual(self.ask(shell, stdout='{"text":"foo"}\n')[0], "foo")
         self.assertIsNone(self.ask(shell, returncode=1, stdout="")[0])

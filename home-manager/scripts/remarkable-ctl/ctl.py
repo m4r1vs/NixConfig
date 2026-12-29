@@ -515,9 +515,19 @@ def prompt_url_rofi(suggested_url: Optional[str] = None) -> Optional[str]:
 
 def _pick_url(program: str, suggested_url: Optional[str]) -> Optional[str]:
     cmd = [program, "pick", "--json", "--other", "Send this URL", "--icon", "link", "--placeholder", "https://…"]
-    rows = json.dumps({"row": {"id": suggested_url, "title": suggested_url, "icon": {"name": "link"}}}) + "\n" if suggested_url else ""
+    # `pick` has no option for a line above the rows, but takes the page as a message
+    note = "From the clipboard, or type another one" if suggested_url else "The article becomes a PDF"
+    messages: List[Dict[str, Any]] = [{"view": {
+        "id": "pick",
+        "placeholder": "https://…",
+        "icon": {"name": "link"},
+        "other": {"id": "other", "label": "Send this URL", "when": "always"},
+        "text": f"No page is open in the browser • {note}",
+    }}]
+    if suggested_url:
+        messages.append({"row": {"id": suggested_url, "title": suggested_url, "icon": {"name": "link"}}})
     try:
-        res = subprocess.run(cmd, input=rows, capture_output=True, text=True, check=False)
+        res = subprocess.run(cmd, input="".join(json.dumps(m) + "\n" for m in messages), capture_output=True, text=True, check=False)
         chosen = json.loads(res.stdout) if res.returncode == 0 else None
     except (OSError, ValueError):
         res = chosen = None
