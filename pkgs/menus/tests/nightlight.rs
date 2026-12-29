@@ -1,6 +1,6 @@
 #![cfg(feature = "nightlight")]
 use menus::{common::test::{Answer, Fakes, Menu, fakes}, nightlight::*};
-use wayland_shell_protocol::{Input, Reason, Row, State, ToShell, View};
+use wayland_shell_protocol::{Input, Reason, Row, State, ToShell, View, When};
 
 const MANUAL: &str = "manual 4200 85 3800 100 -12.4 Night\n";
 fn start(fakes: &Fakes) -> Menu {
@@ -18,7 +18,10 @@ fn the_rows_are_there_before_the_values() {
     fakes.answer("nightlight", "status", Answer { out: MANUAL.into(), wait: 0.3, ..Default::default() });
     let mut menu = start(&fakes);
     let view = menu.find("the page", |m| match m { ToShell::View(view) => Some(*view), _ => None });
-    assert_eq!((view.input, view.columns, view.placeholder.as_deref(), view.other), (Input::Query, 2, Some("Preset, Kelvin or %…"), None));
+    assert_eq!((view.input, view.columns, view.placeholder.as_deref()), (Input::Query, 2, Some("Preset, Kelvin or %…")));
+    // Without it the shell sends no Enter while there is no row, also not one that comes before the rows for a new text
+    let other = view.other.unwrap();
+    assert_eq!((other.when, Some(other.label)), (When::Nomatch, view.empty));
     let rows = menu.find("the rows", |m| match m { ToShell::Rows(rows) => Some(rows), _ => None });
     let seen: Vec<_> = rows.iter().map(|r| (r.id.as_str(), r.title.as_str(), r.hint.as_deref().unwrap_or("-"), r.icon.as_ref().unwrap().name.as_deref().unwrap())).collect();
     assert_eq!(seen, [
@@ -82,6 +85,23 @@ fn it_searches_itself() {
     assert_eq!((rows.len(), rows[0].hint.as_deref(), rows[3].state.as_slice()), (10, Some("3800K"), [State::Active].as_slice()));
     menu.end();
     assert!(runs(&fakes).is_empty());
+}
+
+#[test]
+fn enter_can_come_before_the_rows_for_a_new_text() {
+    for (typed, wanted) in [("85", "gamma 85"), ("3400K", "set 3400"), ("wa", "set 4200")] {
+        let fakes = fakes();
+        fakes.answer("nightlight", "status", MANUAL);
+        let mut menu = start(&fakes);
+        menu.query("frost");
+        assert!(set(&mut menu).is_empty());
+        // Nothing for `frost`, and it does not keep the next one from working
+        menu.act("", "none", "frost");
+        menu.act("", "none", typed);
+        closes(&mut menu);
+        menu.end();
+        assert_eq!(runs(&fakes), [wanted], "{typed}");
+    }
 }
 
 #[test]

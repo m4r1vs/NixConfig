@@ -47,6 +47,7 @@ const RUN: u64 = 1;
 /// It waits 3 s for hyprsunset by itself
 const LIMIT: Duration = Duration::from_secs(15);
 const FAILED: &str = "Night Light is not running";
+const HELP: &str = "Type a preset, a temperature like 3400 K or a brightness like 85 %";
 
 /// One line of `nightlight status`
 #[derive(Clone, Debug, PartialEq)]
@@ -95,7 +96,10 @@ impl Page {
         });
         View {
             id: "main".into(), columns: 2, input: Input::Query, sort: Sort::None, placeholder: Some("Preset, Kelvin or %…".into()), icon: Icon::name("evening"),
-            empty: Some("Type a preset, a temperature like 3400 K or a brightness like 85 %".into()), status, busy: self.asking || self.running.is_some(), ..Default::default()
+            empty: Some(HELP.into()), status, busy: self.asking || self.running.is_some(),
+            // Without it the shell sends no Enter while there is no row. After a text without any, that is until the
+            // rows for the next one are there, and Enter can be faster
+            other: Some(Other::new("none", HELP, When::Nomatch)), ..Default::default()
         }
     }
     fn row(&self, (icon, title, act): (&str, &str, Act)) -> Row {

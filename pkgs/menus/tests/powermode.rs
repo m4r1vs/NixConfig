@@ -1,7 +1,7 @@
 #![cfg(feature = "powermode")]
 use menus::{common::test::{Answer, Fakes, Menu, fakes}, powermode::*};
 use std::{fs, time::Duration};
-use wayland_shell_protocol::{Reason, Row, State, ToShell, View};
+use wayland_shell_protocol::{Reason, Row, State, ToShell, View, When};
 
 fn start(fakes: &Fakes) -> Menu {
     let supplies = fakes.dir().join("supplies");
@@ -57,6 +57,20 @@ fn each_mode_is_set_by_its_own_word() {
         assert_eq!(runs(&fakes), [wanted]);
         assert!(fakes.calls("notify").is_empty());
     }
+}
+
+#[test]
+fn text_without_a_tile_says_so_and_does_nothing() {
+    let fakes = fakes();
+    fakes.answer("powermode", "query", "balanced");
+    let mut menu = start(&fakes);
+    let other = idle(&mut menu).other.unwrap();
+    assert_eq!((other.when, other.label.as_str()), (When::Nomatch, "No power mode with this name"));
+    set(&mut menu);
+    menu.act("", &other.id, "xyzß");
+    menu.act("", &other.id, "current");
+    menu.end();
+    assert!(runs(&fakes).is_empty());
 }
 
 #[test]

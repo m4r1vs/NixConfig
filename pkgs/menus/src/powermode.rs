@@ -42,7 +42,9 @@ impl Page {
         let status = match (&self.asked, &self.battery) { (Some(Err(_)), _) => Some("Power profiles are not available".into()), (_, battery) => battery.as_ref().map(|(text, _)| text.clone()) };
         View {
             id: "main".into(), layout: Layout::Tiles, columns: 4, search: Search::Title, placeholder: Some("Power Mode…".into()), status,
-            icon: Icon::name(self.battery.as_ref().map_or("battery", |(_, icon)| icon)), busy: self.asked.is_none() || self.running.is_some(), ..Default::default()
+            icon: Icon::name(self.battery.as_ref().map_or("battery", |(_, icon)| icon)), busy: self.asked.is_none() || self.running.is_some(),
+            // Only to say it
+            other: Some(Other::new("none", "No power mode with this name", When::Nomatch)), ..Default::default()
         }
     }
     fn current(&self) -> Option<usize> { self.asked.as_ref()?.as_ref().ok().copied()? }
