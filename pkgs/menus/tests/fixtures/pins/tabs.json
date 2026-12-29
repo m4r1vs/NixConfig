@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "browsers": [{"browser": "zen", "browserName": "Zen", "ok": true}, {"browser": "helium", "browserName": "Helium", "ok": true}],
+  "count": 6,
+  "tabs": [
+    {"id": 12, "windowId": 1, "browser": "zen", "label": "Pull requests · example/garden", "customLabel": "GitHub Pull Requests", "title": "Pull requests", "url": "https://www.example.com/garden/pulls?state=open", "iconPath": "ICON", "active": true, "discarded": false, "isEssential": false, "spaceId": "s1", "spaceName": "Work", "isActiveSpace": true, "folderPath": "Folder", "orderIndex": 0},
+    {"id": 13, "windowId": 1, "browser": "zen", "label": "Inbox\n  (3)", "customLabel": null, "url": "https://mail.example.org/inbox/", "iconPath": "/nowhere/icon.png", "active": false, "discarded": true, "isEssential": true, "spaceName": "Pinned"},
+    {"id": 14, "windowId": 1, "browser": "zen", "label": "Calendar", "url": "https://calendar.example.org/week#today", "isEssential": true},
+    {"id": 15, "windowId": 1, "browser": "zen", "label": "", "url": "", "spaceName": "Home"},
+    {"id": "9", "windowId": 4, "browser": "helium", "label": "Recipes", "url": "https://recipes.example.net/search?q=soup", "spaceName": "Pinned"},
+    {"id": 7, "label": "From somewhere", "url": "http://plain.example.net"},
+    "not a tab"
+  ]
+}
