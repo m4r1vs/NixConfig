@@ -307,7 +307,7 @@ impl Lights {
                 let rows = room.rows();
                 let view = View {
                     id: format!("room:{id}"), parent: Some("main".into()), placeholder: Some("Action or Brightness %…".into()), status: Some(format!("{} · {}", room.name, room.value())),
-                    other: Some(Other { icon: Icon::name("brighter"), ..Other::new("level", "Brightness from 0 to 100%", When::Number) }), ..view
+                    other: Some(Other { icon: Icon::name("brighter"), ..Other::new("level", "Set brightness", When::Number) }), ..view
                 };
                 self.show(view, rows);
             }
