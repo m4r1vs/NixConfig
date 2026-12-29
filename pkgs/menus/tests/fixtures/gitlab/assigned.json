@@ -1,0 +1,5 @@
+[
+  {"iid": 9, "project_id": 41, "title": "Show prices in the cart", "web_url": "https://git.example/acme/acme-shop/-/merge_requests/9", "source_branch": "cart-prices", "target_branch": "main", "sha": "aaa111", "draft": false, "references": {"full": "acme/acme-shop!9"}, "author": {"username": "robin"}},
+  {"iid": 10, "project_id": 41, "title": "Fix\tthe\nlogin & <b>logout</b>", "web_url": "https://git.example/acme/acme-shop/-/merge_requests/10", "source_branch": "fix/login", "target_branch": "main", "sha": "bbb222", "draft": false, "references": {"full": "acme/acme-shop!10"}, "author": {"username": "sam"}},
+  {"iid": 3, "project_id": 42, "title": "Try another font", "web_url": "https://git.example/acme/very-long-project-name/-/merge_requests/3", "source_branch": "font", "target_branch": "main", "sha": "ccc333", "work_in_progress": true, "references": {"full": "acme/very-long-project-name!3"}, "author": {"username": "sam"}}
+]
