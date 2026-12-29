@@ -1,11 +1,11 @@
 /*
 One-click false-positive recovery for npu-dictate "Hey Puter" wake word detection
-(launched from Rofi drun via the "Finetune Wake Word Model after false positive"
+(launched from the search via the "Finetune Wake Word Model after false positive"
 XDG desktop entry).
 
 Automatically ingests all unconsumed dropped/cancelled trigger clips from
 $XDG_RUNTIME_DIR/npu-dictate/recent-triggers/ into enroll/negatives/ (never
-touching real "asked" turns, or falling back to an interactive Rofi clip picker
+touching real "asked" turns, or asking which clip it was in a window of our shell
 when only "asked"/"followup" clips exist), warm-finetunes the hey_puter
 HybridWakeHead without overwriting voiceprint.json, reloads the live daemon,
 re-encrypts secrets/npu-dictate-hey-puter.onnx.age via agenix, and commits it.
@@ -24,13 +24,46 @@ re-encrypts secrets/npu-dictate-hey-puter.onnx.age via agenix, and commits it.
   wakeEnabled = (!host.isDarwin) && (hmCfg.programs.configured.npu-dictate.wake.enable or false);
   npuDictate = lib.optionalString wakeEnabled (lib.getExe hmCfg.programs.npu-dictate.package);
 in {
+  # wakeword-pick-clip CLIP…: which one was the false alarm? Prints its number,
+  # from 0. Exits with 1 if none was chosen, and with 2 if no window could open
+  wakeword-pick-clip = helpers.mkScript {
+    name = "wakeword-pick-clip";
+    runtimeInputs = [pkgs.coreutils pkgs.jq];
+    text = ''
+      rows=""
+      number=0
+      for wav in "$@"; do
+        stem="$(basename "$wav" .wav)"
+        # Without readable JSON next to the clip its name has to do
+        row="$(jq -c --arg id "$number" --arg stem "$stem" '
+          def line: gsub("[[:cntrl:]]+"; " ");
+          {row: {
+            id: $id,
+            title: (.transcript // "(no transcript)" | line | if . == "" then $stem else . end),
+            subtitle: ([
+              (if .ts_ms then .ts_ms / 1000 | floor | strflocaltime("%H:%M:%S") else empty end),
+              (.outcome // "unknown"),
+              "\(.head // "wake") \(if .wake_score then .wake_score * 100 | round / 100 else "?" end)"
+            ] | join(" · ") | line),
+            icon: {name: "voice"}
+          }}
+        ' "''${wav%.wav}.json" 2>/dev/null || true)"
+        [ -n "$row" ] ||
+          row="$(jq -cn --arg id "$number" --arg stem "$stem" '{row: {id: $id, title: $stem, icon: {name: "voice"}}}')"
+        rows+="$row"$'\n'
+        number=$((number + 1))
+      done
+      printf '%s' "$rows" |
+        ${lib.optionalString wakeEnabled "${hmCfg.programs.wayland-shell.package}/bin/"}wayland-shell pick --placeholder "Which one was a false alarm?" --icon voice
+    '';
+  };
+
   wakeword-finetune-fp = helpers.mkScript {
     name = "wakeword-finetune-fp";
     runtimeInputs = [
       pkgs.coreutils
       pkgs.git
       pkgs.jq
-      pkgs.rofi
       pkgs.util-linux
     ];
     text =
@@ -40,8 +73,6 @@ in {
         exit 1
       ''
       else ''
-        ${helpers.rofiRows}
-
         runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}"
         recent_dir="$runtime_dir/npu-dictate/recent-triggers"
         data_dir="''${XDG_DATA_HOME:-$HOME/.local/share}/npu-dictate"
@@ -131,26 +162,13 @@ in {
           for (( idx = ''${#ambiguous_clips[@]} - 1; idx >= 0; idx-- )); do
             newest+=("''${ambiguous_clips[$idx]}")
           done
-          ${helpers.rofiView "wakeword"}
-          choice="$(
-            for f in "''${newest[@]}"; do
-              stem="$(basename "$f" .wav)"
-              about=("$stem" "")
-              if [ -f "$recent_dir/$stem.json" ]; then
-                mapfile -t about < <(jq -r '
-                  (.transcript // "(no transcript)" | gsub("[[:cntrl:]]+"; " ")),
-                  ([
-                    (if .ts_ms then .ts_ms / 1000 | floor | strflocaltime("%H:%M:%S") else empty end),
-                    (.outcome // "unknown"),
-                    "\(.head // "wake") \(if .wake_score then .wake_score * 100 | round / 100 else "?" end)"
-                  ] | join(" · "))
-                ' "$recent_dir/$stem.json" 2>/dev/null || true)
-              fi
-              rofi_row voice "''${about[0]:-$stem}" "''${about[1]:-}"
-            done | rofi -dmenu -i -no-custom -format i "''${rofi_view[@]}" || true
-          )"
-          if ! [[ "$choice" =~ ^[0-9]+$ ]]; then
-            exit 0
+          rc=0
+          choice="$(${scripts.wakeword-pick-clip} "''${newest[@]}")" || rc=$?
+          # 1 is Esc
+          [ "$rc" -ne 1 ] || exit 0
+          if ! [[ "$rc" -eq 0 && "$choice" =~ ^[0-9]+$ ]]; then
+            notify_error "Could not open the menu"
+            exit 1
           fi
           selected_fps=("''${newest[$choice]}")
         else

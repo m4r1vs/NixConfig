@@ -26,9 +26,9 @@ Always-on wakeword detection (`Hey 'Puter`) runs inside `npu-dictate` and dispat
 
 `npu-dictate` archives the last 12 trigger clips (with full **2.50 s** pre-roll context, including dismissed/cancelled overlays) in `$XDG_RUNTIME_DIR/npu-dictate/recent-triggers/` (`0600`, wiped on reboot).
 
-1. Open Rofi (`SUPER + Space`) and run **"Finetune Wakeword Model after false-positive"**.
+1. Open the search (`SUPER + Space`) and run **"Finetune Wake Word Model after false positive"**.
 2. `wakeword-finetune-fp` automatically:
-   - Moves all unconsumed `dropped` / `cancelled` / `followup_dropped` clips into `~/.local/share/npu-dictate/enroll/negatives/fp_<ts>_<head>.wav` (never auto-ingesting real `"asked"` turns; if only `"asked"` / `"followup"` clips exist, opens a Rofi picker so you explicitly select the false-positive clip).
+   - Moves all unconsumed `dropped` / `cancelled` / `followup_dropped` clips into `~/.local/share/npu-dictate/enroll/negatives/fp_<ts>_<head>.wav` (never auto-ingesting real `"asked"` turns; if only `"asked"` / `"followup"` clips exist, a window asks which of them was the false alarm).
    - Warm-finetunes `hey_puter.onnx` via `npu-dictate wake enroll --finetune-only --heads-only --mode auto` (~6–10 s, leaving `voiceprint.json` untouched) and reloads the running daemon.
    - Re-encrypts `secrets/npu-dictate-hey-puter.onnx.age` via `publish-wakeword-secrets --models` and commits it cleanly to `NixConfig`.
 3. Push `NixConfig` (`git push origin main`) when ready so other hosts receive the updated model on their next `rebuild`.
