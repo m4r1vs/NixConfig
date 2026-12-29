@@ -8,7 +8,6 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import shell_menu
 from testing import Shell
@@ -132,11 +131,6 @@ class HelperTests(unittest.TestCase):
         for typed in ["", "foo", "a b.c", "ftp://example.org", "file:///etc/hosts", "https://", "http://[", "mailto:me@example.org",
                       "me@example.org", "javascript:alert(1.2)", "--url.x y", ".", "https://a\nb"]:
             self.assertIsNone(shell_menu.web_address(typed), typed)
-
-    def test_tiles_that_the_shell_does_not_cut_off(self) -> None:
-        self.assertEqual(shell_menu.tiles(4), {"layout": "tiles", "columns": 3, "lines": 1})
-        with mock.patch.object(shell_menu, "TILE_LINES", 2):
-            self.assertEqual(shell_menu.tiles(4), {"layout": "tiles", "columns": 4, "lines": 2})
 
     def test_a_lock_is_for_one(self) -> None:
         with tempfile.TemporaryDirectory() as name:

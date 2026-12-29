@@ -18,17 +18,13 @@ import urllib.parse
 from pathlib import Path
 from typing import IO, Any, Callable, Dict, List, NamedTuple, Optional, Sequence
 
-# Of the title of a tile. The shell makes a tile with more as low as a row of text, and cuts off what is in it. When it
-# does not any more (`settle` in its picker.rs), this should be 2, as names of devices and documents are long
-TILE_LINES = 1
-
 
 class Answer(NamedTuple):
     """What happened next.
 
     `pick` has the row, its action and the typed text, which is all there is if
     it was no row. `submit` has the text of a field, `query` what was typed so far
-if the `input` of the page is `query`, `back` nothing, and after
+    if the `input` of the page is `query`, `back` nothing, and after
     `closed` there is no window any more. `news` is from a thread of our own:
     the `id` it was given and its value, see `Menu.job`.
     """
@@ -237,8 +233,8 @@ def row(name: str, title: str, icon: str, **more: Any) -> Dict[str, Any]:
 
 
 def tiles(columns: int) -> Dict[str, Any]:
-    """The part of a view that says so. With one line for the title there are fewer, or too many would look the same."""
-    return {"layout": "tiles", "columns": columns if TILE_LINES > 1 else min(columns, 3), "lines": TILE_LINES}
+    """The part of a view that says so. Names of devices and documents are long, so a title has two lines."""
+    return {"layout": "tiles", "columns": columns, "lines": 2}
 
 
 def web_address(text: str) -> Optional[str]:
