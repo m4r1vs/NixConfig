@@ -41,6 +41,7 @@ in {
       # Include all ARD regional broadcasters, 3sat, ZDF sub-channels, PHOENIX & Funk
       # because MediathekViewWeb deduplicates cross-posted ARD/ZDF items onto one channel.
       CHANNELS = "ARD,ZDF,ARTE.DE,3Sat,NDR,WDR,BR,SWR,MDR,RBB,HR,SR,ONE,ARD-alpha,ZDFneo,ZDFinfo,PHOENIX,Funk.net";
+      MOVIE_TOPICS = "^(Filme|Filme in der ARD|Filme im Ersten|FilmMittwoch im Ersten|SommerKino im Ersten|Spielfilme?|Spielfilm-Highlights|Fernsehfilme?|Kinofilme?|Das kleine Fernsehspiel|ZDF-Fernsehfilm der Woche|Kulturdoku|Dokumentarfilme?|Dokus?)$";
       CACHE_TTL_MINUTES = "30";
       MAX_CONCURRENT_REQUESTS = "8";
     };
@@ -58,7 +59,7 @@ in {
 
   services.nginx = {
     appendHttpConfig = ''
-      limit_req_zone $binary_remote_addr zone=mediathek_api:10m rate=30r/m;
+      limit_req_zone $binary_remote_addr zone=mediathek_api:10m rate=30r/s;
     '';
 
     virtualHosts.${domain} = {
