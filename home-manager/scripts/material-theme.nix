@@ -167,6 +167,9 @@ in {
       jq -n --argjson dark "''${roles_json[dark]}" --argjson light "''${roles_json[light]}" '{$dark, $light}' >"$new"
       mv -f "$new" "$theme_dir/theme.json"
 
+      # The colors and shapes for rofi, which was here before wayland-shell
+      rm -rf -- "$theme_dir/rofi"
+
       mode=$(cat "$HOME/.theme/mode" 2>/dev/null || true)
       [ "$mode" = light ] || mode=dark
       ln -sfn "$mode" "$theme_dir/hyprlock/current"
