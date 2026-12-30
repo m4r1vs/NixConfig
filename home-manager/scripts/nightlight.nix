@@ -221,6 +221,11 @@ in {
             notify "Night Light · Manual" "''${next}K · ''${gamma}% gamma"
             ;;
           status)
+            # Else the values below would be numbers from the text of an error
+            if ! hyprctl hyprsunset temperature >/dev/null 2>&1; then
+              echo "nightlight: hyprsunset does not answer" >&2
+              exit 1
+            fi
             state=$(read_state)
             read -r mode _ _ <<<"$state"
             read -r s_temp s_gamma s_elev s_phase <<<"$(solar_target)"
