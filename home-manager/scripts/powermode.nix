@@ -141,7 +141,7 @@ in {
         # powerprofilesctl is a Python program that takes 0.1 s, and the menu has no tiles until then
         active_profile() {
           local answer
-          answer=$(busctl --system get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile) || return 1
+          answer=$(busctl --system get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile) || return 1
           # s "balanced"
           answer=''${answer#s \"}
           echo "''${answer%\"}"
