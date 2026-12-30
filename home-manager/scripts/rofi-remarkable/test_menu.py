@@ -1,5 +1,6 @@
 """The menu against fake programs, as the shell drives it. Run by shell-menu/test.sh."""
 
+import datetime
 import json
 import os
 import sys
@@ -8,6 +9,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).parent.parent / name) for name in ("shell-menu", "remarkable-ctl")]
@@ -24,6 +26,7 @@ case $1 in
   find) echo $$ >find.pid ;;
   put | send-* | get) if kill -0 "$(cat find.pid 2>/dev/null)" 2>/dev/null; then : >both; fi ;;
 esac
+if [ -f "script-$1" ]; then exec sh "./script-$1" "$@"; fi
 sleep "$(cat "slow-$1" 2>/dev/null || echo 0)"
 cat "ctl-$1" 2>/dev/null || echo '{"ok": true}'
 ! grep -q '"ok": false' "ctl-$1" 2>/dev/null
@@ -74,9 +77,12 @@ class MenuTests(unittest.TestCase):
             FAKES=str(self.dir), HOME=str(self.dir / "home"), XDG_RUNTIME_DIR=str(self.dir / "runtime"),
             XDG_CONFIG_HOME=str(self.dir / "config"), RMAPI_CONFIG=str(self.dir / "rmapi.conf"),
         )
-        patch = mock.patch.dict(os.environ, env)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(shell_menu.Sending, "SHOWN", 0.05),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def write(self, name: str, text: str) -> None:
         (self.dir / name).write_text(text, encoding="utf-8")
@@ -160,12 +166,11 @@ class MenuTests(unittest.TestCase):
         self.cached()
         shell = self.start()
         shell.pick("Send Zen Tab")
+        shell.page("sending")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "It is in /Reading")
         self.finish(shell)
-        self.assertEqual(self.asked("send-browser"), [["send-browser", "--dir", "/Reading", "--force", "--json", "--browser", "zen"]])
-        self.assertEqual(self.said(), [
-            ("Sending to reMarkable", "Extracting & uploading Zen tab (example.org) -> /Reading..."),
-            ("Sent to reMarkable", "On Slowness\n/Reading/On Slowness"),
-        ])
+        self.assertEqual(self.asked("send-browser"), [["send-browser", "--browser", "zen", "--dir", "/Reading", "--force", "--json", "--progress"]])
+        self.assertEqual(self.said(), [])
         # What was sent is missing in it
         self.assertIsNone(controller.load_cloud_cache())
         self.assertEqual(controller.load_cloud_cache(allow_stale=True), ENTRIES)
@@ -221,7 +226,7 @@ class MenuTests(unittest.TestCase):
         shell.send("query", view="url", text="example.org")
         shell.send("pick", view="url", id="clipboard", action="open", query="example.org")
         self.finish(shell)
-        self.assertEqual(self.asked("send-url"), [["send-url", "https://example.org", "--dir", "/Reading", "--force", "--json"]])
+        self.assertEqual(self.asked("send-url"), [["send-url", "https://example.org", "--dir", "/Reading", "--force", "--json", "--progress"]])
 
     def test_url_of_the_clipboard(self) -> None:
         self.write("clipboard", "https://example.org/article")
@@ -229,8 +234,10 @@ class MenuTests(unittest.TestCase):
         shell = self.start("send-web")
         shell.page("url", text="No page is open in the browser • From the clipboard, or type another one")
         shell.pick("https://example.org/article")
-        self.finish(shell)
-        self.assertEqual(self.said()[-1], ("reMarkable Send Failed", "No route to the cloud\nCheck the network"))
+        shell.page("sending")
+        shell.until(lambda s: s._complete and s.view.get("body", {}).get("state") == "urgent")
+        self.assertEqual(shell.view["body"]["detail"], "No route to the cloud\nCheck the network")
+        self.assertIsNotNone(shell.row("Try Again"))
 
     def test_not_paired(self) -> None:
         self.write("rmapi.conf", "")
@@ -384,12 +391,14 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(shell.titles(), ["Inbox", "Reading", "/", "Books", "A & B", "New Folder…"])
         self.assertEqual(shell.row("A & B")["keywords"], "/Reading/A & B")
         shell.pick("A & B")
+        shell.page("sending")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "They are in /Reading/A & B")
         self.finish(shell)
         self.assertEqual(self.asked("put") + self.asked("send-md"), [
-            ["put", f"{self.dir}/home/a.pdf", "/Reading/A & B", "--force", "--json"],
-            ["send-md", f"{self.dir}/home/b.md", "--dir", "/Reading/A & B", "--force", "--json"],
+            ["put", f"{self.dir}/home/a.pdf", "/Reading/A & B", "--force", "--json", "--progress"],
+            ["send-md", f"{self.dir}/home/b.md", "--dir", "/Reading/A & B", "--force", "--json", "--progress"],
         ])
-        self.assertEqual(self.said()[-1], ("Sent 2 file(s) to reMarkable", "a.pdf, b.md\n-> /Reading/A & B\nSkipped: x.zip"))
+        self.assertEqual(self.said(), [])
         self.assertIsNone(controller.load_cloud_cache())
 
     def test_an_upload_does_not_wait_for_the_list(self) -> None:
@@ -399,9 +408,11 @@ class MenuTests(unittest.TestCase):
         self.wait_for("find.pid")
         began = time.monotonic()
         shell.pick("Inbox")
+        shell.page("sending")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "It is in /Inbox")
         self.finish(shell)
         self.assertLess(time.monotonic() - began, 3)
-        self.assertEqual(self.said()[-1][0], "Sent 1 file(s) to reMarkable")
+        self.assertEqual(shell.error, "")
         # And not both at once: they write the same files
         self.assertFalse((self.dir / "both").exists())
 
@@ -423,9 +434,11 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(shell.titles()[:5], ["Reading", "Inbox", "/", "Books", "A & B"])
         # A path that is part of another one, as it was typed
         shell.type("Reading/")
-        self.finish(shell)
+        shell.page("sending")
+        shell.until(lambda s: s._complete and s.view.get("body", {}).get("state") == "urgent")
         self.assertEqual(self.asked("send-md")[0][3], "/Reading")
-        self.assertEqual(self.said()[-1], ("reMarkable Upload Failed", "b.md: No route to the cloud\nCheck the network"))
+        self.assertEqual(shell.view["body"]["detail"], "b.md: No route to the cloud\nCheck the network")
+        self.assertIsNotNone(shell.row("Try Again"))
 
     def test_new_folder(self) -> None:
         self.cached()
@@ -440,13 +453,24 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.asked("put")[0][2], "/Brand/New one")
         self.assertEqual(self.asked("find"), [])
 
-    def test_some_files_fail(self) -> None:
+    def test_some_files_fail_and_try_again_retries_only_failed(self) -> None:
         self.cached()
         self.answer("put", OFFLINE)
         shell = self.start("resume", self.files("a.pdf", "b.md"))
         shell.pick("Inbox")
+        shell.page("sending")
+        shell.until(lambda s: s.row("Try Again"))
+        self.assertEqual(shell.view["body"]["detail"], "Some files did not arrive")
+        self.assertEqual((shell.row("a.pdf")["icon"], shell.row("a.pdf")["state"]), ({"name": "failed"}, ["urgent"]))
+        self.assertEqual((shell.row("b.md")["icon"], shell.row("b.md")["state"]), ({"name": "chosen"}, ["active"]))
+
+        # Try Again only retries the failed file, not the already-uploaded one
+        self.answer("put", {"ok": True})
+        shell.pick("Try Again")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "It is in /Inbox")
         self.finish(shell)
-        self.assertEqual(self.said()[-1][0], "reMarkable Partial Upload")
+        self.assertEqual(len(self.asked("put")), 2)
+        self.assertEqual(len(self.asked("send-md")), 1)
 
     # ---- The library
 
@@ -454,16 +478,19 @@ class MenuTests(unittest.TestCase):
         self.write("slow-find", "0.3")
         shell = self.start("browse")
         shell.page("library", busy=True, text="")
-        self.assertEqual(shell.titles(), ["Refresh Document List"])
+        self.assertEqual(shell.titles(), [])
         shell.page("library", busy=False)
-        self.assertEqual([(r["title"], r.get("subtitle")) for r in shell.rows], [
-            ("Refresh Document List", None), ("New", "★ /Books"), ("Loose", "/"), ("Old", "/Books"),
+        self.assertEqual([(r["title"], r.get("subtitle"), r.get("section"), r["icon"]) for r in shell.rows], [
+            ("New", "/Books", "Starred", {"name": "pin"}),
+            ("Loose", "/", "Older", {"name": "document"}),
+            ("Old", "/Books", "Older", {"name": "document"}),
+            ("Refresh Document List", None, "Library", {"name": "refresh"}),
         ])
         self.answer("find", {"ok": True, "entries": ENTRIES[:3]})
         shell.pick("Refresh Document List")
         shell.page("library", busy=True)
         self.assertEqual(len(shell.rows), 4)
-        shell.until(lambda s: s.titles() == ["Refresh Document List", "Old"])
+        shell.until(lambda s: s.titles() == ["Old", "Refresh Document List"])
 
     def test_a_download_does_not_wait_for_the_list(self) -> None:
         self.cached(age=5000)
@@ -500,7 +527,6 @@ class MenuTests(unittest.TestCase):
         saved = self.dir / "home/D/New.pdf"
         saved.touch()
         self.answer("get", {"ok": True, "saved_path": str(saved), "warning": "Annotations were skipped"})
-        self.write("click", "open")
         shell = self.start("browse")
         shell.pick("New")
         shell.page("format", parent="library")
@@ -509,28 +535,23 @@ class MenuTests(unittest.TestCase):
         shell.page("library")
         shell.pick("New")
         shell.pick("Download PDF with Annotations")
+        shell.page("sending")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "Annotations were skipped")
         self.finish(shell)
-        self.assertEqual(self.asked("get"), [["get", "/Books/New", str(self.dir / "home/D"), "--json", "--annotations"]])
-        self.assertEqual(self.said()[-1], ("Downloaded from reMarkable", f"New.pdf\n{self.dir}/home/D\nAnnotations were skipped"))
-        time.sleep(0.2)
-        self.assertEqual(testing.calls(self.dir, "open"), [[str(saved)]])
+        self.assertEqual(self.asked("get"), [["get", "/Books/New", str(self.dir / "home/D"), "--json", "--annotations", "--progress"]])
+        self.assertEqual(self.said(), [])
 
-    def test_download_without_a_file_offers_no_open(self) -> None:
+    def test_download_raw_shows_destination_and_releases_lock(self) -> None:
         self.cached()
         self.answer("get", {"ok": True, "saved_path": ""})
-        self.write("hold", "")
         shell = self.start("browse")
         shell.pick("Loose")
         shell.pick("Download Raw Document")
-        shell.until(lambda s: s.closed)
-        end = time.monotonic() + 5
-        while "Downloaded from reMarkable" not in [title for title, _ in self.said()] and time.monotonic() < end:
-            time.sleep(0.02)
-        # Others can go on while it waits for a click
+        shell.page("sending")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == f"It is in {self.dir}/home/D")
+        self.finish(shell)
         with controller.action_lock() as free:
             self.assertTrue(free)
-        self.finish(shell)
-        self.assertEqual([a for a in testing.calls(self.dir, "notify")[-1] if a.startswith("--action")], ["--action=yazi=Show in Yazi"])
 
     def test_download_fails(self) -> None:
         self.cached()
@@ -538,8 +559,189 @@ class MenuTests(unittest.TestCase):
         shell = self.start("browse")
         shell.pick("Loose")
         shell.pick("Download Raw Document")
+        shell.page("sending")
+        shell.until(lambda s: s._complete and s.view.get("body", {}).get("state") == "urgent")
+        self.assertEqual(shell.view["body"]["detail"], "No route to the cloud\nCheck the network")
+        self.assertIsNotNone(shell.row("Try Again"))
+
+    # ---- Transfer progress steps, multi-file progress, Esc + rejoin & Library by time
+
+    def test_send_web_progress_step_transitions(self) -> None:
+        self.write("clipboard", "https://example.org/essay")
+        self.write("script-send-url", """
+echo 'progress {"step": "read"}' >&2
+while [ ! -e gate1 ]; do sleep 0.02; done
+echo 'progress {"step": "typeset"}' >&2
+while [ ! -e gate2 ]; do sleep 0.02; done
+echo 'progress {"step": "upload"}' >&2
+while [ ! -e gate3 ]; do sleep 0.02; done
+echo '{"ok": true, "title": "On Essay", "remote_path": "/Reading/On Essay"}'
+""")
+        shell = self.start("send-web")
+        shell.pick("https://example.org/essay")
+        shell.page("sending")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "Reading the page…")
+        self.assertEqual(shell.view["body"]["progress"], -1.0)
+        self.assertNotIn("status", shell.view)
+
+        self.write("gate1", "")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "Typesetting…")
+        self.assertEqual(shell.view["body"]["progress"], -1.0)
+
+        self.write("gate2", "")
+        shell.until(lambda s: s._complete and s.view.get("body", {}).get("detail") == "Sending…")
+        self.assertEqual(shell.view["body"]["progress"], -1.0)
+
+        self.write("gate3", "")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "It is in /Reading")
+        self.assertEqual(shell.view["body"]["text"], "On Essay")
+        self.assertEqual(shell.view["body"]["progress"], 1.0)
         self.finish(shell)
-        self.assertEqual(self.said()[-1], ("reMarkable Download Failed", "No route to the cloud\nCheck the network"))
+
+    def test_multi_file_upload_one_line_per_file(self) -> None:
+        self.cached()
+        self.write("script-put", """
+echo 'progress {"step": "upload"}' >&2
+case "$2" in
+  *first.pdf) while [ ! -e gate1 ]; do sleep 0.02; done ;;
+  *third.epub) while [ ! -e gate3 ]; do sleep 0.02; done ;;
+esac
+echo '{"ok": true}'
+""")
+        self.write("script-send-md", """
+echo 'progress {"step": "typeset"}' >&2
+while [ ! -e gate2 ]; do sleep 0.02; done
+echo 'progress {"step": "upload"}' >&2
+echo '{"ok": true}'
+""")
+        shell = self.start("resume", self.files("first.pdf", "second.md", "third.epub"))
+        shell.pick("Inbox")
+        shell.page("sending")
+
+        # File 1 is active with indeterminate progress on its row; files 2 and 3 are queued
+        shell.until(lambda s: s._complete and s.view.get("body", {}).get("detail") == "Sending…")
+        self.assertNotIn("progress", shell.view["body"])
+        self.assertEqual(shell.titles(), ["first.pdf", "second.md", "third.epub", "Cancel"])
+        self.assertEqual(shell.row("first.pdf")["progress"], -1.0)
+        self.assertNotIn("progress", shell.row("second.md"))
+        self.assertNotIn("progress", shell.row("third.epub"))
+
+        # File 1 completes -> file 2 starts typesetting
+        self.write("gate1", "")
+        shell.until(lambda s: s.row("first.pdf")["icon"] == {"name": "chosen"} and s.row("second.md").get("progress") == -1.0)
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "Typesetting…")
+        self.assertEqual(shell.row("first.pdf")["state"], ["active"])
+
+        # File 2 completes -> file 3 starts sending
+        self.write("gate2", "")
+        shell.until(lambda s: s.row("second.md")["icon"] == {"name": "chosen"} and s.row("third.epub").get("progress") == -1.0)
+
+        # File 3 completes -> all done and window auto-closes
+        self.write("gate3", "")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "They are in /Inbox")
+        self.finish(shell)
+        set_msgs = [m["set"] for m in shell.log if "set" in m]
+        self.assertEqual([(r["title"], r["icon"], r["state"]) for r in set_msgs[-1]], [
+            ("first.pdf", {"name": "chosen"}, ["active"]),
+            ("second.md", {"name": "chosen"}, ["active"]),
+            ("third.epub", {"name": "chosen"}, ["active"]),
+        ])
+
+    def test_escape_hides_window_notifies_and_reopen_rejoins(self) -> None:
+        self.write("clipboard", "https://example.org/long")
+        self.write("script-send-url", """
+echo 'progress {"step": "typeset"}' >&2
+while [ ! -e release ]; do sleep 0.02; done
+echo '{"ok": true, "title": "Long Read", "remote_path": "/Reading/Long Read"}'
+""")
+        shell1 = self.start("send-web")
+        shell1.pick("https://example.org/long")
+        shell1.page("sending")
+        shell1.until(lambda s: s.view.get("body", {}).get("detail") == "Typesetting…")
+
+        # Hide window -> continues in notifications
+        shell1.escape()
+        self.assertEqual(self.says("Sending to reMarkable"), ["Sending to reMarkable", "example.org\nTypesetting…"])
+        self.assertTrue(self.thread.is_alive())
+
+        # Reopening menu rejoins live progress view, and Back shows live progress row on main
+        shell2 = testing.Shell()
+        thread2 = threading.Thread(target=lambda: controller.RemarkableMenu(shell2.menu, controller.load_config()).run(()))
+        thread2.start()
+        self.addCleanup(lambda: (not shell2.closed and shell2.escape(), thread2.join(10)))
+
+        shell2.page("sending")
+        self.assertEqual(shell2.view["body"]["detail"], "Typesetting…")
+        shell2.back()
+        shell2.page("main")
+        row = shell2.row("To /Reading")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["progress"], -1.0)
+        shell2.pick("To /Reading")
+        shell2.page("sending")
+
+        # Closing watcher lets sender deliver final notification
+        shell2.escape()
+        thread2.join(5)
+        self.write("release", "")
+        self.thread.join(10)
+        self.assertFalse(self.thread.is_alive())
+        self.assertEqual(self.says("Sent to reMarkable"), ["Sent to reMarkable", "Long Read\nIt is in /Reading"])
+
+    def test_cancel_transfer(self) -> None:
+        self.cached()
+        self.write("script-put", "echo $$ >put.pid; echo 'progress {\"step\": \"upload\"}' >&2; exec sleep 20")
+        shell = self.start("resume", self.files("a.pdf"))
+        shell.pick("Inbox")
+        shell.page("sending")
+        self.wait_for("put.pid")
+        cancel_row = shell.until(lambda s: s.row("Cancel"))
+        self.assertEqual(cancel_row["actions"][0]["confirm"], "Cancel the transfer?")
+        self.assertTrue(cancel_row["actions"][0]["danger"])
+        shell.pick("Cancel")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "Cancelled")
+        self.assertEqual(shell.view["body"]["icon"], {"name": "cancel"})
+        with controller.action_lock() as free:
+            self.assertTrue(free)
+
+    def test_library_grouped_by_time_sections(self) -> None:
+        now = datetime.datetime.now(datetime.timezone.utc)
+
+        def entry(path: str, delta: Optional[datetime.timedelta], *, starred: bool = False, page: int = 0) -> dict:
+            modified = "" if delta is None else (now - delta).isoformat()
+            return {
+                "type": "file",
+                "path": path,
+                "name": path.rpartition("/")[2],
+                "starred": starred,
+                "modified_client": modified,
+                "current_page": page,
+            }
+
+        entries = [
+            entry("/Archive/Ancient", datetime.timedelta(days=400)),
+            entry("/Archive/NoDate", None),
+            entry("/Reading/LastMonth", datetime.timedelta(days=15), page=4),
+            entry("/Reading/Yesterday", datetime.timedelta(days=1), page=2),
+            entry("/Reading/JustRead", datetime.timedelta(minutes=1)),
+            entry("/Books/Favorite", datetime.timedelta(days=120), starred=True, page=10),
+        ]
+        controller.save_cloud_cache(entries)
+        shell = self.start("browse")
+        shell.page("library", busy=False)
+
+        self.assertEqual([(r["title"], r.get("section"), r.get("subtitle"), r["icon"]) for r in shell.rows], [
+            ("Favorite", "Starred", "/Books · Page 11", {"name": "pin"}),
+            ("JustRead", "Today", "/Reading", {"name": "document"}),
+            ("Yesterday", "This week", "/Reading · Page 3", {"name": "document"}),
+            ("LastMonth", "This month", "/Reading · Page 5", {"name": "document"}),
+            ("Ancient", "Older", "/Archive", {"name": "document"}),
+            ("NoDate", "Older", "/Archive", {"name": "document"}),
+            ("Refresh Document List", "Library", None, {"name": "refresh"}),
+        ])
+        self.assertEqual(shell.row("JustRead")["hint"], "Just now")
+        self.assertEqual(shell.row("Yesterday")["hint"], "Yesterday")
+        self.assertNotIn("hint", shell.row("NoDate"))
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import datetime
 import importlib.util
 import json
 import os
@@ -117,6 +118,20 @@ class CommandTests(unittest.TestCase):
         for args, wanted in [([], "cmd_menu"), (["menu"], "cmd_menu"), (["browse"], "cmd_browse"), (["send-files"], "cmd_send_files"),
                              (["send-web"], "cmd_send_web"), (["send-web", "x"], "cmd_send_web"), (["refresh"], "cmd_refresh")]:
             self.assertEqual(self.run_main(*args, menu=None), [wanted])
+
+
+class SinceTests(unittest.TestCase):
+    def test_since_buckets(self) -> None:
+        tz = datetime.timezone.utc
+        now = datetime.datetime(2026, 6, 15, 14, 30, tzinfo=tz)
+        self.assertEqual(controller.since(now - datetime.timedelta(seconds=30), now), ("Today", "Just now"))
+        self.assertEqual(controller.since(now - datetime.timedelta(minutes=25), now), ("Today", "25 min ago"))
+        self.assertEqual(controller.since(now - datetime.timedelta(hours=3), now), ("Today", "11:30"))
+        self.assertEqual(controller.since(now - datetime.timedelta(days=1), now), ("This week", "Yesterday"))
+        self.assertEqual(controller.since(now - datetime.timedelta(days=3), now), ("This week", "Friday"))
+        self.assertEqual(controller.since(now - datetime.timedelta(days=12), now), ("This month", "3 Jun"))
+        self.assertEqual(controller.since(now - datetime.timedelta(days=60), now), ("Older", "16 Apr"))
+        self.assertEqual(controller.since(datetime.datetime(2025, 11, 5, 10, 0, tzinfo=tz), now), ("Older", "Nov 2025"))
 
 
 if __name__ == "__main__":

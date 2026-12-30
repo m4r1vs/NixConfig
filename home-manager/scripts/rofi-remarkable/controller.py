@@ -1,5 +1,6 @@
 import argparse
 import dataclasses
+import datetime
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import shell_menu
-from shell_menu import Answer, Menu, row
+from shell_menu import Answer, Menu, Sending, row
 
 
 DEFAULT_READING_DIR = "/Reading"
@@ -204,6 +205,7 @@ def notify(
     sync_tag: Optional[str] = None,
     transient: bool = False,
     icon: Optional[str] = None,
+    value: Optional[int] = None,
 ) -> None:
     bins = get_bins()
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
@@ -219,6 +221,8 @@ def notify(
         cmd.append("-e")
     if sync_tag:
         cmd.extend(["-h", f"string:synchronous:{sync_tag}"])
+    if value is not None:
+        cmd.extend(["-h", f"int:value:{value}"])
     cmd.append(summary)
     if body:
         cmd.append(body)
@@ -311,25 +315,78 @@ def run_until(cmd: Sequence[str], timeout: float, stop: threading.Event) -> subp
                 pass
 
 
+# What `remarkable-ctl --progress` calls its steps
+STEPS = {
+    "read": "Reading the page…",
+    "typeset": "Typesetting…",
+    "connect": "Connecting to the cloud…",
+    "upload": "Sending…",
+    "file": "The cloud files it…",
+    "download": "Downloading…",
+    "convert": "Making a PDF…",
+}
+
+
+def run_and_watch(cmd: Sequence[str], timeout: float, sending: Sending) -> subprocess.CompletedProcess:
+    """It says on its second output how far it is, in lines that begin with `progress`."""
+    # A group of its own, as the program that it starts has to end with it
+    ctl = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
+
+    def end() -> None:
+        if ctl.poll() is None:
+            try:
+                os.killpg(ctl.pid, signal.SIGTERM)
+            except OSError:
+                pass
+
+    sending.stopper(end)
+    limit = threading.Timer(timeout, end)
+    limit.start()
+    said = []
+    try:
+        assert ctl.stdout is not None and ctl.stderr is not None
+        with ctl.stdout, ctl.stderr:
+            for line in ctl.stderr:
+                if not line.startswith("progress "):
+                    said.append(line)
+                    continue
+                try:
+                    now = json.loads(line.removeprefix("progress "))
+                    step = str(now["step"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                sending.update(says=STEPS.get(step, step), sent=now.get("sent"), total=now.get("total"))
+            output = ctl.stdout.read()
+        # `end` can only reach it until then
+        return subprocess.CompletedProcess(cmd, ctl.wait(), output, "".join(said))
+    finally:
+        limit.cancel()
+
+
 def run_ctl(
-    args: Sequence[str], *, timeout: float = 120.0, stop: Optional[threading.Event] = None,
+    args: Sequence[str], *, timeout: float = 120.0, stop: Optional[threading.Event] = None, sending: Optional[Sending] = None,
 ) -> Tuple[int, Optional[Dict[str, Any]], str]:
-    """`stop` is for what others do not have to wait for."""
+    """`stop` is for what others do not have to wait for. `sending` hears how far it is."""
     bins = get_bins()
     cloud = args[0] not in ("browser-tab", "stream-stop")
     if cloud:
         _cloud.acquire()
     try:
-        res = run_until([bins["ctl"], *args], timeout, stop) if stop else subprocess.run(
-            [bins["ctl"], *args],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        if sending:
+            res = run_and_watch([bins["ctl"], *args, "--progress"], timeout, sending)
+        else:
+            res = run_until([bins["ctl"], *args], timeout, stop) if stop else subprocess.run(
+                [bins["ctl"], *args],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
     except subprocess.TimeoutExpired as exc:
         return 1, None, f"No answer after {timeout:.0f} seconds" if uses_shell() else str(exc)
+    except InterruptedError:
+        raise
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, None, str(exc)
     finally:
@@ -1178,6 +1235,42 @@ def cmd_menu(cfg: RemarkableUIConfig) -> int:
 # The menu, in the window of wayland-shell
 # ---------------------------------------------------------------------------
 
+def tell_sending(state: Dict[str, Any], line: str) -> None:
+    """Without a window, notifications have what it would show."""
+    end, title, pulls = str(state["end"]), str(state["title"]), bool(state.get("pulls"))
+    names = {
+        "done": "Downloaded from reMarkable" if pulls else "Sent to reMarkable",
+        "failed": "reMarkable Download Failed" if pulls else "reMarkable Send Failed",
+        "cancelled": "reMarkable Cancelled",
+    }
+    sent, total = state.get("sent"), state.get("total")
+    pct = min(100, max(0, int(100 * sent / total))) if isinstance(sent, int) and isinstance(total, int) and total and not end else None
+    notify(
+        names.get(end, "Pulling from reMarkable" if pulls else "Sending to reMarkable"),
+        f"{title}\n{line}" if line else title,
+        urgency="critical" if end == "failed" else "normal" if end else "low",
+        timeout_ms=6000 if end else 10000,
+        sync_tag="remarkable-pull" if pulls else "remarkable-send",
+        transient=not end,
+        icon=None if end == "failed" else "sending",
+        value=pct,
+    )
+
+
+def since(then: datetime.datetime, now: datetime.datetime) -> Tuple[str, str]:
+    """The part of the library where a document is, and how long ago that was."""
+    minutes, days = (now - then).total_seconds() / 60, (now.date() - then.date()).days
+    if days <= 0:
+        return "Today", "Just now" if minutes < 2 else f"{minutes:.0f} min ago" if minutes < 60 else then.strftime("%H:%M")
+    if days == 1:
+        return "This week", "Yesterday"
+    if days < 7:
+        return "This week", then.strftime("%A")
+    if days < 31:
+        return "This month", f"{then.day} {then.strftime('%b')}"
+    return "Older", f"{then.day} {then.strftime('%b')}" if then.year == now.year else then.strftime("%b %Y")
+
+
 class RemarkableMenu:
     """Its pages. What takes time runs in threads and comes back as `news`."""
 
@@ -1209,8 +1302,10 @@ class RemarkableMenu:
         self.entries: Optional[List[Dict[str, Any]]] = None
         self.syncing = False
         self.document = ""
-        # Set when the window goes for an action, which must not wait for a list that nobody will see
+        # Set when an upload/download starts, so it does not wait for a background list
         self.leaving = threading.Event()
+        self.sending = Sending(menu, runtime_dir(), {"accent": "secondary", "placeholder": "reMarkable", "icon": {"name": "tablet"}}, tell_sending)
+        self.again: Callable[[], Optional[int]] = lambda: None
 
     def run(self, args: Sequence[str]) -> int:
         what = args[0] if args else ""
@@ -1227,9 +1322,12 @@ class RemarkableMenu:
             self.files = [Path(name) for name in shell_menu.texts(state, "files")]
             self.skipped = shell_menu.texts(state, "skipped")
             self.open_folders() if self.files else self.open_main()
+        elif self.sending.join():
+            self.sending.show()
         else:
             self.open_main()
         pages = {
+            "sending": self.on_sending,
             "main": self.on_main,
             "pair": self.on_pair,
             "url": self.on_url,
@@ -1239,15 +1337,32 @@ class RemarkableMenu:
             "format": self.on_format,
         }
         while code is None:
-            answer = self.menu.wait()
-            assert answer is not None
+            answer = self.menu.wait(self.sending.wakes)
+            if answer is None or answer.kind == "news" and answer.id == "sending":
+                self.sending.changed() if answer else self.sending.tick()
+                if self.menu.open and self.menu.page_id == "main":
+                    self.show_main()
+                # Nobody waits for it any more
+                if answer and not self.menu.open and not self.sending.runs:
+                    return 0
+                continue
             if answer.kind == "closed":
+                if self.sending.ours and not self.sending.finished:
+                    self.sending.changed()
+                    if self.sending.runs:
+                        continue
+                else:
+                    self.sending.leave()
                 return 0
             code = self.on_news(answer) if answer.kind == "news" else pages[self.menu.page_id](answer)
         return code
 
     def on_news(self, answer: Answer) -> Optional[int]:
         value, page = answer.value, self.menu.page_id
+        if isinstance(value, InterruptedError):
+            if answer.id == "library":
+                self.syncing = False
+            return None
         failed = str(value) if isinstance(value, Exception) else ""
         if answer.id == "clipboard":
             self.asking -= 1
@@ -1293,6 +1408,104 @@ class RemarkableMenu:
             return work()
         finally:
             self.lock.free()
+
+    def send_here(self, about: Dict[str, Any], work: Callable[[], Tuple[str, str]]) -> None:
+        """The window stays and shows how far it is. If it is closed, that goes on in notifications."""
+        def run() -> Tuple[str, str]:
+            try:
+                return work()
+            finally:
+                self.lock.free()
+
+        self.again = lambda: self.send_here(about, work)
+        if not self.lock.take():
+            self.menu.error(BUSY)
+            return
+        if not self.sending.start(about, run):
+            self.lock.free()
+            self.menu.error(BUSY)
+            return
+        self.leaving.set()
+        self.sending.show()
+
+    def on_sending(self, answer: Answer) -> None:
+        if answer.kind == "back":
+            self.open_main()
+        elif answer.id == "cancel":
+            self.sending.cancel()
+        elif answer.id == "again":
+            self.again()
+
+    def send_page(self, title: str, args: Sequence[str]) -> None:
+        """A web page: it is read, becomes a PDF and is uploaded."""
+        folder = self.cfg.reading_dir
+
+        def work() -> Tuple[str, str]:
+            code, data, err = run_ctl([*args, "--dir", folder, "--force", "--json"], sending=self.sending)
+            if code != 0 or not data or not data.get("ok"):
+                return "failed", err or "Could not send the page"
+            self.sending.update(title=str(data.get("title") or title))
+            expire_cloud_cache()
+            return "done", f"It is in {str(data.get('remote_path') or folder).rpartition('/')[0] or '/'}"
+
+        self.send_here({"title": title, "caption": f"To {folder}", "says": STEPS["read"]}, work)
+
+    def send_files(self, folder: str) -> None:
+        """One after the other, each with its own progress."""
+        put_dir = folder if folder == folder.rstrip() else f"{folder}/"
+        paths = list(self.files)
+        if not paths:
+            return
+        several = len(paths) > 1
+        files = [{"name": path.name, "state": "", "note": shell_menu.size(path.stat().st_size) if path.is_file() else ""} for path in paths]
+
+        def work() -> Tuple[str, str]:
+            failed = []
+            for path, file in zip(paths, files):
+                if self.sending.cancelled:
+                    break
+                markdown = path.suffix.lower() in (".md", ".markdown")
+                step = STEPS["typeset"] if markdown else STEPS["connect"]
+                note, file["state"] = file["note"], "now"
+                self.sending.update(
+                    **({"files": files} if several else {}),
+                    sent=None,
+                    total=None,
+                    says=step,
+                )
+                args = ["send-md", str(path), "--dir", folder] if markdown else ["put", str(path), put_dir]
+                code, _data, err = run_ctl([*args, "--force", "--json"], sending=self.sending)
+                file.update(state="failed" if code else "done", note=err or "Failed" if code else note)
+                if several:
+                    self.sending.update(files=files)
+                if code:
+                    failed.append(f"{path.name}: {err or 'failed'}")
+            expire_cloud_cache()
+            # Another try is only for these
+            self.files = [path for path, file in zip(paths, files) if file["state"] != "done"]
+            if failed:
+                return "failed", failed[0] if not several else "Some files did not arrive"
+            return "done", f"It is in {folder}" if not several else f"They are in {folder}"
+
+        title = paths[0].name if not several else f"{len(paths)} files"
+        first_step = STEPS["typeset"] if paths[0].suffix.lower() in (".md", ".markdown") else STEPS["connect"]
+        about: Dict[str, Any] = {"title": title, "caption": f"To {folder}", "says": first_step}
+        if several:
+            about["files"] = files
+        self.send_here(about, work)
+        self.again = lambda: self.send_files(folder)
+
+    def pull(self, document: str, annotated: bool) -> None:
+        name = document.rpartition("/")[2]
+
+        def work() -> Tuple[str, str]:
+            args = ["get", document, str(self.cfg.download_dir), "--json", *(["--annotations"] if annotated else [])]
+            code, data, err = run_ctl(args, sending=self.sending)
+            if code != 0 or not data or not data.get("ok"):
+                return "failed", err or f"Could not download {name}"
+            return "done", str(data.get("warning") or f"It is in {self.cfg.download_dir_display}")
+
+        self.send_here({"title": name, "caption": "From the reMarkable Cloud", "icon": "download", "pulls": True, "says": STEPS["connect"]}, work)
 
     def start(self, name: str, says: str, work: Callable[[], None]) -> None:
         """An action that takes some time, and leaves the page where it is."""
@@ -1348,6 +1561,8 @@ class RemarkableMenu:
                 subtitle, state = self.working[name], "busy"
             rows.append(row(name, title, icon, subtitle=subtitle, keywords=f"{subtitle} {keywords}", state=[state] if state else []))
 
+        if self.sending.runs:
+            rows.append(self.sending.row())
         if stream:
             add("stream_stop", "Stop Screen Share", "screen-share-stop", _stream_transport_label(stream), "active")
         if not paired:
@@ -1380,7 +1595,9 @@ class RemarkableMenu:
             self.wants_tab = False
             self.working.pop("send_browser", None)
         action = answer.id
-        if action in ("send_browser", "send_url", "send_files", "browse", "refresh") and not has_rmapi_credentials():
+        if action == "sending":
+            self.sending.show()
+        elif action in ("send_browser", "send_url", "send_files", "browse", "refresh") and not has_rmapi_credentials():
             self.show_pair()
         elif action == "send_browser":
             if self.tab:
@@ -1471,7 +1688,9 @@ class RemarkableMenu:
     # ---- Web pages
 
     def send_tab(self, tab: Dict[str, Any]) -> Optional[int]:
-        return self.leave(lambda: self.uploaded(send_browser_tab_with_notifications(tab, self.cfg.reading_dir)))
+        title = str(tab.get("title") or "").strip() or _domain(str(tab["url"]))
+        self.send_page(title, ["send-browser", *(["--browser", str(tab["browser"])] if tab.get("browser") else [])])
+        return None
 
     @staticmethod
     def uploaded(code: int) -> int:
@@ -1516,7 +1735,7 @@ class RemarkableMenu:
         elif not has_rmapi_credentials():
             self.show_pair()
         else:
-            return self.leave(lambda: self.uploaded(send_url_with_notifications(url, self.cfg.reading_dir)))
+            self.send_page(_domain(url), ["send-url", url])
         return None
 
     # ---- Files
@@ -1548,7 +1767,8 @@ class RemarkableMenu:
     def load(self) -> None:
         if not self.syncing:
             self.syncing = True
-            self.menu.job("library", lambda: load_cloud_entries(self.leaving))
+            stop = self.leaving = threading.Event()
+            self.menu.job("library", lambda: load_cloud_entries(stop))
 
     def open_folders(self) -> None:
         self.sync()
@@ -1616,7 +1836,8 @@ class RemarkableMenu:
         return self.upload("/" + text.strip().strip("/")) if text.strip() else None
 
     def upload(self, folder: str) -> Optional[int]:
-        return self.leave(lambda: self.uploaded(upload_files(self.files, folder, self.skipped)))
+        self.send_files(folder)
+        return None
 
     # ---- The library
 
@@ -1628,24 +1849,38 @@ class RemarkableMenu:
         self.show_library()
 
     def show_library(self) -> None:
-        docs = documents(self.entries or [])
-        rows = [row("refresh", "Refresh Document List", "refresh", state=["active", "busy"] if self.syncing else ["active"])]
-        for doc in docs:
+        """What was opened or changed last comes first, in sections. In a list, as names of documents are long."""
+        now, docs = datetime.datetime.now().astimezone(), []
+        for doc in documents(self.entries or []):
+            raw = str(doc.get("modified_client") or "")
+            if raw.endswith("Z"):
+                raw = raw[:-1] + "+00:00"
+            try:
+                then = datetime.datetime.fromisoformat(raw).astimezone()
+            except ValueError:
+                then = datetime.datetime.fromtimestamp(0).astimezone()
+            docs.append((not doc.get("starred"), -then.timestamp(), then, doc))
+        rows = []
+        for plain_one, _, then, doc in sorted(docs, key=lambda one: one[:2]):
             path = str(doc.get("path") or doc.get("name") or "")
             folder, _, name = path.rpartition("/")
-            rows.append(row(f"doc:{path}", name or path, "document", subtitle=("★ " if doc.get("starred") else "") + (folder or "/"), keywords=path))
+            section, when = since(then, now)
+            page = int(doc.get("current_page") or 0)
+            rows.append(row(
+                f"doc:{path}", name or path, "document" if plain_one else "pin",
+                subtitle=f"{folder or '/'} · Page {page + 1}" if page else folder or "/",
+                hint=when if then.timestamp() else "", keywords=path, section=section if plain_one else "Starred",
+            ))
+        rows.append(row("refresh", "Refresh Document List", "refresh", state=["quiet", "busy"] if self.syncing else ["quiet"], section="Library"))
         self.menu.show({
             "id": "library",
             "parent": "main",
             "accent": "secondary",
-            **shell_menu.tiles(4),
-            "search": "title",
             "placeholder": "Search reMarkable Documents…",
             "icon": {"name": "tablet"},
-            "hint": f"Select one to download to {self.cfg.download_dir_display}",
             "text": "No documents found in reMarkable Cloud." if self.entries is not None and not docs and not self.syncing else "",
             "busy": self.syncing,
-        }, rows)
+        }, rows if docs or not self.syncing else [])
 
     def on_library(self, answer: Answer) -> None:
         if answer.kind != "pick":
@@ -1672,7 +1907,8 @@ class RemarkableMenu:
         if answer.kind != "pick":
             self.show_library()
             return None
-        return self.leave(lambda: download(self.cfg, self.document, with_annotations=answer.id == "annotated", done=self.lock.free))
+        self.pull(self.document, answer.id == "annotated")
+        return None
 
 
 def _domain(url: str) -> str:

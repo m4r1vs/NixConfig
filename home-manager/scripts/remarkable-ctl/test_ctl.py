@@ -937,5 +937,145 @@ class TestRateLimitAndTypstSanitization(unittest.TestCase):
         self.assertTrue(payload["results"][2]["ok"])
 
 
+class TestProgressReporting(unittest.TestCase):
+    def _parse_steps(self, stderr_text: str):
+        steps = []
+        for line in stderr_text.splitlines():
+            if line.startswith("progress "):
+                steps.append(json.loads(line.removeprefix("progress ")))
+        return steps
+
+    def test_no_local_proxy_helpers(self) -> None:
+        for forbidden in ("Counter", "_Proxy", "counted"):
+            self.assertFalse(hasattr(ctl, forbidden), f"Unexpected proxy helper: {forbidden}")
+
+    def test_put_progress_emits_upload_step_and_no_proxy_env(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            pdf = Path(td) / "Report.pdf"
+            pdf.write_bytes(b"%PDF-1.7\n")
+            seen_kwargs = []
+
+            def fake_rmapi(args, **kwargs):
+                seen_kwargs.append((list(args), kwargs))
+                return subprocess.CompletedProcess(["rmapi", *args], 0, stdout="", stderr="")
+
+            err_buf = io.StringIO()
+            out_buf = io.StringIO()
+            with (
+                mock.patch.object(ctl, "require_auth"),
+                mock.patch.object(ctl, "run_rmapi", side_effect=fake_rmapi),
+                mock.patch.object(ctl.sys, "stdout", out_buf),
+                mock.patch.object(ctl.sys, "stderr", err_buf),
+            ):
+                rc = ctl.main(["put", str(pdf), "/Inbox", "--progress", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(self._parse_steps(err_buf.getvalue()), [{"step": "upload"}])
+            self.assertNotIn("env", seen_kwargs[0][1])
+
+            # Without --progress, nothing is written to stderr
+            err_quiet = io.StringIO()
+            with (
+                mock.patch.object(ctl, "require_auth"),
+                mock.patch.object(ctl, "run_rmapi", side_effect=fake_rmapi),
+                mock.patch.object(ctl.sys, "stdout", io.StringIO()),
+                mock.patch.object(ctl.sys, "stderr", err_quiet),
+            ):
+                rc = ctl.main(["put", str(pdf), "/Inbox", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(self._parse_steps(err_quiet.getvalue()), [])
+
+    def test_put_progress_missing_dir_reports_connect_and_retry_upload(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            pdf = Path(td) / "Report.pdf"
+            pdf.write_bytes(b"%PDF-1.7\n")
+            calls = 0
+
+            def fake_rmapi(args, **_kwargs):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    return subprocess.CompletedProcess(["rmapi", *args], 1, stdout="", stderr="directory doesn't exist\n")
+                return subprocess.CompletedProcess(["rmapi", *args], 0, stdout="", stderr="")
+
+            err_buf = io.StringIO()
+            with (
+                mock.patch.object(ctl, "require_auth"),
+                mock.patch.object(ctl, "run_rmapi", side_effect=fake_rmapi),
+                mock.patch.object(ctl.sys, "stdout", io.StringIO()),
+                mock.patch.object(ctl.sys, "stderr", err_buf),
+            ):
+                rc = ctl.main(["put", str(pdf), "/NewDir", "--progress", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(self._parse_steps(err_buf.getvalue()), [{"step": "upload"}, {"step": "connect"}, {"step": "upload"}])
+
+    def test_get_progress_download_and_convert_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+
+            def fake_normal(cmd_args, cwd=None, **_kwargs):
+                (Path(cwd) / "Paper.rmdoc").write_bytes(b"raw")
+                return subprocess.CompletedProcess(["rmapi", *cmd_args], 0, stdout="", stderr="")
+
+            err_buf = io.StringIO()
+            with (
+                mock.patch.object(ctl, "require_auth"),
+                mock.patch.object(ctl, "run_rmapi", side_effect=fake_normal),
+                mock.patch.object(ctl.sys, "stdout", io.StringIO()),
+                mock.patch.object(ctl.sys, "stderr", err_buf),
+            ):
+                rc = ctl.main(["get", "/Reading/Paper", str(out_dir), "--progress", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(self._parse_steps(err_buf.getvalue()), [{"step": "download"}])
+
+            def fake_zero_pages(cmd_args, cwd=None, **_kwargs):
+                with zipfile.ZipFile(Path(cwd) / "Zero.zip", "w") as zf:
+                    zf.writestr("doc.pdf", b"%PDF-1.7\n")
+                return subprocess.CompletedProcess(["rmapi", *cmd_args], 1, stdout="", stderr="PageCount is 0.\n")
+
+            err_buf2 = io.StringIO()
+            with (
+                mock.patch.object(ctl, "require_auth"),
+                mock.patch.object(ctl, "run_rmapi", side_effect=fake_zero_pages),
+                mock.patch.object(ctl.sys, "stdout", io.StringIO()),
+                mock.patch.object(ctl.sys, "stderr", err_buf2),
+            ):
+                rc = ctl.main(["get", "/Reading/Zero", str(out_dir), "--annotations", "--progress", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(self._parse_steps(err_buf2.getvalue()), [{"step": "download"}, {"step": "convert"}])
+
+    def test_send_md_url_and_browser_progress_steps(self) -> None:
+        doc = ctl.ArticleDocument(title="Essay", markdown="# Essay\n\nBody.", source_url="https://example.org/essay")
+
+        def fake_render(_doc, pdf_path, **_kwargs):
+            pdf_path.write_bytes(b"%PDF-1.7\n")
+
+        def fake_rmapi(args, **_kwargs):
+            return subprocess.CompletedProcess(["rmapi", *args], 0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as td:
+            md = Path(td) / "note.md"
+            md.write_text("# Note\n\nHello.\n", encoding="utf-8")
+
+            for argv, expected in [
+                (["send-md", str(md), "--dir", "/Reading", "--progress", "--json"], ["typeset", "upload"]),
+                (["send-url", "https://example.org/essay", "--dir", "/Reading", "--progress", "--json"], ["read", "typeset", "upload"]),
+                (["send-browser", "--dir", "/Reading", "--progress", "--json"], ["read", "typeset", "upload"]),
+            ]:
+                err_buf = io.StringIO()
+                with (
+                    mock.patch.object(ctl, "require_auth"),
+                    mock.patch.object(ctl, "extract_url_with_fallback", return_value=doc),
+                    mock.patch.object(ctl, "get_browser_active_tab", return_value={"found": True, "url": doc.source_url}),
+                    mock.patch.object(ctl, "extract_browser_active_tab", return_value=doc),
+                    mock.patch.object(ctl, "render_article_to_pdf", side_effect=fake_render),
+                    mock.patch.object(ctl, "run_rmapi", side_effect=fake_rmapi),
+                    mock.patch.object(ctl.sys, "stdout", io.StringIO()),
+                    mock.patch.object(ctl.sys, "stderr", err_buf),
+                ):
+                    rc = ctl.main(argv)
+                self.assertEqual(rc, 0, argv)
+                self.assertEqual([s["step"] for s in self._parse_steps(err_buf.getvalue())], expected, argv)
+
+
 if __name__ == "__main__":
     unittest.main()

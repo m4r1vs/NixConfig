@@ -206,6 +206,15 @@ def _is_rmapi_missing_dir(err_text: str) -> bool:
     )
 
 
+_reports = False
+
+
+def report(step: str) -> None:
+    """With `--progress`: what happens now, for a program that shows it."""
+    if _reports:
+        print("progress", json.dumps({"step": step}), file=sys.stderr, flush=True)
+
+
 def run_rmapi(
     args: Sequence[str],
     *,
@@ -1424,11 +1433,14 @@ def upload_local_file(
     if target_dir != "/":
         rmapi_args.append(target_dir)
 
+    report("upload")
     res = run_rmapi(rmapi_args, timeout=120.0)
     if res.returncode != 0:
         err = _extract_rmapi_error(res)
         if ensure_dir and target_dir != "/" and _is_rmapi_missing_dir(err):
+            report("connect")
             ensure_remote_dir(target_dir)
+            report("upload")
             res = run_rmapi(rmapi_args, timeout=120.0)
             if res.returncode != 0:
                 err = _extract_rmapi_error(res)
@@ -1755,6 +1767,7 @@ def cmd_get(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
 
     before = _snapshot_dir(out_dir)
     subcmd = "geta" if args.annotations else "get"
+    report("download")
     res = run_rmapi([subcmd, remote_path], cwd=out_dir, timeout=120.0)
 
     doc_base = posixpath.basename(remote_path)
@@ -1772,6 +1785,7 @@ def cmd_get(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
     primary: Optional[Path] = None
 
     if no_pages_fallback:
+        report("convert")
         primary = _fallback_extract_raw_pdf(
             remote_path,
             out_dir,
@@ -1837,6 +1851,7 @@ def _render_and_upload_article_result(
 
     with tempfile.TemporaryDirectory(prefix="remarkable-upload-") as tmp_str:
         pdf_path = Path(tmp_str) / filename
+        report("typeset")
         render_article_to_pdf(doc, pdf_path, cfg=cfg, base_dir=base_dir)
 
         kept_path = ""
@@ -1904,6 +1919,7 @@ def _render_and_upload_article(
 
 
 def cmd_send_url(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
+    report("read")
     doc = extract_url_with_fallback(
         args.url,
         via_browser=bool(args.via_browser),
@@ -2028,6 +2044,7 @@ def cmd_browser_tab(args: argparse.Namespace, _cfg: RemarkableConfig) -> int:
 
 
 def cmd_send_browser(args: argparse.Namespace, cfg: RemarkableConfig) -> int:
+    report("read")
     explicit_url: Optional[str] = args.url.strip() if args.url else None
     doc: Optional[ArticleDocument] = None
 
@@ -3169,6 +3186,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_browser.add_argument("--desktop", action="store_true", help="Ask for a URL if no browser has an active webpage.")
     p_browser.add_argument("--json", action="store_true", help="Output structured JSON.")
 
+    for one in (p_put, p_get, p_url, p_md, p_browser):
+        one.add_argument("--progress", action="store_true", help="Say on stderr how far it is, as lines of `progress JSON`.")
+
     p_browser_tab = sub.add_parser("browser-tab", help="Print the currently active browser HTTP(S) tab URL via NixOS Integration.")
     p_browser_tab.add_argument("--browser", default=None, help="Target a specific browser (zen, firefox, helium, chromium).")
     p_browser_tab.add_argument("--json", action="store_true", help="Output structured JSON.")
@@ -3219,6 +3239,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     cfg = load_config()
     as_json = bool(getattr(args, "json", False))
+    global _reports
+    prev_reports = _reports
+    _reports = bool(getattr(args, "progress", False))
 
     handlers = {
         "status": cmd_status,
@@ -3255,6 +3278,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             if exc.hint:
                 print(f"Hint: {exc.hint}", file=sys.stderr)
         return exc.code
+    finally:
+        _reports = prev_reports
 
 
 if __name__ == "__main__":
