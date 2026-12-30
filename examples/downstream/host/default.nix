@@ -7,6 +7,7 @@ the eval-hosts check fails here when a change would break them.
   config,
   lib,
   ownInputs,
+  pkgs,
   systemArgs,
   ...
 }: {
@@ -95,6 +96,9 @@ the eval-hosts check fails here when a change would break them.
         powerMenuExit = true;
       };
       hyprlock.scaling = 2.0;
+      wayland-shell.enable = true;
+      # Does nothing on Linux any more, but can still be set
+      rofi.enable = true;
     };
 
     wayland.windowManager.hyprland.settings = {
@@ -143,6 +147,16 @@ the eval-hosts check fails here when a change would break them.
 
     services.configured.auto-upgrade.schedule = "weekly";
 
-    programs.waybar.settings.mainBar."hyprland/workspaces".format = "{name}";
+    programs = {
+      waybar.settings.mainBar."hyprland/workspaces".format = "{name}";
+      # A menu of its own, from a script that asks with `wayland-shell pick`
+      wayland-shell.menus.example.run = [
+        "${pkgs.writeShellApplication {
+          name = "example-menu";
+          runtimeInputs = [pkgs.wayland-shell];
+          text = "echo Example | wayland-shell pick --placeholder Example…";
+        }}/bin/example-menu"
+      ];
+    };
   };
 }

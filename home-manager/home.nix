@@ -139,7 +139,7 @@ in {
       opencode.enable = host.isDev;
       openhue.enable = host.isGraphical;
       remarkable.enable = lib.mkDefault host.isGraphical;
-      rofi.enable = host.isDarwin;
+      rofi.enable = lib.mkDefault host.isDarwin;
       spotify-player.enable = host.isGraphical || host.isWSL;
       ssh.enable = true;
       stremio.enable = lib.mkDefault (host.windowManager == "hyprland" && host.isDev);
