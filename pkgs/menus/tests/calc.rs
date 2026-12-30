@@ -331,12 +331,20 @@ fn offline() {
     calc.fakes.answer("computer", "ask", Answer { code: 1, err: "hey-computer: the server is out of reach\n".into(), ..Default::default() });
     calc.ask("12 * 7");
     assert!(calc.error().starts_with("Could not reach Wolfram|Alpha: "));
-    let (view, rows) = calc.page("Computer is unavailable");
-    assert_eq!((view.accent, body(&view)), (Accent::Off, ("12 * 7", "Computer is unavailable", "The server is out of reach")));
+    let view = calc.view("the page of the failure", |view| view.accent == Accent::Off);
+    let (_, text, why) = body(&view);
+    assert_eq!(text, "12 * 7");
+    assert!(why.starts_with("The server is out of reach · Could not reach Wolfram|Alpha: "), "{why}");
+    let rows = calc.rows();
+    assert_eq!(calc.error(), "Computer is unavailable");
     assert_eq!(rows, ["open-chatgpt"]);
     // Another question works here too
     calc.ask("again");
     calc.view("the question", |view| view.id == "q2");
+    // And says it again when it comes back
+    calc.menu.back();
+    calc.view("the page of the failure", |view| view.id == "q1");
+    calc.menu.until("the error", |message| matches!(message, ToShell::Error(error) if error.text == "Computer is unavailable"));
     calc.menu.end();
 }
 
@@ -346,7 +354,8 @@ fn chatgpt_if_computer_has_no_answer() {
         let mut calc = start(true);
         calc.fakes.answer("computer", "ask", answer);
         calc.ask(". a & b");
-        calc.page("Computer is unavailable");
+        calc.view("the page of the failure", |view| view.accent == Accent::Off);
+        assert_eq!(calc.error(), "Computer is unavailable");
         calc.menu.pick("open-chatgpt");
         calc.close();
         assert_eq!(calc.fakes.wait("open", 1)[0].args, ["https://chatgpt.com/?q=a%20%26%20b"]);
@@ -362,7 +371,7 @@ fn no_short_answer_opens_the_website() {
         calc.ask("history of ä");
         calc.close();
         assert_eq!(calc.fakes.wait("open", 1)[0].args, ["https://wolframalpha.com/input?i=history%20of%20%C3%A4"]);
-        assert_eq!(calc.fakes.wait("notify", 1)[0].args, ["-u", "low", "-n", "nix-mascot-thinking", "-t", "2000", "-e", "--", "No Short Answer", "I'm opening the website for you..."]);
+        assert_eq!(calc.fakes.wait("notify", 1)[0].args, ["-u", "low", "-n", "nix-mascot-thinking", "-t", "2000", "-e", "--", "No Short Answer", "I'm opening the website for you…"]);
         calc.menu.end();
         assert!(calc.fakes.calls("computer").is_empty());
     }
@@ -375,15 +384,15 @@ fn chatgpt_without_computer() {
         calc.ask(typed);
         calc.close();
         assert_eq!(calc.fakes.wait("open", 1)[0].args, ["https://chatgpt.com/?q=-what%3F"]);
-        assert_eq!(calc.fakes.wait("notify", 1)[0].args[7..], ["--", "Asking OpenAI...", "-what?"]);
+        assert_eq!(calc.fakes.wait("notify", 1)[0].args[7..], ["--", "Asking OpenAI…", "-what?"]);
         calc.menu.end();
     }
     // It is not known whether Wolfram|Alpha has an answer
     let mut calc = start(false);
     calc.ask("refused");
-    let (view, rows) = calc.page("Wolfram|Alpha is unavailable");
-    assert_eq!((view.accent, rows), (Accent::Off, vec!["open-chatgpt".to_string()]));
-    assert_eq!(calc.error(), "Wolfram|Alpha did not take the question (error 403)");
+    let view = calc.view("the page of the failure", |view| view.accent == Accent::Off);
+    assert_eq!(body(&view).2, "Wolfram|Alpha did not take the question (error 403)");
+    assert_eq!((calc.rows(), calc.error().as_str()), (vec!["open-chatgpt".to_string()], "Wolfram|Alpha is unavailable"));
     calc.menu.end();
     assert!(calc.fakes.calls("open").is_empty());
 }

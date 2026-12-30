@@ -147,10 +147,11 @@ impl Menu {
                     let cut = (body.text.as_ref() != Some(text)).then_some("only the beginning is shown");
                     body.detail = Some([Some(source), page.trouble.as_deref(), cut].into_iter().flatten().collect::<Vec<_>>().join(" · "));
                 }
+                // `complain` says what failed
                 Asked::Failed(why) => {
                     view.accent = Accent::Off;
-                    body.text = Some(format!("{} is unavailable", if self.settings.hey_computer.is_some() { ai } else { "Wolfram|Alpha" }));
-                    body.detail = Some(why.clone()).filter(|why| !why.is_empty());
+                    let why = [why.as_str(), page.trouble.as_deref().unwrap_or_default()];
+                    body = Body { text: Some(beginning(&page.question, SHOWN)), detail: Some(why.into_iter().filter(|why| !why.is_empty()).collect::<Vec<_>>().join(" · ")), ..Default::default() };
                     rows = vec![row("open-chatgpt", "web", "Open in ChatGPT", "With the same question")];
                 }
             }
@@ -160,6 +161,13 @@ impl Menu {
         if !self.typed.trim().is_empty() { rows.clear() }
         self.shell.view(view);
         self.shell.set(rows);
+    }
+
+    /// An error belongs to the page that is shown, so one that failed has to say it again when it comes back
+    fn complain(&self) {
+        if let Some(Page { state: Asked::Failed(_), .. }) = self.pages.get(&self.current) {
+            self.shell.error(format!("{} is unavailable", if self.settings.hey_computer.is_some() { "Computer" } else { "Wolfram|Alpha" }));
+        }
     }
 
     /// Only what Enter does changes with the text
@@ -234,6 +242,7 @@ impl Menu {
         self.current = page.parent;
         self.typed = self.pages.get(&self.current).map_or(&self.first, |page| &page.left).clone();
         self.show(Some(self.typed.clone()));
+        self.complain();
     }
     fn left(&mut self, page: u64, with: &str) { *self.pages.get_mut(&page).map_or(&mut self.first, |page| &mut page.left) = with.into() }
 
@@ -252,13 +261,10 @@ impl Menu {
             }
             Found::Wolfram(Wolfram::Nothing) => return self.ask_computer(),
             Found::Wolfram(Wolfram::Broken(why)) => {
-                asked.trouble = Some(why.clone());
+                asked.trouble = Some(why);
                 if self.settings.hey_computer.is_some() { return self.ask_computer() }
                 // ChatGPT is a page in the browser, which would not open either if we are offline
                 asked.state = Asked::Failed(String::new());
-                self.show(None);
-                self.shell.error(why);
-                return;
             }
             Found::Computer(Ok((text, turn))) => {
                 asked.state = Asked::Answer { text, turn: Some(turn) };
@@ -270,6 +276,7 @@ impl Menu {
             Found::Copied(_, Err(error)) => { self.shell.error(format!("Could not copy the answer: {error}")); return }
         }
         self.show(None);
+        self.complain();
     }
 
     /// The window is gone
@@ -286,11 +293,11 @@ impl Menu {
             }
             Then::Paste => if let Err(error) = clip::paste(common) { failed("Could not type the answer", error) },
             Then::Website(question) => {
-                say("nix-mascot-thinking", "No Short Answer", "I'm opening the website for you...");
+                say("nix-mascot-thinking", "No Short Answer", "I'm opening the website for you…");
                 open(WEBSITE, &question);
             }
             Then::Chatgpt { question, say: loud } => {
-                if loud { say("nix-mascot-thinking", "Asking OpenAI...", &question) }
+                if loud { say("nix-mascot-thinking", "Asking OpenAI…", &question) }
                 open(CHATGPT, &question);
             }
             Then::Conversation(turn) => {
