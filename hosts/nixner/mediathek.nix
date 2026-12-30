@@ -38,9 +38,11 @@ in {
     environment = {
       HOST = "127.0.0.1";
       PORT = toString port;
-      CHANNELS = "ARD,ZDF,ARTE.DE";
+      # Include all ARD regional broadcasters, 3sat, ZDF sub-channels, PHOENIX & Funk
+      # because MediathekViewWeb deduplicates cross-posted ARD/ZDF items onto one channel.
+      CHANNELS = "ARD,ZDF,ARTE.DE,3Sat,NDR,WDR,BR,SWR,MDR,RBB,HR,SR,ONE,ARD-alpha,ZDFneo,ZDFinfo,PHOENIX,Funk.net";
       CACHE_TTL_MINUTES = "30";
-      MAX_CONCURRENT_REQUESTS = "4";
+      MAX_CONCURRENT_REQUESTS = "8";
     };
     environmentFiles = [config.age.secrets.mediathek-env.path];
   };
