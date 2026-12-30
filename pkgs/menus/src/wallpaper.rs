@@ -1,7 +1,7 @@
-//! Wallpapers, to try and to set. The window stays open, so several can be tried.
+//! Wallpapers. The window closes with the choice.
 //!
 //! Setting one has two halves of `custom-wallpaper-theme`: the picture, which is there at once, and all the colors that
-//! come from it, which take a while. Whoever tries the next one does not wait for the colors of the last
+//! come from it, which take a while. The notification does not wait for them
 use crate::common::{notify, prelude::*, run, text};
 use std::{collections::{HashSet, VecDeque}, fs, os::unix::fs::{MetadataExt, symlink}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}}, time::SystemTime};
 
@@ -25,14 +25,10 @@ const SIZE: (u32, u32) = (688, 388);
 const WORKERS: usize = 4;
 
 const SMALL: u64 = 0;
-const SET: u64 = 1;
-const THEME: u64 = 2;
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// The longest name of a file, in bytes
 const NAME_MAX: usize = 255;
-/// Of the current one. Its color can be nearly that of the selected one, as both come from the wallpaper. So it has a pin, too
-const CURRENT: [State; 2] = [State::Active, State::Pinned];
 
 struct Wallpaper { name: String, extension: String, small: PathBuf }
 
@@ -95,41 +91,21 @@ fn clean(cache: &Path, wanted: &HashSet<PathBuf>) {
     }
 }
 
-/// A command that gets one name after another, and only the last one of those that came while it was running
-struct Line { id: u64, command: Vec<String>, running: Option<String>, next: Option<String> }
-impl Line {
-    fn new(id: u64, command: &[String]) -> Self { Self { id, command: command.to_vec(), running: None, next: None } }
-    fn push(&mut self, shell: &Shell, name: String) {
-        if self.running.is_some() { self.next = Some(name); return }
-        let argv = run::argv(&self.command, [&name]);
-        self.running = Some(name);
-        job(&shell.events(), self.id, move || run::run(&argv, None, LIMIT).map(drop));
-    }
-    /// It is through with this one. Goes on with the next
-    fn ended(&mut self, shell: &Shell) -> String {
-        let name = self.running.take().unwrap_or_default();
-        if let Some(next) = self.next.take() { self.push(shell, next) }
-        name
-    }
-    fn idle(&self) -> bool { self.running.is_none() }
-}
-
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
     let _ = fs::create_dir_all(&settings.directory);
     let cache = settings.common.cache_home.join("menus/wallpaper");
     let _ = fs::create_dir_all(&cache);
     let all = wallpapers(&settings.directory, &cache);
-    let mut current = fs::read_link(&settings.current).ok().and_then(|path| Some(path.file_name()?.to_str()?.to_string()));
+    let current = fs::read_link(&settings.current).ok().and_then(|path| Some(path.file_name()?.to_str()?.to_string()));
     let view = |busy, unreadable: bool| View {
-        // The current one is drawn in secondary, and in light mode primary is often the same as that
-        id: "main".into(), layout: Layout::Tiles, columns: 3, width: Width::Wide, accent: Accent::Tertiary, search: Search::Title, icon: Icon::name("find"),
+        id: "main".into(), layout: Layout::Tiles, columns: 3, width: Width::Wide, accent: Accent::Secondary, search: Search::Title, icon: Icon::name("find"),
         placeholder: Some("Find a Wallpaper…".into()), empty: Some(format!("No pictures in {}", text::path(&settings.directory))), busy,
         status: unreadable.then(|| "Some pictures cannot be read".into()), ..Default::default()
     };
     shell.view(View { select: current.clone(), ..view(false, false) });
     let there: Vec<bool> = all.iter().map(|wallpaper| ready(&wallpaper.small)).collect();
     shell.rows(all.iter().zip(&there).map(|(wallpaper, there)| Row {
-        image: there.then(|| wallpaper.small.clone()), state: if current.as_ref() == Some(&wallpaper.name) { CURRENT.into() } else { vec![] },
+        image: there.then(|| wallpaper.small.clone()), state: if current.as_ref() == Some(&wallpaper.name) { vec![State::Active] } else { vec![] },
         ..Row::new(wallpaper.name.clone(), title(&wallpaper.name))
     }).collect());
 
@@ -159,54 +135,30 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
     if workers > 0 { shell.view(view(true, false)); }
     std::thread::spawn(move || clean(&cache, &wanted));
 
-    // `is_closed` is known before the last Enter was read
-    let mut closed = false;
-    let (mut set, mut theme) = (Line::new(SET, &settings.set), Line::new(THEME, &settings.theme));
-    for event in &events {
-        match event {
-            Event::Shell(FromShell::Pick(pick)) if !pick.id.is_empty() => {
-                if settings.directory.join(&pick.id).is_file() { set.push(&shell, pick.id); }
-                else {
-                    shell.remove(vec![pick.id.clone()]);
-                    shell.error(format!("{} is gone", title(&pick.id)));
-                }
+    let name = loop {
+        match events.recv() {
+            Ok(Event::Shell(FromShell::Pick(pick))) if !pick.id.is_empty() => {
+                if settings.directory.join(&pick.id).is_file() { break pick.id }
+                shell.remove(vec![pick.id.clone()]);
+                shell.error(format!("{} is gone", title(&pick.id)));
             }
-            Event::Done(SMALL, some) => { workers -= 1; unreadable |= take::<bool>(some) }
-            Event::Done(SET, ended) => {
-                let (worked, name) = (take::<Result<(), RunError>>(ended).is_ok(), set.ended(&shell));
-                if worked {
-                    let state = |id: &str, state| { shell.update(Update { id: id.into(), state: Some(state), ..Default::default() }); };
-                    if let Some(old) = current.replace(name.clone()) { state(&old, vec![]) }
-                    state(&name, CURRENT.into());
-                    theme.push(&shell, name.clone());
-                }
-                // The next one says it for both
-                if set.idle() { tell(&shell, &settings, worked, &name, "Could not set the wallpaper") }
+            Ok(Event::Done(SMALL, some)) => {
+                workers -= 1;
+                unreadable |= take::<bool>(some);
+                shell.view(view(workers > 0, unreadable));
             }
-            Event::Done(THEME, ended) => {
-                let (worked, name) = (take::<Result<(), RunError>>(ended).is_ok(), theme.ended(&shell));
-                if !worked && theme.idle() { tell(&shell, &settings, false, &name, "Could not change the colors") }
-            }
-            Event::Shell(FromShell::Closed(_)) => closed = true,
-            _ => continue,
+            // What was picked just before is read first
+            Ok(Event::Shell(FromShell::Closed(_))) | Err(_) => return,
+            _ => {}
         }
-        let busy = workers > 0 || !set.idle() || !theme.idle();
-        if closed && !busy { return }
-        shell.view(view(busy, unreadable));
-    }
-}
-
-/// In the window, or in a notification if that is closed
-fn tell(shell: &Shell, settings: &Settings, worked: bool, name: &str, failed: &str) {
-    match (shell.is_closed(), worked) {
-        (false, true) => { shell.note("Wallpaper set"); }
-        (false, false) => { shell.error(failed); }
-        (true, true) => {
-            let picture = settings.directory.join(name);
-            notify::send(&settings.common, Notice { title: "New Wallpaper:", body: name, picture: &picture.to_string_lossy(), urgency: Urgency::Low, tag: "wallpaper-change", ms: 1800, transient: true, ..Default::default() });
-        }
-        (true, false) => notify::send(&settings.common, Notice { title: failed, body: name, icon: "nix-mascot-confused", urgency: Urgency::Critical, ..Default::default() }),
-    }
+    };
+    shell.close();
+    let set = |command: &[String]| run::run(&run::argv(command, [&name]), None, LIMIT).is_ok();
+    let failed = |title| notify::send(&settings.common, Notice { title, body: &name, icon: "nix-mascot-confused", urgency: Urgency::Critical, ..Default::default() });
+    if !set(&settings.set) { return failed("Could not set the wallpaper") }
+    let picture = settings.directory.join(&name);
+    notify::send(&settings.common, Notice { title: "New Wallpaper:", body: &name, picture: &picture.to_string_lossy(), urgency: Urgency::Low, tag: "wallpaper-change", ms: 1800, transient: true, ..Default::default() });
+    if !set(&settings.theme) { failed("Could not change the colors") }
 }
 
 #[cfg(test)]

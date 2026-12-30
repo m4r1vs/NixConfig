@@ -24,7 +24,7 @@ in {
           layout = "tiles";
           columns = 3;
           width = "wide";
-          accent = "tertiary";
+          accent = "secondary";
           search = "title";
           placeholder = "Find a Wallpaper…";
           icon.name = "find";
