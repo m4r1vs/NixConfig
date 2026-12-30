@@ -12,11 +12,18 @@ in {
     };
     mediathek-nginx = {
       file = ../../secrets/mediathek-nginx.age;
+      # Place symlink in a nginx-owned directory so nginx can glob *.conf
+      # (build-time `nginx -t` needs a glob, while /run/agenix itself is 0751).
+      path = "/run/nginx-mediathek/location.conf";
       owner = config.services.nginx.user;
       inherit (config.services.nginx) group;
       mode = "0400";
     };
   };
+
+  systemd.tmpfiles.rules = [
+    "d /run/nginx-mediathek 0750 ${config.services.nginx.user} ${config.services.nginx.group} -"
+  ];
 
   virtualisation.oci-containers.containers.mediathek = {
     image = "ghcr.io/tuschla/mediathekview-2-stremio@sha256:46dcee298e1c4f38fd75929b48f6c4fe26dd5722099149484adc9746739b541a";
@@ -59,7 +66,7 @@ in {
       # clients with the manifest URL can query MediathekViewWeb through nixner.
       # Glob suffix allows build-time `nginx -t` to pass before agenix decrypts.
       extraConfig = ''
-        include ${config.age.secrets.mediathek-nginx.path}*;
+        include /run/nginx-mediathek/*.conf;
       '';
       locations = {
         "/" = {
