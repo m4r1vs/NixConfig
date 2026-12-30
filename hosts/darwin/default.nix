@@ -56,6 +56,7 @@ in {
         "slack" # Work Messages
         "spotify" # Music streaming
         "steam" # Game Library
+        "stremio" # Streaming media center
         "utm" # VMs
       ];
       masApps = {
