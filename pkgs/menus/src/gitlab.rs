@@ -195,10 +195,10 @@ impl Gitlab {
     fn list(&self, back: Option<String>) {
         let problem = [&self.assigned, &self.review].into_iter().flatten().filter_map(|(_, problem)| problem.as_ref()).max();
         let none = self.all.is_empty();
-        let empty = if none { "Nothing assigned to you and no review requested" } else { "No merge request with this text" };
         let page = |busy| View {
             id: "main".into(), input: Input::Query, sort: Sort::None, icon: Icon::name("assigned"), placeholder: Some("Search GitLab MRs…".into()), select: back.clone(), busy,
-            empty: (!none || problem.is_none()).then(|| empty.into()), ..Default::default()
+            // Not if there only is none for the text
+            empty: (none && problem.is_none()).then(|| "Nothing assigned to you and no review requested".into()), ..Default::default()
         };
         let busy = self.assigned.is_none() || self.review.is_none();
         // First the page if it is another one, but not without `busy` before its rows are there

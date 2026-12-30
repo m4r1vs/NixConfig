@@ -47,7 +47,7 @@ const RUN: u64 = 1;
 /// It waits 3 s for hyprsunset by itself
 const LIMIT: Duration = Duration::from_secs(15);
 const FAILED: &str = "Night Light is not running";
-const HELP: &str = "Type a preset, a temperature like 3400 K or a brightness like 85 %";
+const HELP: &str = "Type a preset, a temperature like 3400K or a brightness like 85%";
 
 /// One line of `nightlight status`
 #[derive(Clone, Debug, PartialEq)]
@@ -59,7 +59,7 @@ impl Status {
     }
 }
 
-/// `85`, `85 %`, `3400` or `3400 K`, within the limits, and its row. Up to 100 it can only be a brightness
+/// `85`, `85%`, `3400` or `3400 K`, within the limits, and its row. Up to 100 it can only be a brightness
 fn value(text: &str, day: u32) -> Option<(Act, Row)> {
     let text = text.trim();
     let digits = text.trim_end_matches(['%', 'k', 'K']);
@@ -69,7 +69,7 @@ fn value(text: &str, day: u32) -> Option<(Act, Row)> {
     let typed = digits.parse().unwrap_or(u32::MAX);
     let percent = unit == "%" || unit.is_empty() && typed <= PERCENT.1;
     let n = if percent { typed.clamp(PERCENT.0, PERCENT.1) } else { typed.clamp(COLDEST, day) };
-    let (act, icon, title) = if percent { (Act::Gamma(n), "dim", format!("Set brightness to {n} %")) } else { (Act::Set(n), "evening", format!("Set {n} K")) };
+    let (act, icon, title) = if percent { (Act::Gamma(n), "dim", format!("Set brightness to {n}%")) } else { (Act::Set(n), "evening", format!("Set {n}K")) };
     // Why it is not the number that was typed
     let hint = match (typed.cmp(&n), percent) { (std::cmp::Ordering::Equal, _) => None, (std::cmp::Ordering::Less, _) => Some("The lowest".into()), (_, _) => Some("The highest".into()) };
     Some((act, Row { icon: Icon::name(icon), hint, ..Row::new("value", title) }))
@@ -95,13 +95,16 @@ impl Page {
             _ => format!("{}K", s.kelvin),
         });
         View {
-            id: "main".into(), columns: 2, input: Input::Query, sort: Sort::None, placeholder: Some("Preset, Kelvin or %…".into()), icon: Icon::name("evening"),
-            empty: Some(HELP.into()), status, busy: self.asking || self.running.is_some(),
+            id: "main".into(), columns: self.columns(), input: Input::Query, sort: Sort::None, placeholder: Some("Preset, Kelvin or %…".into()), icon: Icon::name("evening"),
+            status, busy: self.asking || self.running.is_some(),
             // Without it the shell sends no Enter while there is no row. After a text without any, that is until the
-            // rows for the next one are there, and Enter can be faster
+            // rows for the next one are there, and Enter can be faster. It says something, unlike other menus where nothing
+            // matches, as the text may have been meant as a value
             other: Some(Other::new("none", HELP, When::Nomatch)), ..Default::default()
         }
     }
+    /// The row of a value has the whole line
+    fn columns(&self) -> u8 { if value(&self.typed, self.day).is_some() { 1 } else { 2 } }
     fn row(&self, (icon, title, act): (&str, &str, Act)) -> Row {
         let hint = match act {
             Act::Auto => self.status.as_ref().map(|s| format!("{}K", s.sun_kelvin)),
@@ -163,7 +166,12 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
     let (mut closing, mut closed) = (false, false);
     for event in &events {
         match event {
-            Event::Shell(FromShell::Query(typed)) => { page.typed = typed.text; shell.set(page.rows()); }
+            Event::Shell(FromShell::Query(typed)) => {
+                let before = page.columns();
+                page.typed = typed.text;
+                shell.set(page.rows());
+                if page.columns() != before { shell.view(page.view()); }
+            }
             Event::Shell(FromShell::Pick(pick)) if !closing => {
                 let Some((act, close)) = page.picked(&pick) else { continue };
                 closing = close;
@@ -213,14 +221,14 @@ mod tests {
     fn a_typed_value() {
         let says = |text: &str| value(text, 6500).map(|(act, row)| (act.id(), row.title, row.hint.unwrap_or_default()));
         let is = |id: &str, title: &str, hint: &str| Some((id.into(), title.into(), hint.into()));
-        for text in ["85", "85%", " 85 % ", "085"] { assert_eq!(says(text), is("gamma 85", "Set brightness to 85 %", ""), "{text}") }
-        for text in ["3400", "3400K", "3400k", "3400 K "] { assert_eq!(says(text), is("set 3400", "Set 3400 K", ""), "{text}") }
-        assert_eq!(says("100"), is("gamma 100", "Set brightness to 100 %", ""));
-        assert_eq!(says("101"), is("set 1500", "Set 1500 K", "The lowest"));
-        assert_eq!(says("0"), is("gamma 40", "Set brightness to 40 %", "The lowest"));
-        assert_eq!(says("300%"), is("gamma 100", "Set brightness to 100 %", "The highest"));
-        assert_eq!(says("85K"), is("set 1500", "Set 1500 K", "The lowest"));
-        assert_eq!(says("99999999999999"), is("set 6500", "Set 6500 K", "The highest"));
+        for text in ["85", "85%", " 85 % ", "085"] { assert_eq!(says(text), is("gamma 85", "Set brightness to 85%", ""), "{text}") }
+        for text in ["3400", "3400K", "3400k", "3400 K "] { assert_eq!(says(text), is("set 3400", "Set 3400K", ""), "{text}") }
+        assert_eq!(says("100"), is("gamma 100", "Set brightness to 100%", ""));
+        assert_eq!(says("101"), is("set 1500", "Set 1500K", "The lowest"));
+        assert_eq!(says("0"), is("gamma 40", "Set brightness to 40%", "The lowest"));
+        assert_eq!(says("300%"), is("gamma 100", "Set brightness to 100%", "The highest"));
+        assert_eq!(says("85K"), is("set 1500", "Set 1500K", "The lowest"));
+        assert_eq!(says("99999999999999"), is("set 6500", "Set 6500K", "The highest"));
         for text in ["", " ", "%", "K", "-300", "+300", "3.5", "85%%", "3400KK", "85 %K", "warm", "3400 warm", "٣"] { assert_eq!(says(text), None, "{text}") }
     }
 

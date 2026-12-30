@@ -306,7 +306,7 @@ impl Lights {
     }
     /// All rows of the page
     fn rows(&self) -> Vec<Row> {
-        let retry = Row { icon: Icon::name("refresh"), state: if self.reading { vec![State::Busy] } else { vec![] }, ..Row::new("retry", "Try again") };
+        let retry = Row { icon: Icon::name("refresh"), state: if self.reading { vec![State::Busy] } else { vec![] }, ..Row::new("retry", "Try Again") };
         let setup = |title| Row { icon: Icon::name("settings"), ..Row::new("setup", title) };
         match &self.page {
             Page::Rooms => {
@@ -321,7 +321,7 @@ impl Lights {
                 rows
             }
             Page::Room(id) => self.shown.iter().find(|room| room.id == *id).map(Room::rows).unwrap_or_default(),
-            Page::Silent => vec![retry, setup("Set up the bridge")],
+            Page::Silent => vec![retry, setup("Set Up the Bridge")],
             Page::NoBridge => vec![setup("Pair Philips Hue Bridge")],
         }
     }
@@ -334,15 +334,14 @@ impl Lights {
             Page::Rooms => {
                 let on = self.shown.iter().filter(|room| room.on).count();
                 let status = match (self.shown.len(), on) { _ if self.reading => None, (0, _) => Some("No rooms".into()), (_, 0) => Some("All off".into()), (all, on) => Some(format!("{on} of {all} on")) };
-                let view = View { id: "main".into(), layout: Layout::Tiles, columns: 3, placeholder: Some("Select a Room…".into()), status, empty: Some(if self.shown.is_empty() { "No Hue rooms found" } else { "No room with this name" }.into()), ..view };
+                let view = View { id: "main".into(), layout: Layout::Tiles, columns: 3, placeholder: Some("Select a Room…".into()), status, empty: self.shown.is_empty().then(|| "No Hue rooms found".into()), ..view };
                 self.show(view, rows);
             }
             Page::Room(id) => {
                 let Some(room) = self.shown.iter().find(|room| room.id == *id) else { return };
                 let view = View {
                     // Beside a longer name there is no room for the text
-                    id: format!("room:{id}"), parent: Some("main".into()), placeholder: Some("Action or Brightness %…".into()), status: Some(format!("{} · {}", cut(&room.name, 26), room.value())),
-                    empty: Some("No scene or light with this name".into()), ..view
+                    id: format!("room:{id}"), parent: Some("main".into()), placeholder: Some("Action or Brightness %…".into()), status: Some(format!("{} · {}", cut(&room.name, 26), room.value())), ..view
                 };
                 self.show(view, rows);
             }

@@ -59,9 +59,7 @@ fn encoded(text: &str) -> String {
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
     let view = |busy| View {
         id: "main".into(), accent: Accent::Secondary, search: Search::Title, placeholder: Some("Open Obsidian Note…".into()), icon: Icon::name("obsidian"), busy,
-        empty: Some("There are no notes in this vault".into()),
-        // Only to say it. An empty page is one without any rows, not one where none matches
-        other: Some(Other::new("none", "No note with this name", When::Nomatch)), ..Default::default()
+        empty: Some("There are no notes in this vault".into()), ..Default::default()
     };
     // The window waits 40 ms for its first rows, and reading them is mostly faster. It is only busy if not
     shell.view(view(false));

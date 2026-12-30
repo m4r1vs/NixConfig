@@ -124,8 +124,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
         // The current one is drawn in secondary, and in light mode primary is often the same as that
         id: "main".into(), layout: Layout::Tiles, columns: 3, width: Width::Wide, accent: Accent::Tertiary, search: Search::Title, icon: Icon::name("find"),
         placeholder: Some("Find a Wallpaper…".into()), empty: Some(format!("No pictures in {}", text::path(&settings.directory))), busy,
-        status: unreadable.then(|| "Some pictures cannot be read".into()),
-        other: Some(Other::new("none", "No wallpaper with this name", When::Nomatch)), ..Default::default()
+        status: unreadable.then(|| "Some pictures cannot be read".into()), ..Default::default()
     };
     shell.view(View { select: current.clone(), ..view(false, false) });
     let there: Vec<bool> = all.iter().map(|wallpaper| ready(&wallpaper.small)).collect();

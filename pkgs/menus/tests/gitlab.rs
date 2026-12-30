@@ -63,7 +63,7 @@ fn the_list() {
     ]);
     // Found by all of the name
     assert_eq!(rows[4].keywords.as_deref(), Some("very-long-project-name font"));
-    assert_eq!(page.empty.as_deref(), Some("No merge request with this text"));
+    assert_eq!(page.empty, None);
     menu.end();
 
     let requests = server.requests();
@@ -84,7 +84,7 @@ fn only_whole_words_are_found() {
     let first = view(&mut menu);
     assert_eq!((first.input, first.query), (Input::Query, None));
     let (page, all) = whole(&mut menu);
-    assert_eq!((ids(&all), page.empty.as_deref()), (vec!["!11".to_string(), "!10".into(), "!77".into(), "!78".into()], Some("No merge request with this text")));
+    assert_eq!((ids(&all), page.empty), (vec!["!11".to_string(), "!10".into(), "!77".into(), "!78".into()], None));
     for (text, expected) in [("Search", vec!["!77"]), ("index new", vec!["!77"]), ("!78", vec!["!78"]), ("backend", vec!["!77", "!78"]), ("fix/login", vec!["!10"]), ("srch", vec![]), ("search zebra", vec![]), ("", vec!["!11", "!10", "!77", "!78"])] {
         menu.query(text);
         assert_eq!(ids(&rows(&mut menu)), expected, "{text}");

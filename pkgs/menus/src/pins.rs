@@ -125,7 +125,7 @@ fn list(settings: &Settings) -> Result<(Vec<Tab>, Vec<String>), String> {
         Err(RunError::Timeout) => return Err("The browser did not answer in time".into()),
         Err(error) => return Err(error.to_string()),
     };
-    let Ok(answer) = serde_json::from_str::<Answer>(&output) else { return Err("No browser connected to nixos-browser-ctl".into()) };
+    let Ok(answer) = serde_json::from_str::<Answer>(&output) else { return Err("No browser is connected".into()) };
     let (good, bad): (Vec<_>, Vec<_>) = answer.browsers.into_iter().partition(|browser| browser.ok);
     match answer.tabs {
         Some(tabs) if answer.ok && (!good.is_empty() || bad.is_empty()) => Ok((
@@ -155,10 +155,11 @@ impl Pins {
         job(&self.shell.events(), LIST, move || list(&settings));
     }
     fn view(&self) {
-        let empty = if self.tabs.is_empty() { "No pinned tabs found." } else { "No pinned tab with this name" };
         self.shell.view(View {
             id: "main".into(), input: Input::Query, sort: Sort::None, icon: Icon::name("pin"), placeholder: Some("Jump to Pinned Tab…".into()),
-            busy: self.loading || self.switching.is_some(), status: self.status.clone(), empty: Some(empty.into()), ..Default::default()
+            busy: self.loading || self.switching.is_some(), status: self.status.clone(),
+            // Not if there only is none for the text
+            empty: self.tabs.is_empty().then(|| "No pinned tabs found".into()), ..Default::default()
         });
     }
     /// Those that fit to a text, the best first, else in the order of the browser

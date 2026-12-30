@@ -246,10 +246,10 @@ fn only_whole_words_are_found() {
     // Nothing says that Enter would do something
     menu.back();
     let (view, _) = page(&mut menu);
-    assert_eq!((view.id.as_str(), view.empty.as_deref()), ("main", Some("No room with this name")));
+    assert_eq!((view.id.as_str(), view.empty.as_deref()), ("main", None));
     menu.pick("room:r-bed");
     let (view, all) = page(&mut menu);
-    assert_eq!((view.other, view.empty.as_deref()), (None, Some("No scene or light with this name")));
+    assert_eq!((view.other, view.empty.as_deref()), (None, None));
     // The same for Enter before the rows for the last key: neither the light nor the first row of all
     assert_eq!(all[0].id, "on");
     menu.act("on", "", "night");
@@ -456,7 +456,7 @@ fn a_bridge_out_of_reach() {
     let mut menu = start(&fakes, "127.0.0.1:1");
     let (view, rows) = home(&mut menu);
     assert_eq!((view.placeholder.as_deref(), view.accent, view.parent), (Some("Hue Bridge Unreachable"), Accent::Off, None));
-    assert_eq!(rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), ["Try again", "Set up the bridge"]);
+    assert_eq!(rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), ["Try Again", "Set Up the Bridge"]);
     assert_eq!(error(&mut menu), "Could not reach Hue Bridge at 127.0.0.1:1");
     menu.pick("retry");
     let (view, rows) = page(&mut menu);

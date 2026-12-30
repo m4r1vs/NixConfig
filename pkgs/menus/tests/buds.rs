@@ -81,10 +81,10 @@ fn connected_with_the_app() {
     let (view, rows) = buds.page();
     assert_eq!((view.placeholder.as_deref(), view.status.as_deref(), view.columns, view.width), (Some("Test Buds…"), Some("AAC"), 0, Width::default()));
     let body = view.body.unwrap();
-    assert_eq!((body.text.as_deref(), body.size), (Some("Left 80 % · Right 75 %"), Size::Large));
+    assert_eq!((body.text.as_deref(), body.size), (Some("Left 80% · Right 75%"), Size::Large));
     // Both actions with the same title
-    assert_eq!(ids(&rows), ["disconnect", "action:AmbientToggle", "action:AncToggle", "action:LockTouchpadToggle", "battery", "codec", "open"]);
-    assert_eq!((rows[5].hint.as_deref(), rows[1].title.as_str()), (Some("AAC"), "Toggle ambient sound"));
+    assert_eq!(ids(&rows), ["disconnect", "codec", "open", "action:AmbientToggle", "action:AncToggle", "action:LockTouchpadToggle", "battery"]);
+    assert_eq!((rows[1].hint.as_deref(), rows[3].title.as_str()), (Some("AAC"), "Toggle ambient sound"));
     buds.menu.end();
 }
 
@@ -95,9 +95,12 @@ fn the_app_comes_later() {
         fakes.answer("app", "action --list", "ShowBatteryPopup: Show the battery\n");
     });
     // Without its rows, but Disconnect works at once
-    let first = buds.menu.find("the first rows", |message| match message { ToShell::Set(rows) if !rows.is_empty() => Some(rows), _ => None });
+    let charge = buds.menu.find("the charge that Bluetooth knows", |message| match message { ToShell::View(view) => view.body.and_then(|body| body.text), _ => None });
+    assert_eq!(charge, "Battery 80%");
+    let first = buds.rows();
     assert_eq!(ids(&first), ["disconnect", "codec", "open"]);
-    assert_eq!(ids(&buds.page().1), ["disconnect", "action:ShowBatteryPopup", "codec", "open"]);
+    // Nothing has moved
+    assert_eq!(ids(&buds.page().1), ["disconnect", "codec", "open", "action:ShowBatteryPopup"]);
     buds.menu.end();
 }
 
@@ -108,7 +111,7 @@ fn connected_without_the_app() {
         fakes.answer("pw-metadata", "-n default 0 default.audio.sink", "update: value:'{\"name\":\"speakers\"}'\n");
     });
     let (view, rows) = buds.page();
-    assert_eq!((view.status.as_deref(), view.body.is_none()), (Some("80% · AAC"), true));
+    assert_eq!((view.status.as_deref(), view.body.unwrap().text.as_deref()), (Some("AAC"), Some("Battery 80%")));
     assert_eq!(ids(&rows), ["connect", "disconnect", "codec", "open", "tray"]);
     assert_eq!(rows[0].title, "Connect and switch audio");
     buds.menu.end();
@@ -133,7 +136,7 @@ fn not_connected() {
     let mut buds = start(away);
     let (view, rows) = buds.page();
     assert_eq!((view.accent, view.status.as_deref(), view.body.is_none()), (Accent::default(), Some("Disconnected"), true));
-    assert_eq!(ids(&rows)[..2], ["connect", "action:AmbientToggle"]);
+    assert_eq!(ids(&rows)[..2], ["connect", "open"]);
     buds.menu.end();
 }
 
@@ -156,20 +159,20 @@ fn what_failed_is_said() {
         buds.menu.end();
     };
     let no_app = || ("busctl", "", failing(1, "no such name"));
-    let all = ["disconnect", "action:AmbientToggle", "action:AncToggle", "action:LockTouchpadToggle", "battery", "codec", "open"];
+    let all = ["disconnect", "codec", "open", "action:AmbientToggle", "action:AncToggle", "action:LockTouchpadToggle", "battery"];
     shows(&[], &[], "AAC", &all);
     // It writes that to its output and not to its errors
     shows(&[no_app(), ("bluetoothctl", "devices", Answer { out: "No default controller available\n".into(), code: 1, ..Default::default() })], &["Bluetooth is not available: No default controller available"], "Disconnected", &["connect", "open", "tray"]);
     shows(&[no_app(), ("bluetoothctl", &format!("info {BUDS}"), failing(1, "org.bluez.Error\n"))], &["Bluetooth is not available: org.bluez.Error"], "Disconnected", &["connect", "open", "tray"]);
-    shows(&[no_app(), ("pw-dump", "", failing(1, "can't connect"))], &["Could not read the audio devices: can't connect"], "80%", &["connect", "disconnect", "open", "tray"]);
+    shows(&[no_app(), ("pw-dump", "", failing(1, "can't connect"))], &["Could not read the audio devices: can't connect"], "", &["connect", "disconnect", "open", "tray"]);
     shows(&[("pw-metadata", "", failing(1, "")), ("pw-metadata", "-n default 0 default.audio.sink", failing(1, ""))], &["Could not read the audio devices"], "AAC", &[&["connect"], &all[..]].concat());
     // It ends with 0 also if it failed
-    shows(&[("app", "action --list", failing(0, "error: No reply from the service\n  at Tmds.DBus"))], &["GalaxyBudsClient did not list its actions: No reply from the service"], "AAC", &["disconnect", "battery", "codec", "open"]);
+    shows(&[("app", "action --list", failing(0, "error: No reply from the service\n  at Tmds.DBus"))], &["GalaxyBudsClient did not list its actions: No reply from the service"], "AAC", &["disconnect", "codec", "open", "battery"]);
     // That the app has no buds is an answer, that it has none is not
-    shows(&[("app", "device --get-all --json", failing(0, "error: not connected"))], &[], "80% · AAC", &all.into_iter().filter(|id| *id != "battery").collect::<Vec<_>>());
-    shows(&[("app", "device --get-all --json", failing(1, "error: no bus"))], &["GalaxyBudsClient did not say how the buds are: no bus"], "80% · AAC", &all.into_iter().filter(|id| *id != "battery").collect::<Vec<_>>());
+    shows(&[("app", "device --get-all --json", failing(0, "error: not connected"))], &[], "AAC", &all.into_iter().filter(|id| *id != "battery").collect::<Vec<_>>());
+    shows(&[("app", "device --get-all --json", failing(1, "error: no bus"))], &["GalaxyBudsClient did not say how the buds are: no bus"], "AAC", &all.into_iter().filter(|id| *id != "battery").collect::<Vec<_>>());
     // Both, as there is only room for one error
-    shows(&[("pw-dump", "", failing(1, "")), ("app", "action --list", failing(0, "error: no"))], &["Could not read the audio devices · GalaxyBudsClient did not list its actions: no"], "", &["connect", "disconnect", "battery", "open"]);
+    shows(&[("pw-dump", "", failing(1, "")), ("app", "action --list", failing(0, "error: no"))], &["Could not read the audio devices · GalaxyBudsClient did not list its actions: no"], "", &["connect", "disconnect", "open", "battery"]);
 }
 
 #[test]

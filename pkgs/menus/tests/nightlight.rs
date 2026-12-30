@@ -8,6 +8,7 @@ fn start(fakes: &Fakes) -> Menu {
 }
 fn status(menu: &mut Menu) -> View { menu.find("the status", |m| match m { ToShell::View(view) if view.status.is_some() && !view.busy => Some(*view), _ => None }) }
 fn set(menu: &mut Menu) -> Vec<Row> { menu.find("the rows again", |m| match m { ToShell::Set(rows) => Some(rows), _ => None }) }
+fn columns(menu: &mut Menu) -> u8 { menu.find("the page", |m| match m { ToShell::View(view) => Some(view.columns), _ => None }) }
 fn titles(rows: &[Row]) -> Vec<&str> { rows.iter().map(|r| r.title.as_str()).collect() }
 fn closes(menu: &mut Menu) { menu.until("the menu closes", |m| matches!(m, ToShell::Close(_))); }
 fn runs(fakes: &Fakes) -> Vec<String> { fakes.calls("nightlight").into_iter().map(|c| c.args.join(" ")).filter(|a| a != "status").collect() }
@@ -21,7 +22,7 @@ fn the_rows_are_there_before_the_values() {
     assert_eq!((view.input, view.columns, view.placeholder.as_deref()), (Input::Query, 2, Some("Preset, Kelvin or %…")));
     // Without it the shell sends no Enter while there is no row, also not one that comes before the rows for a new text
     let other = view.other.unwrap();
-    assert_eq!((other.when, Some(other.label)), (When::Nomatch, view.empty));
+    assert_eq!((other.when, other.label.as_str()), (When::Nomatch, "Type a preset, a temperature like 3400K or a brightness like 85%"));
     let rows = menu.find("the rows", |m| match m { ToShell::Rows(rows) => Some(rows), _ => None });
     let seen: Vec<_> = rows.iter().map(|r| (r.id.as_str(), r.title.as_str(), r.hint.as_deref().unwrap_or("-"), r.icon.as_ref().unwrap().name.as_deref().unwrap())).collect();
     assert_eq!(seen, [
@@ -74,9 +75,11 @@ fn it_searches_itself() {
     assert_eq!(titles(&set(&mut menu)), ["Warm", "Warmer"]);
     menu.query("300");
     let rows = set(&mut menu);
-    assert_eq!((rows[0].id.as_str(), rows[0].title.as_str(), rows.len()), ("value", "Set 1500 K", 1));
+    assert_eq!((rows[0].id.as_str(), rows[0].title.as_str(), rows.len()), ("value", "Set 1500K", 1));
+    assert_eq!(columns(&mut menu), 1);
     menu.query("frost");
     assert!(set(&mut menu).is_empty());
+    assert_eq!(columns(&mut menu), 2);
     menu.act("", "open", "frost");
     // A row of the page from before the last key
     menu.act("value", "open", "frost");

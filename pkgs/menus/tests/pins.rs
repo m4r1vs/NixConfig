@@ -65,7 +65,7 @@ fn typed_text_gives_the_best_first_also_before_the_tabs_are_there() {
     menu.query("zebra");
     assert!(rows(&mut menu).is_empty());
     // Not that nothing is pinned
-    assert!(menu.log().iter().rfind(|line| line.contains(r#""view""#)).unwrap().contains("No pinned tab with this name"));
+    assert!(!menu.log().iter().rfind(|line| line.contains(r#""view""#)).unwrap().contains("No pinned"));
     menu.query("");
     assert_eq!(rows(&mut menu).len(), 6);
     menu.end();
@@ -169,15 +169,15 @@ fn nothing_pinned_and_no_browser() {
     let mut menu = start(&fakes);
     assert!(rows(&mut menu).is_empty());
     let page = view(&mut menu);
-    assert_eq!((page.busy, page.empty.as_deref()), (false, Some("No pinned tabs found.")));
+    assert_eq!((page.busy, page.empty.as_deref()), (false, Some("No pinned tabs found")));
     menu.end();
     for (answer, expected) in [
         // As it does it: JSON, and exit code 1
         (Answer { code: 1, ..r#"{"ok": false, "code": "NO_BRIDGE", "error": "No running browser with the NixOS Integration extension is connected."}"#.into() }, "No running browser with the NixOS Integration extension is connected."),
         (r#"{"ok": true, "browsers": [{"browser": "zen", "ok": false}, {"browser": "helium", "ok": false, "error": "It is asleep"}], "tabs": []}"#.into(), "It is asleep"),
         (r#"{"ok": true, "browsers": [{"browser": "zen", "ok": false}], "tabs": []}"#.into(), "Failed to query pinned tabs from browser"),
-        ("oops".into(), "No browser connected to nixos-browser-ctl"),
-        ("".into(), "No browser connected to nixos-browser-ctl"),
+        ("oops".into(), "No browser is connected"),
+        ("".into(), "No browser is connected"),
     ] {
         fakes.answer("ctl", "list-pinned-tabs", answer);
         let mut menu = start(&fakes);

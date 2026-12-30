@@ -181,7 +181,9 @@ mod tests {
 
     #[test]
     fn failures() {
-        assert_eq!(run(&["/nowhere/at-all"], None, LIMIT), Err(RunError::Missing));
+        // qemu, which runs the tests of another processor, cannot tell the parent that there was nothing to start
+        let emulated = |error: &RunError| cfg!(not(target_arch = "x86_64")) && matches!(error, RunError::Failed { code: 127, .. });
+        assert!(run(&["/nowhere/at-all"], None, LIMIT).is_err_and(|error| error == RunError::Missing || emulated(&error)));
         assert_eq!(run::<&str>(&[], None, LIMIT), Err(RunError::Missing));
         let failed = sh("echo half; echo no such device >&2; exit 3", None, LIMIT).unwrap_err();
         assert_eq!(failed, RunError::Failed { code: 3, stdout: "half\n".into(), stderr: "no such device\n".into() });

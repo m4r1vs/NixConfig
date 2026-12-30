@@ -108,11 +108,12 @@ impl Menu {
         let near = self.connected() || self.app_connected();
         let off = self.buds.is_some() && self.app.is_some() && !near;
         let charges = self.app.as_ref().filter(|_| self.connected()).map(|app| &app.charges[..]).unwrap_or_default();
+        // The one that Bluetooth knows has the place until the app says more, so that nothing moves then
+        let one = self.buds.as_ref().filter(|buds| buds.connected && charges.is_empty()).and_then(|buds| buds.charge).map(|charge| ("Battery", charge.into()));
+        let charges: Vec<_> = charges.iter().copied().chain(one).collect();
         let status = self.buds.as_ref().map(|buds| {
             if !buds.connected { return "Disconnected".into() }
-            let charge = buds.charge.filter(|_| charges.is_empty()).map(|charge| format!("{charge}%"));
-            let codec = buds.audio.as_ref().and_then(|audio| audio.codec.clone());
-            charge.into_iter().chain(codec).collect::<Vec<_>>().join(" · ")
+            buds.audio.as_ref().and_then(|audio| audio.codec.clone()).unwrap_or_default()
         });
         let view = View {
             id: "main".into(),
@@ -122,7 +123,7 @@ impl Menu {
             placeholder: Some(format!("{}…", self.name())),
             status: status.filter(|status| !status.is_empty()),
             body: Some(charges).filter(|charges| !charges.is_empty()).map(|charges| Body {
-                text: Some(charges.iter().map(|(bud, charge)| format!("{bud} {charge} %")).collect::<Vec<_>>().join(" · ")),
+                text: Some(charges.iter().map(|(bud, charge)| format!("{bud} {charge}%")).collect::<Vec<_>>().join(" · ")),
                 size: Size::Large, ..Default::default()
             }),
             busy: self.buds.is_none() || self.app.is_none() || self.app_runs() && near && self.actions.is_none(),
@@ -139,14 +140,16 @@ impl Menu {
         else if !default { rows.push(row("connect", "connect", "Connect and switch audio", "")) }
         if buds.connected { rows.push(row("disconnect", "disconnect", "Disconnect", "")) }
 
+        if let Some(audio) = &buds.audio { rows.push(row("codec", "speaker", "Switch audio codec", audio.codec.as_deref().unwrap_or_default())) }
+        rows.push(row("open", "settings", "Open GalaxyBudsClient", ""));
+
+        // What the app says comes later, and must not move the rows that are there already
+        if self.app.as_ref().is_some_and(|app| !app.runs) { rows.push(row("tray", "start", "Start in the tray", "GalaxyBudsClient")) }
         let actions = self.actions.as_deref().unwrap_or_default();
         rows.extend(actions.iter().map(|(id, title)| row(&format!("action:{id}"), icon(id), title, "")));
         if self.app_connected() && self.actions.is_some() && !actions.iter().any(|(id, _)| id == "ShowBatteryPopup" || id == "DisplayBatteryPopup") {
             rows.push(row("battery", "battery", "Show battery popup", ""));
         }
-        if let Some(audio) = &buds.audio { rows.push(row("codec", "speaker", "Switch audio codec", audio.codec.as_deref().unwrap_or_default())) }
-        rows.push(row("open", "settings", "Open GalaxyBudsClient", ""));
-        if self.app.as_ref().is_some_and(|app| !app.runs) { rows.push(row("tray", "start", "Start in the tray", "GalaxyBudsClient")) }
         rows
     }
 
