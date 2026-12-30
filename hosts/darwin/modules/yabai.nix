@@ -351,7 +351,6 @@ in {
 
             yabai -m rule --add title="^scratchpad_yazi$" scratchpad=yazi grid=11:11:1:1:9:9
             yabai -m rule --add title="^scratchpad_spotify$" scratchpad=spotify grid=11:11:2:1:7:9
-            ${optionalString hasHeyComputer ''yabai -m rule --add app="^Hey Computer$" subrole="^AXStandardWindow$" label=hey_computer scratchpad=hey_computer grid=11:11:1:1:9:9''}
             ${optionalString (sideBrowser != null) ''yabai -m rule --add app=${escapeShellArg sideBrowser.darwin.app} subrole="^AXStandardWindow$" label=side_browser scratchpad=${sideBrowser.name} grid=${sideBrowserGrid}''}
 
             ${spaceRules}
@@ -392,9 +391,8 @@ in {
             fi
 
             ${applySpaceRules}
-            # A browser or viewer window left open across a yabai restart would
-            # tile as a regular window; make it a scratchpad again
-            ${optionalString hasHeyComputer "yabai -m rule --apply hey_computer"}
+            # A browser window left open across a yabai restart would tile as a
+            # regular window; make it a scratchpad again
             ${optionalString (sideBrowser != null) "yabai -m rule --apply side_browser"}
             # A restarted yabai starts with default padding everywhere
             rm -f "/tmp/yabai-zoomed-out-$(id -u)/applied"
@@ -472,7 +470,7 @@ in {
         ${optionalString hasHeyComputer ''
           lcmd - a : hey-computer-viewer --ask
           lcmd + shift - a : rofi-launch history
-          lcmd + ctrl - a : @toggle_scratchpad("hey_computer", "hey-computer-viewer --resume")
+          lcmd + ctrl - a : hey-computer-viewer --resume
         ''}
 
         lcmd - q : yabai -m window --close
