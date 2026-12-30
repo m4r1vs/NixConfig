@@ -579,11 +579,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798627608,
-        "narHash": "sha256-tYQ4Y392qnHnc4WC6Bm52uoynlOzraqnrIv/G8F5s+w=",
+        "lastModified": 1798629431,
+        "narHash": "sha256-VIa3FUCMrUV2IAtv5ns5pMLCjz/p8bPlfImkTVfY1AM=",
         "owner": "m4r1vs",
         "repo": "marius-wayland-shell",
-        "rev": "9604f247457f894e0f76e1a6b50919c83ca80936",
+        "rev": "746c2b8f63957d280eea90d8e026f4418111ad2f",
         "type": "github"
       },
       "original": {
