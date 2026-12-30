@@ -63,6 +63,8 @@ in {
         view = {
           id = "main";
           input = "query";
+          sort = "none";
+          preview = true;
           placeholder = "Search GitLab MRs…";
           icon.name = "assigned";
           busy = true;
