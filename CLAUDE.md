@@ -110,7 +110,7 @@ Every push to `main` runs `.github/workflows/build.yml`, which builds brainix, n
 
 ### Hardware settings
 
-What every graphical machine gets lives in `nixos-modules/desktop.nix` (firmware updates, SSD health, earlyoom, NVMe scheduler, btrfs scrub defaults, BBR). What only a battery-powered machine wants lives in `nixos-modules/laptop.nix` behind `configured.laptop.enable` (power-profiles-daemon with UPower, zswap, optional `chargeLimit`). A host file keeps only what is specific to that model (drivers, kernel quirks, face unlock), so a new improvement that is not tied to one model goes into one of the two modules.
+What every graphical machine gets lives in `nixos-modules/desktop.nix` (firmware updates, SSD health, earlyoom, NVMe scheduler, btrfs scrub defaults, BBR). What only a battery-powered machine wants lives in `nixos-modules/laptop.nix` behind `configured.laptop.enable` (power-profiles-daemon with UPower, zswap, optional `chargeLimit`), alongside the laptop battery drain sampler in `home-manager/modules/powermode-battery.nix` (systemd user timer running while on battery, writing `~/.local/state/powermode/battery.json` for `menu-powermode`). NetworkManager connectivity checks (`nixos-modules/connectivity-check.nix`, `configured.networking.connectivityCheck`) stay opt-in per host so downstream hosts never phone home unless they enable it. A host file keeps only what is specific to that model (drivers, kernel quirks, face unlock), so a new improvement that is not tied to one model goes into one of the two modules.
 
 ### Wake word detection (`npu-dictate`)
 
