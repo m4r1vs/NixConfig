@@ -24,6 +24,7 @@ in {
       // {
         view = {
           id = "main";
+          columns = 2;
           search = "title";
           placeholder = "Galaxy Buds…";
           icon.name = "headphones";

@@ -24,9 +24,21 @@
         icon_headphones="nix-mascot-with-headphones"
         icon_muted="nix-mascot-muted"
         icon_panicked="nix-mascot-panicked"
-        action="''${1:-connect}"
+
+        quiet=false
+        args=()
+        for arg in "$@"; do
+          case "$arg" in
+            --quiet) quiet=true ;;
+            *) args+=("$arg") ;;
+          esac
+        done
+        action="''${args[0]:-connect}"
 
         notify() {
+          if [ "$quiet" = "true" ]; then
+            return 0
+          fi
           local urgency="$1"
           local timeout_ms="$2"
           local summary="$3"
@@ -159,9 +171,9 @@
             ;;
 
           profile)
-            wanted_profile="''${2:-}"
+            wanted_profile="''${args[1]:-}"
             if [ -z "$wanted_profile" ]; then
-              echo "Usage: $0 profile <profile-name>" >&2
+              echo "Usage: $0 [--quiet] profile <profile-name>" >&2
               exit 1
             fi
             mac=$(find_mac)
@@ -276,7 +288,7 @@
             ;;
 
           *)
-            echo "Usage: $0 {connect|disconnect|profile <name>}" >&2
+            echo "Usage: $0 [--quiet] {connect|disconnect|profile <name>}" >&2
             exit 1
             ;;
         esac
