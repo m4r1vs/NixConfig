@@ -62,14 +62,15 @@ in {
         }
 
         open_menu "$@"
-        if ! ${systemctl} --user is-active --quiet wayland-shell.service; then
+        # It does not run, or was started a moment ago and does not listen yet
+        if ! "$shell" get >/dev/null 2>&1; then
           ${systemctl} --user start wayland-shell.service || true
           for _ in {1..40}; do
             ! "$shell" get >/dev/null 2>&1 || break
             ${pkgs.coreutils}/bin/sleep 0.05
           done
-          open_menu "$@"
         fi
+        open_menu "$@"
         why=''${why##*$'\n'}
         # Else it says that there is no socket
         "$shell" get >/dev/null 2>&1 || why="wayland-shell does not run"
