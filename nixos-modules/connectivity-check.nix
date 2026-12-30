@@ -33,8 +33,7 @@ in {
   config = mkIf cfg.enable {
     networking.networkmanager.settings.connectivity = {
       enabled = true;
-      uri = cfg.uri;
-      interval = cfg.interval;
+      inherit (cfg) uri interval;
     };
   };
 }
