@@ -34,6 +34,8 @@ with lib; let
   hasRemarkable = config.programs.configured.remarkable.enable;
   hasBrowserIntegration = config.programs.configured.browser-integration.enable;
   hasSpotifyPlayer = config.programs.configured.spotify-player.enable;
+  hasWaylandShell = config.programs.configured.wayland-shell.enable;
+  hasGitlabPreview = hasWaylandShell && (systemArgs ? gitlab);
   hasVault = (systemArgs.obsidianVault or null) != null;
   vaultDir =
     if hasVault
@@ -479,6 +481,18 @@ with lib; let
       phone list                     # list reachable paired KDE Connect devices
       kdeconnect-cli --help          # full KDE Connect CLI (pass -d <id> if multiple devices)''}
     ```
+    ${optionalString hasGitlabPreview ''
+
+      ## GitLab MR Preview Deck
+
+      When asked to visually preview or inspect specific GitLab MRs (e.g. *"Preview these five MRs"*), open the curated `wayland-shell` MR Preview Deck non-blocking (never pass `--wait`, and never open it during automated/background turns):
+
+      ```bash
+      wayland-shell menu gitlab --only "<group/project!iid,group/project!iid,...>"
+      ```
+
+      Optional flags: `--filter "<text>"` and `--select "<ref>"`. Accepts full GitLab MR URLs, `group/project!iid`, or `!iid`. If the command exits non-zero (e.g. locked session, headless, or non-Linux), report that gracefully.
+    ''}
   '';
 
   transitSkill = pkgs.writeTextDir "transit/SKILL.md" ''
@@ -1544,6 +1558,7 @@ in {
         */
         extraPackages =
           [desktopScriptsPkg]
+          ++ optional hasWaylandShell config.programs.wayland-shell.package
           ++ optional hasVault obsidianShim
           ++ optional hasSwaync config.services.swaync.package
           ++ optional hasKdeConnect config.services.kdeconnect.package
@@ -1792,6 +1807,7 @@ in {
               ])
               (optionalString workEnabled (mkSection "Work & personal boundaries" [
                 "- **Work tools:** Linear (rw), GitLab (`gitlab.tools.meetovo.dev`, rw without confirmation; never merge/push unless asked), Slack (ro + work email DM `${workSlackEmailDmChannel}`), Grafana (`grafana.tools.meetovo.dev`, ro, short windows/single service; `logs` is VictoriaLogs / `victoriametrics-logs-datasource`, not Loki — `query_loki_*` won't match, use `grafana_api_request`), work Calendar & Drive (`${workGoogleEmail}`)."
+                (optionalString hasGitlabPreview "- **GitLab MR Preview Deck:** When asked to visually preview specific GitLab MRs, run `wayland-shell menu gitlab --only \"<group/project!iid,...>\"` non-blocking (NO `--wait`; never in automated/background turns; report gracefully on non-zero exit if locked/headless).")
                 "- **Personal tools:** `${personalGoogleEmail}` (Gmail, Calendar, Contacts, Drive, Tasks), WhatsApp/Signal (`messenger`, ro), GitHub (`gh`), Philips Hue (`openhue`/`home-lights`), Obsidian vault."
                 "- **Workday boundary:** On weekends or weekdays without `\"Arbeit\"` on `${personalGoogleEmail}` (or vacation/OOO override), broad prompts stay personal-only unless work is explicitly asked."
               ]))
@@ -1949,6 +1965,7 @@ in {
                 ++ optional hasOpenhue pkgs.openhue-cli
             else
               [desktopScriptsPkg]
+              ++ optional hasWaylandShell config.programs.wayland-shell.package
               ++ optional hasOpenhue pkgs.openhue-cli
               ++ optional hasSwaync config.services.swaync.package
               ++ optional hasKdeConnect config.services.kdeconnect.package

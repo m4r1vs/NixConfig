@@ -326,3 +326,46 @@ fn recent_groups_search_inside_and_editorial_markdown_preview() {
     assert!(!preview.images.contains_key("../secret.png"));
     menu.end();
 }
+
+#[test]
+fn rapid_select_uses_ram_cache_without_re_reading_disk() {
+    let fakes = fakes();
+    let dir = vault(&fakes, &["Alpha.md", "Beta.md", "Gamma.md"]);
+    fs::write(dir.join("Alpha.md"), "# Alpha\nfirst note").unwrap();
+    fs::write(dir.join("Beta.md"), "# Beta\nsecond note").unwrap();
+    fs::write(dir.join("Gamma.md"), "# Gamma\nfinal **cached** token").unwrap();
+
+    let mut menu = start(&fakes);
+    rows(&mut menu);
+    menu.until("done", |m| matches!(m, ToShell::Done(_)));
+
+    // Wait until background `texts` load completes by verifying text search matches Gamma
+    menu.query("cached");
+    let mut found = rows(&mut menu);
+    if found.is_empty() {
+        found = rows(&mut menu);
+    }
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, "Gamma");
+
+    // Delete Gamma.md from disk: previewing it now MUST succeed purely from cached RAM text
+    fs::remove_file(dir.join("Gamma.md")).unwrap();
+
+    for name in ["Alpha", "Beta", "Alpha", "Beta", "Gamma"] {
+        menu.select(name);
+    }
+    let preview = menu.find("cached gamma preview", |m| match m {
+        ToShell::Preview(p) if p.id == "Gamma" => Some(*p),
+        _ => None,
+    });
+    assert!(preview.markdown);
+    assert!(
+        preview
+            .text
+            .as_deref()
+            .is_some_and(|t| t.contains("final **cached** token")),
+        "{:?}",
+        preview.text
+    );
+    menu.end();
+}

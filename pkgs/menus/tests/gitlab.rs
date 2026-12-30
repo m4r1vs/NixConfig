@@ -45,6 +45,10 @@ fn failed(status: u16) -> Response {
 }
 
 fn start(fakes: &Fakes, server: &Server, own: serde_json::Value) -> Menu {
+    start_with(fakes, server, own, &[])
+}
+
+fn start_with(fakes: &Fakes, server: &Server, own: serde_json::Value, args: &[&str]) -> Menu {
     let token = fakes.dir().join("token");
     if !token.exists() {
         fs::write(&token, "glpat-hidden\r\n").unwrap();
@@ -63,7 +67,7 @@ fn start(fakes: &Fakes, server: &Server, own: serde_json::Value) -> Menu {
     all.as_object_mut()
         .unwrap()
         .extend(own.as_object().unwrap().clone());
-    Menu::start(run, fakes.settings::<Settings>(all))
+    Menu::start_with(run, fakes.settings::<Settings>(all), args)
 }
 
 fn view(menu: &mut Menu) -> View {
@@ -991,4 +995,333 @@ fn huge_trace_is_bounded_and_uses_range() {
         trace.headers.get("range").map(String::as_str),
         Some("bytes=-65536")
     );
+}
+
+#[test]
+fn curated_only_deck_preserves_order_fetches_teammate_mrs_with_live_ci_and_actions() {
+    let fakes = fakes();
+    let retried = Arc::new(AtomicBool::new(false));
+    let retried_srv = retried.clone();
+    let server = server(move |request| {
+        let path = request.path.as_str();
+        if path == "/api/v4/personal_access_tokens/self" {
+            return r#"{"scopes":["api"]}"#.into();
+        }
+        if path == "/api/v4/projects/99/jobs/701/trace" {
+            return "$ cargo test\n\u{1b}[31mERROR: teammate fail\u{1b}[0m\n".into();
+        }
+        if path == "/api/v4/projects/99/pipelines/55/retry" {
+            retried_srv.store(true, Ordering::SeqCst);
+            return "{}".into();
+        }
+        if path == "/api/graphql" {
+            let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+            let q = body["query"].as_str().unwrap();
+            if q.contains("diffHeadSha") {
+                return serde_json::json!({
+                    "data": {
+                        "m0": {
+                            "id": "gid://gitlab/Project/99",
+                            "fullPath": "team/acme-payments",
+                            "mergeRequest": {
+                                "iid": "412",
+                                "title": "Fix Stripe webhook retries",
+                                "webUrl": "https://git.example/team/acme-payments/-/merge_requests/412",
+                                "sourceBranch": "fix/webhooks",
+                                "targetBranch": "main",
+                                "diffHeadSha": "abc999",
+                                "draft": false,
+                                "author": { "username": "teammate" },
+                                "reviewers": { "nodes": [] }
+                            }
+                        },
+                        "m1": {
+                            "id": "gid://gitlab/Project/41",
+                            "fullPath": "acme/acme-shop",
+                            "mergeRequest": {
+                                "iid": "10",
+                                "title": "Earlier alphabetically by URL",
+                                "webUrl": "https://git.example/acme/acme-shop/-/merge_requests/10",
+                                "sourceBranch": "feat/shop",
+                                "targetBranch": "main",
+                                "diffHeadSha": "def111",
+                                "draft": false,
+                                "author": { "username": "sam" },
+                                "reviewers": { "nodes": [{ "username": "me & you" }] }
+                            }
+                        }
+                    }
+                })
+                .to_string()
+                .as_str()
+                .into();
+            }
+            let status = if retried_srv.load(Ordering::SeqCst) {
+                "RUNNING"
+            } else {
+                "FAILED"
+            };
+            let mut m0_pipe = serde_json::json!({
+                "id": "gid://gitlab/Ci::Pipeline/55",
+                "status": status,
+                "stages": {
+                    "nodes": [{
+                        "name": "test",
+                        "status": status,
+                        "detailedStatus": { "group": "failed" }
+                    }]
+                }
+            });
+            if q.contains(" jobs(") {
+                m0_pipe["jobs"] = serde_json::json!({
+                    "nodes": [{
+                        "id": "gid://gitlab/Ci::Build/701",
+                        "name": "webhook-tests",
+                        "status": status,
+                        "startedAt": "2026-01-01T00:00:00Z",
+                        "duration": 42,
+                        "stage": { "name": "test" }
+                    }]
+                });
+            }
+            return serde_json::json!({
+                "data": {
+                    "m0": { "mergeRequest": { "headPipeline": m0_pipe } },
+                    "m1": {
+                        "mergeRequest": {
+                            "headPipeline": {
+                                "id": "gid://gitlab/Ci::Pipeline/56",
+                                "status": "SUCCESS",
+                                "stages": {
+                                    "nodes": [{
+                                        "name": "build",
+                                        "status": "SUCCESS",
+                                        "detailedStatus": { "group": "success" }
+                                    }]
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+            .to_string()
+            .as_str()
+            .into();
+        }
+        Response {
+            status: 404,
+            ..Default::default()
+        }
+    });
+
+    // Pass teammate MR first (even though its URL sorts AFTER `acme/acme-shop!10`)
+    let mut menu = start_with(
+        &fakes,
+        &server,
+        serde_json::json!({}),
+        &[
+            "--only",
+            "https://git.example/team/acme-payments/-/merge_requests/412/diffs#note_9,acme/acme-shop!10",
+            "--select",
+            "team/acme-payments!412",
+        ],
+    );
+    let (page, rows) = whole(&mut menu);
+    assert_eq!(
+        page.placeholder.as_deref(),
+        Some("Previewing 2 Merge Requests…")
+    );
+    assert_eq!(page.sort, wayland_shell_protocol::Sort::None);
+    assert_eq!(page.status, None);
+    assert_eq!(
+        rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+        [
+            "!412 Fix Stripe webhook retries",
+            "!10 Earlier alphabetically by URL",
+        ]
+    );
+    assert_eq!(
+        page.select.as_deref(),
+        Some("https://git.example/team/acme-payments/-/merge_requests/412")
+    );
+
+    // Live pipeline steps + jobs + failing tail log arrive for the teammate MR automatically via `--select`
+    let preview = menu.find("teammate failing job preview", |m| match m {
+        ToShell::Preview(p)
+            if p.entries.iter().any(|e| e.title == "webhook-tests")
+                && p.text.as_deref() == Some("$ cargo test\nERROR: teammate fail") =>
+        {
+            Some(*p)
+        }
+        _ => None,
+    });
+    assert!(
+        preview.facts.iter().any(|f| f.value == "teammate"),
+        "expected teammate author fact: {:?}",
+        preview.facts
+    );
+
+    // Filtering inside the curated deck still works and preserves order
+    menu.query("webhook");
+    let filtered = self::rows(&mut menu);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].title, "!412 Fix Stripe webhook retries");
+    menu.query("");
+    assert_eq!(self::rows(&mut menu).len(), 2);
+
+    // Actions (Retry Failed Jobs, Copy Branch, Review MR, Open in GitLab) all work on teammate MR
+    menu.pick("https://git.example/team/acme-payments/-/merge_requests/412");
+    let actions = menu.find("actions with retry", |m| match m {
+        ToShell::Set(rows) if rows.iter().any(|r| r.id == "retry") => Some(rows),
+        _ => None,
+    });
+    assert!(actions.iter().any(|r| r.id == "open"));
+    assert!(actions.iter().any(|r| r.id == "copy-branch"));
+    assert!(actions.iter().any(|r| r.id == "review"));
+    menu.pick("retry");
+    menu.find("retried preview", |m| match m {
+        ToShell::Preview(p)
+            if p.entries
+                .iter()
+                .any(|e| e.title == "webhook-tests" && e.state == Progress::Running) =>
+        {
+            Some(*p)
+        }
+        _ => None,
+    });
+    menu.end();
+
+    let reqs = server.requests();
+    assert!(retried.load(Ordering::SeqCst));
+    // Pure full-path `--only` deck skips REST assigned/review list fetches completely
+    assert!(
+        reqs.iter()
+            .all(|r| !r.path.starts_with("/api/v4/merge_requests?")),
+        "unexpected REST list fetch: {reqs:?}"
+    );
+}
+
+#[test]
+fn curated_only_resolves_short_refs_default_project_dedups_and_handles_missing() {
+    let fakes = fakes();
+    let server = server(|request| {
+        let path = request.path.as_str();
+        if path.contains("assignee_username=") {
+            return ASSIGNED.into();
+        }
+        if path.contains("reviewer_username=") {
+            return REVIEW.into();
+        }
+        if path == "/api/v4/personal_access_tokens/self" {
+            return r#"{"scopes":["read_api"]}"#.into();
+        }
+        if path == "/api/graphql" {
+            let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+            let q = body["query"].as_str().unwrap();
+            if q.contains("diffHeadSha") {
+                return serde_json::json!({
+                    "data": {
+                        "m0": {
+                            "id": "gid://gitlab/Project/41",
+                            "fullPath": "acme/acme-shop",
+                            "mergeRequest": {
+                                "iid": "500",
+                                "title": "Default project MR",
+                                "webUrl": "https://git.example/acme/acme-shop/-/merge_requests/500",
+                                "sourceBranch": "feat/default",
+                                "targetBranch": "main",
+                                "diffHeadSha": "500sha",
+                                "draft": false,
+                                "author": { "username": "alex" },
+                                "reviewers": { "nodes": [] }
+                            }
+                        },
+                        "m1": {
+                            "id": "gid://gitlab/Project/41",
+                            "fullPath": "acme/acme-shop",
+                            "mergeRequest": null
+                        }
+                    }
+                })
+                .to_string()
+                .as_str()
+                .into();
+            }
+            return r#"{"data":{}}"#.into();
+        }
+        Response {
+            status: 404,
+            ..Default::default()
+        }
+    });
+
+    // Mix of short project!iid (from assigned/review), bare iid (resolved via default_project),
+    // duplicate !78, and a missing ref !999
+    let mut menu = start_with(
+        &fakes,
+        &server,
+        serde_json::json!({ "default_project": "acme/acme-shop" }),
+        &["--only", "backend!78,500", "--only=shop!9,!78,999"],
+    );
+    let (page, rows) = whole(&mut menu);
+    assert_eq!(
+        page.placeholder.as_deref(),
+        Some("Previewing 3 Merge Requests…")
+    );
+    assert_eq!(page.status.as_deref(), Some("1 not found"));
+    assert_eq!(
+        rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+        [
+            "!78 Unfinished",
+            "!500 Default project MR",
+            "!9 Show prices in the cart",
+        ]
+    );
+    menu.end();
+
+    // When NONE of the requested refs exist, show a clear curated empty message
+    let mut empty_menu = start_with(
+        &fakes,
+        &server,
+        serde_json::json!({}),
+        &["--only", "not-a-valid-ref"],
+    );
+    let (page, rows) = whole(&mut empty_menu);
+    assert!(rows.is_empty());
+    assert_eq!(
+        page.empty.as_deref(),
+        Some("None of the requested merge requests were found")
+    );
+    empty_menu.end();
+}
+
+#[test]
+fn filter_and_select_flags_prepopulate_query_and_select_row() {
+    let (fakes, server) = (fakes(), answers(ASSIGNED.into(), REVIEW.into()));
+    let mut menu = start_with(
+        &fakes,
+        &server,
+        serde_json::json!({}),
+        &["--filter", "backend", "--select", "!78"],
+    );
+    let first = view(&mut menu);
+    assert_eq!(first.query.as_deref(), Some("backend"));
+    let (page, rows) = whole(&mut menu);
+    assert_eq!(page.query, None);
+    assert_eq!(
+        rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+        ["!77 New search index", "!78 Unfinished"]
+    );
+    assert_eq!(
+        page.select.as_deref(),
+        Some("https://git.example/acme/backend/-/merge_requests/78")
+    );
+    let preview = menu.find("pre-selected preview", |m| match m {
+        ToShell::Preview(p) if p.id == "https://git.example/acme/backend/-/merge_requests/78" => {
+            Some(*p)
+        }
+        _ => None,
+    });
+    assert_eq!(preview.title.as_deref(), Some("!78 Unfinished"));
+    menu.end();
 }

@@ -12,6 +12,8 @@ use std::{
 
 pub struct Vault {
     pub root: PathBuf,
+    /// Canonicalized `root`, cached once so note switches do not re-canonicalize on every select
+    canon_root: Option<PathBuf>,
     /// Image files indexed by filename, as Obsidian shortest-path links reference them
     pub pictures: HashMap<String, PathBuf>,
 }
@@ -492,6 +494,16 @@ fn is_safe_rel_path(p: &str) -> bool {
 }
 
 impl Vault {
+    /// Creates a `Vault` and caches the canonicalized root once for allowlist image resolution.
+    pub fn new(root: PathBuf, pictures: HashMap<String, PathBuf>) -> Self {
+        let canon_root = fs::canonicalize(&root).ok();
+        Self {
+            root,
+            canon_root,
+            pictures,
+        }
+    }
+
     /// Resolves a local image target strictly inside the canonicalized vault root.
     /// Rejects absolute paths, URI schemes, `..` traversals, non-image extensions, and any symlink
     /// whose canonical target escapes the vault root.
@@ -539,7 +551,7 @@ impl Vault {
     /// Prepares the Markdown body (preserving callouts, highlights, tags, wikilinks, and image
     /// references) and returns the strictly allowlisted local `images` map for `Preview.images`.
     fn prepare(&self, folder: &str, name: &str, text: &str) -> (String, BTreeMap<String, PathBuf>) {
-        let canon_vault = fs::canonicalize(&self.root).ok();
+        let canon_vault = self.canon_root.as_deref();
         let mut images = BTreeMap::new();
         let mut cleaned = Vec::new();
         let mut fence = None;
@@ -568,7 +580,7 @@ impl Vault {
                 }
                 seen_content = true;
             }
-            if let Some(cv) = canon_vault.as_deref() {
+            if let Some(cv) = canon_vault {
                 for target in extract_line_images(&line) {
                     if !images.contains_key(target)
                         && let Some(canon_img) = self.resolve_image(cv, folder, target)
@@ -608,12 +620,19 @@ impl Vault {
         (out, images)
     }
 
-    pub fn preview(&self, note: &str, find: Vec<String>) -> Preview {
+    /// Prepares a note preview using cached `text` and `edited` metadata when already in RAM,
+    /// falling back to disk reads/stat only when omitted.
+    pub fn preview_with_text(
+        &self,
+        note: &str,
+        find: Vec<String>,
+        text: Option<&str>,
+        edited: Option<SystemTime>,
+    ) -> Preview {
         let file = self.root.join(format!("{note}.md"));
         let (folder, name) = note.rsplit_once('/').unwrap_or(("", note));
-        let edited = fs::metadata(&file)
-            .and_then(|about| about.modified())
-            .ok()
+        let edited = edited
+            .or_else(|| fs::metadata(&file).and_then(|about| about.modified()).ok())
             .map(|at| {
                 format!(
                     "Edited {}",
@@ -638,13 +657,23 @@ impl Vault {
             markdown: true,
             ..Default::default()
         };
-        let Ok(text) = fs::read_to_string(&file) else {
-            return Preview {
-                text: Some("This note cannot be read".into()),
-                ..base
-            };
+        let owned;
+        let text = match text {
+            Some(text) => text,
+            None => match fs::read_to_string(&file) {
+                Ok(loaded) => {
+                    owned = loaded;
+                    &owned
+                }
+                Err(_) => {
+                    return Preview {
+                        text: Some("This note cannot be read".into()),
+                        ..base
+                    };
+                }
+            },
         };
-        let (props, rest) = properties(&text);
+        let (props, rest) = properties(text);
         let (body, images) = self.prepare(folder, name, rest);
         let mut facts: Vec<Fact> = props
             .into_iter()
@@ -685,6 +714,10 @@ impl Vault {
             images,
             ..base
         }
+    }
+
+    pub fn preview(&self, note: &str, find: Vec<String>) -> Preview {
+        self.preview_with_text(note, find, None, None)
     }
 }
 
@@ -730,10 +763,10 @@ mod tests {
         let root = fakes.dir().join("vault");
         fs::create_dir_all(root.join("assets")).unwrap();
         fs::write(root.join("assets/a.png"), b"png").unwrap();
-        let vault = Vault {
-            root: root.clone(),
-            pictures: HashMap::from([("a.png".into(), root.join("assets/a.png"))]),
-        };
+        let vault = Vault::new(
+            root.clone(),
+            HashMap::from([("a.png".into(), root.join("assets/a.png"))]),
+        );
         let input = "\
 # Note
 See [[x/Y]] and [[Z|the z]] with ==highlight== and #garden/spring
@@ -824,9 +857,9 @@ hidden
         );
         fs::write(root.join("sub/Test.md"), &note).unwrap();
 
-        let vault = Vault {
-            root: root.clone(),
-            pictures: HashMap::from([
+        let vault = Vault::new(
+            root.clone(),
+            HashMap::from([
                 (
                     "pic with space.jpg".into(),
                     root.join("assets/pic with space.jpg"),
@@ -834,7 +867,7 @@ hidden
                 // Even if an escaping symlink is in `pictures`, it must still be rejected
                 ("escape_file.png".into(), root.join("sub/escape_file.png")),
             ]),
-        };
+        );
 
         let preview = vault.preview("sub/Test", vec![]);
         let canon_vault = fs::canonicalize(&root).unwrap();
@@ -866,6 +899,53 @@ hidden
                 path.display()
             );
         }
+    }
+
+    #[test]
+    fn cached_text_preview_matches_disk_preview_and_skips_disk_read() {
+        let fakes = fakes();
+        let root = fakes.dir().join("vault");
+        fs::create_dir_all(root.join("Work")).unwrap();
+        fs::create_dir_all(root.join("assets")).unwrap();
+        fs::write(root.join("assets/chart.png"), b"png").unwrap();
+
+        let raw = "\
+---
+tags: [rust, perf]
+status: active
+---
+# Plan
+- [x] cache canon_root
+- [ ] coalesce previews
+See ==fast path== and ![[chart.png]]
+%% hidden %%";
+        let note_file = root.join("Work/Plan.md");
+        fs::write(&note_file, raw).unwrap();
+        let edited = SystemTime::now() - Duration::from_secs(7200);
+        fs::File::options()
+            .write(true)
+            .open(&note_file)
+            .unwrap()
+            .set_modified(edited)
+            .unwrap();
+        let mtime = fs::metadata(&note_file).unwrap().modified().unwrap();
+
+        let vault = Vault::new(
+            root.clone(),
+            HashMap::from([("chart.png".into(), root.join("assets/chart.png"))]),
+        );
+        assert_eq!(vault.canon_root, fs::canonicalize(&root).ok());
+
+        let from_disk = vault.preview("Work/Plan", vec!["fast".into()]);
+        let from_ram =
+            vault.preview_with_text("Work/Plan", vec!["fast".into()], Some(raw), Some(mtime));
+        assert_eq!(from_ram, from_disk);
+
+        // Removing the markdown file proves `preview_with_text` does not touch disk for text/mtime
+        fs::remove_file(&note_file).unwrap();
+        let from_ram_without_file =
+            vault.preview_with_text("Work/Plan", vec!["fast".into()], Some(raw), Some(mtime));
+        assert_eq!(from_ram_without_file, from_disk);
     }
 
     #[test]

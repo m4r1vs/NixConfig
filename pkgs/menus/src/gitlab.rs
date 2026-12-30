@@ -10,9 +10,9 @@ use crate::common::{
     run,
     text::{clean, cut, fits},
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     sync::{Arc, Condvar, Mutex},
 };
@@ -28,6 +28,9 @@ pub struct Settings {
     /// What the names of all projects begin with, so it is not worth showing
     #[serde(default)]
     pub project_prefix: String,
+    /// Optional default project full path (`group/project`) used to resolve short `!iid`/`iid` refs
+    #[serde(default)]
+    pub default_project: Option<String>,
     /// `None` without Computer, then there is no review and no diagnosis
     pub ask: Option<Ask>,
 }
@@ -47,6 +50,196 @@ const JOBS: u64 = 5;
 const RETRY: u64 = 6;
 const AGAIN: u64 = 7;
 const SCOPE: u64 = 8;
+const EXPLICIT: u64 = 9;
+const FALLBACK: u64 = 10;
+
+/// Explicit MRs fetched per batched aliased GraphQL query
+const GRAPHQL_BATCH: usize = 10;
+
+/// A merge request reference accepted by `--only` and `--select`
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MrRef {
+    /// `group/sub/project!412` or full GitLab MR URL
+    FullPath { path: String, iid: u64 },
+    /// `project!412` (single project name without namespace)
+    Project { name: String, iid: u64 },
+    /// `!412` or `412`
+    Iid(u64),
+}
+
+impl MrRef {
+    fn parse(raw: &str) -> Option<Self> {
+        let s = raw.trim();
+        if s.is_empty() {
+            return None;
+        }
+        // Full URL: https://gitlab.example.com/group/sub/project/-/merge_requests/412(/diffs)?...#...
+        if let Some(without_scheme) = s
+            .strip_prefix("https://")
+            .or_else(|| s.strip_prefix("http://"))
+        {
+            let (_, after_host) = without_scheme.split_once('/')?;
+            let path_only = after_host
+                .split('#')
+                .next()
+                .unwrap_or(after_host)
+                .split('?')
+                .next()
+                .unwrap_or(after_host);
+            let (project_path, rest) = path_only
+                .split_once("/-/merge_requests/")
+                .or_else(|| path_only.split_once("/merge_requests/"))?;
+            let path = project_path.trim_matches('/');
+            if !Self::valid_path(path) {
+                return None;
+            }
+            let iid = Self::parse_iid(rest.split('/').next()?)?;
+            return Some(Self::FullPath {
+                path: path.into(),
+                iid,
+            });
+        }
+        // Scoped or `!iid` form: `group/sub/project!412`, `project!412`, `!412`
+        if let Some((left, right)) = s.rsplit_once('!') {
+            let iid = Self::parse_iid(right)?;
+            let path = left.trim().trim_matches('/');
+            if path.is_empty() {
+                return Some(Self::Iid(iid));
+            }
+            if !Self::valid_path(path) {
+                return None;
+            }
+            return Some(if path.contains('/') {
+                Self::FullPath {
+                    path: path.into(),
+                    iid,
+                }
+            } else {
+                Self::Project {
+                    name: path.into(),
+                    iid,
+                }
+            });
+        }
+        // Bare numeric IID: `412`
+        Self::parse_iid(s).map(Self::Iid)
+    }
+
+    fn parse_iid(raw: &str) -> Option<u64> {
+        if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        raw.parse::<u64>().ok().filter(|&n| n > 0)
+    }
+
+    fn valid_path(path: &str) -> bool {
+        !path.is_empty()
+            && !path.chars().any(|c| c.is_whitespace() || c.is_control())
+            && path.split('/').all(|seg| !seg.is_empty() && seg != "-")
+    }
+
+    fn matches(&self, mr: &Mr, prefix: &str) -> bool {
+        match self {
+            Self::FullPath { path, iid } => mr.iid == *iid && mr.path.eq_ignore_ascii_case(path),
+            Self::Project { name, iid } => {
+                mr.iid == *iid
+                    && (mr.project.eq_ignore_ascii_case(name)
+                        || mr.path.rsplit('/').next().is_some_and(|last| {
+                            last.eq_ignore_ascii_case(name)
+                                || last
+                                    .strip_prefix(prefix)
+                                    .is_some_and(|stripped| stripped.eq_ignore_ascii_case(name))
+                        }))
+            }
+            Self::Iid(iid) => mr.iid == *iid,
+        }
+    }
+
+    /// Resolves a short ref against `Settings.default_project` (e.g. `group/project`).
+    fn resolve_with_default(&self, default_project: &str) -> Option<(String, u64)> {
+        let default_project = default_project.trim().trim_matches('/');
+        if !Self::valid_path(default_project) {
+            return None;
+        }
+        match self {
+            Self::FullPath { path, iid } => Some((path.clone(), *iid)),
+            Self::Iid(iid) => Some((default_project.into(), *iid)),
+            Self::Project { name, iid } => {
+                let (ns, _) = default_project.rsplit_once('/')?;
+                Some((format!("{ns}/{name}"), *iid))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct CliArgs {
+    /// True whenever `--only` was passed (even if all items failed to parse)
+    curated: bool,
+    /// Parsed `--only` MR references in requested order
+    only: Vec<MrRef>,
+    /// Number of non-empty `--only` items that could not be parsed
+    invalid_only: usize,
+    /// Optional `--filter <TEXT>` to pre-populate the query field
+    filter: Option<String>,
+    /// Optional `--select <REF>` to pre-select a specific MR on open
+    select: Option<MrRef>,
+}
+
+impl CliArgs {
+    fn parse(args: &[String]) -> Self {
+        let mut parsed = Self::default();
+        let mut add_only = |raw: &str| {
+            parsed.curated = true;
+            for item in raw.split(',') {
+                let item = item.trim();
+                if item.is_empty() {
+                    continue;
+                }
+                match MrRef::parse(item) {
+                    Some(mr_ref) => parsed.only.push(mr_ref),
+                    None => parsed.invalid_only += 1,
+                }
+            }
+        };
+        let mut i = 0;
+        while i < args.len() {
+            let arg = args[i].as_str();
+            if let Some(val) = arg.strip_prefix("--only=") {
+                add_only(val);
+            } else if arg == "--only" {
+                if let Some(val) = args.get(i + 1).filter(|v| !v.starts_with("--")) {
+                    add_only(val);
+                    i += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--filter=") {
+                if !val.is_empty() {
+                    parsed.filter = Some(val.to_string());
+                }
+            } else if arg == "--filter" {
+                if let Some(val) = args.get(i + 1) {
+                    if !val.is_empty() {
+                        parsed.filter = Some(val.clone());
+                    }
+                    i += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--select=") {
+                if let Some(mr_ref) = MrRef::parse(val) {
+                    parsed.select = Some(mr_ref);
+                }
+            } else if arg == "--select"
+                && let Some(val) = args.get(i + 1).filter(|v| !v.starts_with("--"))
+            {
+                if let Some(mr_ref) = MrRef::parse(val) {
+                    parsed.select = Some(mr_ref);
+                }
+                i += 1;
+            }
+            i += 1;
+        }
+        parsed
+    }
+}
 
 /// Refresh interval while any pipeline is running/waiting, and when idle
 const SOON: Duration = Duration::from_secs(3);
@@ -258,11 +451,162 @@ impl Problem {
 
 type Found = (Vec<Mr>, Option<Problem>);
 
+fn read_token(settings: &Settings) -> Result<String, Problem> {
+    let token = fs::read_to_string(&settings.token_file)
+        .map_err(|_| Problem::NoToken(format!("Missing PAT file: {}", settings.token_file)))?
+        .replace(['\r', '\n'], "");
+    if token.trim().is_empty() {
+        return Err(Problem::NoToken("The GitLab token file is empty".into()));
+    }
+    Ok(token)
+}
+
 fn token(settings: &Settings) -> Option<String> {
-    fs::read_to_string(&settings.token_file)
-        .ok()
-        .map(|token| token.replace(['\r', '\n'], ""))
-        .filter(|token| !token.trim().is_empty())
+    read_token(settings).ok()
+}
+
+/// Builds a batched aliased GraphQL query fetching full MR metadata for each `(full_path, iid)`.
+fn build_mrs_query(targets: &[(String, u64)]) -> String {
+    let body: String = targets
+        .iter()
+        .enumerate()
+        .map(|(n, (path, iid))| {
+            format!(
+                "m{n}: project(fullPath: {}) {{ id fullPath mergeRequest(iid: \"{iid}\") {{ iid title webUrl sourceBranch targetBranch diffHeadSha draft author {{ username }} reviewers {{ nodes {{ username }} }} }} }} ",
+                json!(path)
+            )
+        })
+        .collect();
+    format!("{{ {body}}}")
+}
+
+/// Parses the trailing numeric ID from a GitLab GlobalID like `gid://gitlab/Project/41`.
+fn gid_number(value: &Value) -> u64 {
+    value
+        .as_str()
+        .and_then(|id| id.rsplit('/').next()?.parse().ok())
+        .or_else(|| value.as_u64())
+        .unwrap_or_default()
+}
+
+/// Parses `data` from `build_mrs_query` into the exact same `Mr` model as REST responses.
+fn parse_mrs_response(data: &Value, count: usize, username: &str, prefix: &str) -> Vec<Option<Mr>> {
+    (0..count)
+        .map(|n| {
+            let project = data.get(format!("m{n}"))?.as_object()?;
+            let mr = project.get("mergeRequest")?.as_object()?;
+            let iid = mr.get("iid").and_then(|v| {
+                v.as_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .or_else(|| v.as_u64())
+            })?;
+            let full_path = project
+                .get("fullPath")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let review = mr
+                .get("reviewers")
+                .and_then(|r| r.get("nodes"))
+                .and_then(Value::as_array)
+                .is_some_and(|nodes| {
+                    nodes.iter().any(|node| {
+                        node.get("username")
+                            .and_then(Value::as_str)
+                            .is_some_and(|u| u.eq_ignore_ascii_case(username))
+                    })
+                });
+            let answer = Answer {
+                iid,
+                project_id: project.get("id").map(gid_number).unwrap_or_default(),
+                title: mr.get("title").and_then(Value::as_str).map(String::from),
+                web_url: mr.get("webUrl").and_then(Value::as_str).map(String::from),
+                source_branch: mr
+                    .get("sourceBranch")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                target_branch: mr
+                    .get("targetBranch")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                sha: mr
+                    .get("diffHeadSha")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                draft: mr.get("draft").and_then(Value::as_bool),
+                work_in_progress: None,
+                references: References {
+                    full: (!full_path.is_empty()).then(|| format!("{full_path}!{iid}")),
+                },
+                author: Author {
+                    username: mr
+                        .get("author")
+                        .and_then(|a| a.get("username"))
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                },
+            };
+            Mr::new(answer, review, prefix)
+        })
+        .collect()
+}
+
+/// Fetches explicit `(full_path, iid)` MRs directly via batched aliased GraphQL queries so MRs
+/// not assigned/authored/requested to the user still get full metadata, pipelines, logs, and actions.
+fn fetch_refs(settings: &Settings, targets: &[(String, u64)]) -> Found {
+    let token = match read_token(settings) {
+        Ok(token) => token,
+        Err(problem) => return (vec![], Some(problem)),
+    };
+    let mut seen = HashSet::new();
+    let unique: Vec<(String, u64)> = targets
+        .iter()
+        .filter(|(path, iid)| seen.insert((path.to_ascii_lowercase(), *iid)))
+        .cloned()
+        .collect();
+    if unique.is_empty() {
+        return (vec![], None);
+    }
+    let url = format!("{}/api/graphql", settings.url.trim_end_matches('/'));
+    let headers = [
+        ("PRIVATE-TOKEN", token.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let mut found = vec![];
+    for chunk in unique.chunks(GRAPHQL_BATCH) {
+        let body = json!({ "query": build_mrs_query(chunk) }).to_string();
+        let reply = match http::post(
+            &settings.common,
+            http::Request {
+                url: &url,
+                headers: &headers,
+                body: Some(&body),
+                ..Default::default()
+            },
+        ) {
+            Ok(reply) if reply.ok() => reply,
+            Ok(reply) if matches!(reply.status, 401 | 403) => {
+                return (found, Some(Problem::Refused));
+            }
+            _ => return (found, Some(Problem::Unreachable)),
+        };
+        let Ok(answer) = reply.json::<Value>() else {
+            return (found, Some(Problem::Unreachable));
+        };
+        let Some(data) = answer.get("data").filter(|data| data.is_object()) else {
+            return (found, Some(Problem::Unreachable));
+        };
+        found.extend(
+            parse_mrs_response(
+                data,
+                chunk.len(),
+                &settings.username,
+                &settings.project_prefix,
+            )
+            .into_iter()
+            .flatten(),
+        );
+    }
+    (found, None)
 }
 
 struct JobsFound {
@@ -306,24 +650,10 @@ fn pipelines(
 
 /// All pages of one of the two lists. If one of them fails, those before it still count
 fn fetch(settings: &Settings, review: bool) -> Found {
-    let token = match fs::read_to_string(&settings.token_file) {
-        Ok(token) => token.replace(['\r', '\n'], ""),
-        Err(_) => {
-            return (
-                vec![],
-                Some(Problem::NoToken(format!(
-                    "Missing PAT file: {}",
-                    settings.token_file
-                ))),
-            );
-        }
+    let token = match read_token(settings) {
+        Ok(token) => token,
+        Err(problem) => return (vec![], Some(problem)),
     };
-    if token.trim().is_empty() {
-        return (
-            vec![],
-            Some(Problem::NoToken("The GitLab token file is empty".into())),
-        );
-    }
     let who = if review {
         "reviewer_username"
     } else {
@@ -377,6 +707,61 @@ fn fetch(settings: &Settings, review: bool) -> Found {
     }
 }
 
+fn find_in_pool<'a>(
+    pool: &'a BTreeMap<String, Mr>,
+    target: &MrRef,
+    prefix: &str,
+    default_project: Option<&str>,
+) -> Option<&'a Mr> {
+    if let MrRef::Iid(iid) = target
+        && let Some(default_project) = default_project
+        && let Some(preferred) = pool
+            .values()
+            .find(|mr| mr.iid == *iid && mr.path.eq_ignore_ascii_case(default_project))
+    {
+        return Some(preferred);
+    }
+    if let MrRef::Project { name, iid } = target
+        && let Some(default_project) = default_project
+        && let Some((ns, _)) = default_project.trim().trim_matches('/').rsplit_once('/')
+    {
+        let full = format!("{ns}/{name}");
+        if let Some(preferred) = pool
+            .values()
+            .find(|mr| mr.iid == *iid && mr.path.eq_ignore_ascii_case(&full))
+        {
+            return Some(preferred);
+        }
+    }
+    pool.values().find(|mr| target.matches(mr, prefix))
+}
+
+/// Resolves curated `--only` refs against `pool` in exact requested order, deduplicating by URL
+/// and counting unmatched refs.
+fn select_curated(
+    pool: &BTreeMap<String, Mr>,
+    refs: &[MrRef],
+    prefix: &str,
+    default_project: Option<&str>,
+) -> (BTreeMap<String, Mr>, Vec<String>, usize) {
+    let mut selected = BTreeMap::new();
+    let mut order = Vec::new();
+    let mut seen = HashSet::new();
+    let mut missing = 0;
+    for mr_ref in refs {
+        match find_in_pool(pool, mr_ref, prefix, default_project) {
+            Some(mr) => {
+                if seen.insert(mr.url.clone()) {
+                    order.push(mr.url.clone());
+                    selected.insert(mr.url.clone(), mr.clone());
+                }
+            }
+            None => missing += 1,
+        }
+    }
+    (selected, order, missing)
+}
+
 /// How something ended that the user chose
 enum Work {
     Copied(&'static str, String, bool),
@@ -391,14 +776,29 @@ enum Work {
 struct Gitlab {
     shell: Shell,
     settings: Arc<Settings>,
+    args: CliArgs,
     gate: Gate,
-    /// What each of the two requests has found
+    /// What each of the requests has found
     assigned: Option<Found>,
     review: Option<Found>,
+    explicit: Option<Found>,
+    fallback: Option<Found>,
+    /// Which requests are active for this session
+    need_lists: bool,
+    need_explicit: bool,
+    need_fallback: bool,
     /// By their URL
     all: BTreeMap<String, Mr>,
+    /// Display order of MR URLs (`BTreeMap` order normally; exact `--only` order when curated)
+    order: Vec<String>,
+    /// Unmatched `--only` refs (including unparseable tokens)
+    missing_only: usize,
     /// What is in the field of the list, or was when it was left
     text: String,
+    /// Initial `--filter` text applied once on the first view
+    pending_query: Option<String>,
+    /// Initial `--select` ref applied once a matching row appears
+    pending_select: Option<MrRef>,
     /// The page of this one is shown
     open: Option<String>,
     /// Something was chosen that is not done yet, a row of `open` or of one that was left
@@ -419,6 +819,7 @@ struct Gitlab {
     /// Cached once per session: whether token has `"api"` scope for retrying pipelines
     can_retry: Option<bool>,
     scope_asked: bool,
+    pipelines_started: bool,
     retrying: bool,
     /// The MR URL that was retried last
     again: Option<String>,
@@ -513,7 +914,10 @@ impl Gitlab {
         self.turn += 1;
         let (settings, all, turn, gate, shell) = (
             self.settings.clone(),
-            self.all.values().cloned().collect::<Vec<_>>(),
+            self.order
+                .iter()
+                .filter_map(|url| self.all.get(url).cloned())
+                .collect::<Vec<_>>(),
             self.turn,
             self.gate.clone(),
             self.shell.clone(),
@@ -691,7 +1095,10 @@ impl Gitlab {
             ..Default::default()
         };
         let mut facts = vec![];
-        if mr.review && !mr.author.is_empty() {
+        if !mr.author.is_empty()
+            && (mr.review
+                || (self.args.curated && !mr.author.eq_ignore_ascii_case(&self.settings.username)))
+        {
             facts.push(fact("account", mr.author.clone()));
         }
         if mr.draft {
@@ -826,70 +1233,237 @@ impl Gitlab {
         self.ask_jobs();
     }
 
+    fn is_busy(&self) -> bool {
+        (self.need_lists && (self.assigned.is_none() || self.review.is_none()))
+            || (self.need_explicit && self.explicit.is_none())
+            || (self.need_fallback && self.fallback.is_none())
+    }
+
     fn load(&self) {
-        for (id, review) in [(ASSIGNED, false), (REVIEW, true)] {
+        if self.need_explicit {
+            let targets: Vec<(String, u64)> = self
+                .args
+                .only
+                .iter()
+                .filter_map(|mr_ref| match mr_ref {
+                    MrRef::FullPath { path, iid } => Some((path.clone(), *iid)),
+                    _ => None,
+                })
+                .collect();
             let settings = self.settings.clone();
-            job(&self.shell.events(), id, move || fetch(&settings, review));
+            job(&self.shell.events(), EXPLICIT, move || {
+                fetch_refs(&settings, &targets)
+            });
+        }
+        if self.need_lists {
+            for (id, review) in [(ASSIGNED, false), (REVIEW, true)] {
+                let settings = self.settings.clone();
+                job(&self.shell.events(), id, move || fetch(&settings, review));
+            }
         }
     }
 
-    /// One where the user is both waits for the review
-    fn merge(&mut self) {
+    /// After assigned/review lists settle in curated mode, resolves any still-unmatched short
+    /// `!iid` / `project!iid` refs against `Settings.default_project` via batched GraphQL.
+    fn maybe_launch_fallback(&mut self) {
+        if !self.args.curated
+            || !self.need_lists
+            || self.assigned.is_none()
+            || self.review.is_none()
+            || self.need_fallback
+            || self.fallback.is_some()
+        {
+            return;
+        }
+        let Some(default_project) = self.settings.default_project.as_deref() else {
+            return;
+        };
+        let pool = self.pool();
+        let targets: Vec<(String, u64)> = self
+            .args
+            .only
+            .iter()
+            .filter(|mr_ref| !matches!(mr_ref, MrRef::FullPath { .. }))
+            .filter(|mr_ref| {
+                find_in_pool(
+                    &pool,
+                    mr_ref,
+                    &self.settings.project_prefix,
+                    self.settings.default_project.as_deref(),
+                )
+                .is_none()
+            })
+            .filter_map(|mr_ref| mr_ref.resolve_with_default(default_project))
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        self.need_fallback = true;
+        let settings = self.settings.clone();
+        job(&self.shell.events(), FALLBACK, move || {
+            fetch_refs(&settings, &targets)
+        });
+    }
+
+    fn pool(&self) -> BTreeMap<String, Mr> {
         let of = |found: &Option<Found>| {
             found
                 .iter()
                 .flat_map(|(all, _)| all.clone())
                 .collect::<Vec<_>>()
         };
-        self.all = of(&self.assigned)
+        let mut pool: BTreeMap<String, Mr> = BTreeMap::new();
+        for mr in of(&self.assigned)
             .into_iter()
             .chain(of(&self.review))
-            .map(|mr| (mr.url.clone(), mr))
-            .collect();
+            .chain(of(&self.explicit))
+            .chain(of(&self.fallback))
+        {
+            match pool.get_mut(&mr.url) {
+                Some(existing) => {
+                    let review = existing.review || mr.review;
+                    *existing = mr;
+                    existing.review = review;
+                }
+                None => {
+                    pool.insert(mr.url.clone(), mr);
+                }
+            }
+        }
+        pool
     }
 
-    /// Those for a text, in the same order
+    /// Combines fetched MRs. In normal mode one where the user is both waits for review; in
+    /// curated `--only` mode keeps ONLY the requested MRs in their exact requested order.
+    fn merge(&mut self) {
+        let pool = self.pool();
+        if !self.args.curated {
+            self.order = pool.keys().cloned().collect();
+            self.all = pool;
+            self.missing_only = 0;
+            return;
+        }
+        let (selected, order, missing) = select_curated(
+            &pool,
+            &self.args.only,
+            &self.settings.project_prefix,
+            self.settings.default_project.as_deref(),
+        );
+        self.all = selected;
+        self.order = order;
+        self.missing_only = missing + self.args.invalid_only;
+    }
+
+    /// Those for a text, in display order
     fn matching(&self, text: &str) -> Vec<Row> {
-        self.all
-            .values()
+        self.order
+            .iter()
+            .filter_map(|url| self.all.get(url))
             .map(|mr| self.row(mr))
             .filter(|row| fits(row, text))
             .collect()
     }
 
     /// `back` is the one whose page was left
-    fn list(&self, back: Option<String>) {
-        let problem = [&self.assigned, &self.review]
+    fn list(&mut self, back: Option<String>) {
+        let problem = [&self.assigned, &self.review, &self.explicit, &self.fallback]
             .into_iter()
             .flatten()
             .filter_map(|(_, problem)| problem.as_ref())
-            .max();
+            .max()
+            .cloned();
+        let busy = self.is_busy();
         let none = self.all.is_empty();
+        let rows = self.matching(&self.text);
+
+        let mut auto_select = None;
+        let select = if back.is_some() {
+            back.clone()
+        } else if let Some(target_ref) = &self.pending_select {
+            let prefix = &self.settings.project_prefix;
+            let matched = rows
+                .iter()
+                .find(|row| {
+                    self.all
+                        .get(&row.id)
+                        .is_some_and(|mr| target_ref.matches(mr, prefix))
+                })
+                .map(|row| row.id.clone());
+            if let Some(url) = matched {
+                if !busy {
+                    self.pending_select = None;
+                }
+                if self.selected.as_deref() != Some(url.as_str()) {
+                    auto_select = Some(url.clone());
+                }
+                Some(url)
+            } else {
+                if !busy {
+                    self.pending_select = None;
+                }
+                None
+            }
+        } else {
+            None
+        };
+
+        let placeholder = if self.args.curated {
+            let count = if busy && self.order.is_empty() {
+                self.args.only.len()
+            } else {
+                self.order.len()
+            };
+            Some(if count == 1 {
+                "Previewing 1 Merge Request…".into()
+            } else {
+                format!("Previewing {count} Merge Requests…")
+            })
+        } else {
+            Some("Search GitLab MRs…".into())
+        };
+        let status = (!busy && self.args.curated && self.missing_only > 0 && !none)
+            .then(|| format!("{} not found", self.missing_only));
+        let empty = (none && problem.is_none()).then(|| {
+            if self.args.curated {
+                "None of the requested merge requests were found".into()
+            } else {
+                "Nothing assigned to you and no review requested".into()
+            }
+        });
         let page = |busy| View {
             id: "main".into(),
             input: Input::Query,
             sort: Sort::None,
             icon: Icon::name("assigned"),
-            placeholder: Some("Search GitLab MRs…".into()),
-            select: back.clone(),
+            placeholder: placeholder.clone(),
+            status: status.clone(),
+            select: select.clone(),
             busy,
             preview: true,
             // Not if there only is none for the text
-            empty: (none && problem.is_none())
-                .then(|| "Nothing assigned to you and no review requested".into()),
+            empty: empty.clone(),
             ..Default::default()
         };
-        let busy = self.assigned.is_none() || self.review.is_none();
+        let initial_query = back
+            .is_some()
+            .then(|| self.text.clone())
+            .or_else(|| self.pending_query.take());
         // First the page if it is another one, but not without `busy` before its rows are there
         self.shell.view(View {
-            query: back.is_some().then(|| self.text.clone()),
+            query: initial_query,
             ..page(true)
         });
-        self.shell.set(self.matching(&self.text));
+        self.shell.set(rows);
         if busy {
+            if let Some(url) = auto_select {
+                self.select("main", url);
+            }
             return;
         }
         self.shell.view(page(false));
+        if let Some(url) = auto_select {
+            self.select("main", url);
+        }
         if let Some(problem) = problem {
             self.shell.error(if none {
                 problem.text().into()
@@ -1097,15 +1671,40 @@ impl Gitlab {
     }
 }
 
-pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
+pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, args: Vec<String>) {
+    let cli = CliArgs::parse(&args);
+    let need_explicit = cli.curated
+        && cli
+            .only
+            .iter()
+            .any(|mr_ref| matches!(mr_ref, MrRef::FullPath { .. }));
+    let need_lists = !cli.curated
+        || cli
+            .only
+            .iter()
+            .any(|mr_ref| !matches!(mr_ref, MrRef::FullPath { .. }));
+    let initial_text = cli.filter.clone().unwrap_or_default();
+    let pending_query = cli.filter.clone();
+    let pending_select = cli.select.clone();
+    let missing_only = cli.invalid_only;
     let mut gitlab = Gitlab {
         shell,
         settings: Arc::new(settings),
+        args: cli,
         gate: Gate::default(),
         assigned: None,
         review: None,
+        explicit: None,
+        fallback: None,
+        need_lists,
+        need_explicit,
+        need_fallback: false,
         all: BTreeMap::new(),
-        text: String::new(),
+        order: Vec::new(),
+        missing_only,
+        text: initial_text,
+        pending_query,
+        pending_select,
         open: None,
         working: None,
         pipelines: HashMap::new(),
@@ -1118,6 +1717,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
         turn: 0,
         can_retry: None,
         scope_asked: false,
+        pipelines_started: false,
         retrying: false,
         again: None,
     };
@@ -1136,15 +1736,19 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
             },
         };
         match event {
-            Event::Done(id @ (ASSIGNED | REVIEW), found) => {
-                *(if id == REVIEW {
-                    &mut gitlab.review
-                } else {
-                    &mut gitlab.assigned
-                }) = Some(take(found));
+            Event::Done(id @ (ASSIGNED | REVIEW | EXPLICIT | FALLBACK), found) => {
+                match id {
+                    REVIEW => gitlab.review = Some(take(found)),
+                    ASSIGNED => gitlab.assigned = Some(take(found)),
+                    EXPLICIT => gitlab.explicit = Some(take(found)),
+                    FALLBACK => gitlab.fallback = Some(take(found)),
+                    _ => unreachable!(),
+                }
                 gitlab.merge();
-                // Once for both lists
-                if gitlab.assigned.is_some() && gitlab.review.is_some() {
+                gitlab.maybe_launch_fallback();
+                // Once all active MR fetches have settled
+                if !gitlab.is_busy() && !gitlab.pipelines_started {
+                    gitlab.pipelines_started = true;
                     gitlab.ask_pipelines(Duration::ZERO);
                     gitlab.ask_scope();
                 }
@@ -1173,14 +1777,19 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
             Event::Done(RETRY, worked) => gitlab.retried(take(worked)),
             Event::Shell(FromShell::Closed(_)) => gitlab.gate.close(),
             Event::Shell(FromShell::Query(typed)) => {
+                gitlab.pending_query = None;
                 gitlab.text = typed.text;
                 // Rows go to the page that is shown
                 if gitlab.open.is_none() {
                     gitlab.shell.set(gitlab.matching(&gitlab.text));
                 }
             }
-            Event::Shell(FromShell::Select(select)) => gitlab.select(&select.view, select.id),
+            Event::Shell(FromShell::Select(select)) => {
+                gitlab.pending_select = None;
+                gitlab.select(&select.view, select.id);
+            }
             Event::Shell(FromShell::Pick(pick)) if pick.view == "main" => {
+                gitlab.pending_select = None;
                 // Enter can come before the rows for the last key, and then the row is one for an older text
                 let rows = gitlab.matching(&pick.query);
                 if let Some(row) = rows.iter().find(|row| row.id == pick.id).or(rows.first()) {
@@ -1294,5 +1903,271 @@ mod tests {
                 .is_none()
             );
         }
+    }
+
+    #[test]
+    fn parse_mr_refs_and_cli_args() {
+        assert_eq!(
+            MrRef::parse("https://gitlab.example.com/group/sub/project/-/merge_requests/412"),
+            Some(MrRef::FullPath {
+                path: "group/sub/project".into(),
+                iid: 412,
+            })
+        );
+        assert_eq!(
+            MrRef::parse(
+                "https://gitlab.example.com/group/sub/project/-/merge_requests/412/diffs?view=inline#note_123"
+            ),
+            Some(MrRef::FullPath {
+                path: "group/sub/project".into(),
+                iid: 412,
+            })
+        );
+        assert_eq!(
+            MrRef::parse("http://gitlab.local:8080/org/repo/merge_requests/7/"),
+            Some(MrRef::FullPath {
+                path: "org/repo".into(),
+                iid: 7,
+            })
+        );
+        assert_eq!(
+            MrRef::parse("group/sub/project!412"),
+            Some(MrRef::FullPath {
+                path: "group/sub/project".into(),
+                iid: 412,
+            })
+        );
+        assert_eq!(
+            MrRef::parse("project!412"),
+            Some(MrRef::Project {
+                name: "project".into(),
+                iid: 412,
+            })
+        );
+        assert_eq!(MrRef::parse("!412"), Some(MrRef::Iid(412)));
+        assert_eq!(MrRef::parse("412"), Some(MrRef::Iid(412)));
+        for bad in [
+            "",
+            "!",
+            "0",
+            "!0",
+            "abc",
+            "group/proj!abc",
+            "group//proj!1",
+            "https://gitlab.example.com/group/proj/-/issues/412",
+            "https://gitlab.example.com/-/merge_requests/412",
+        ] {
+            assert_eq!(MrRef::parse(bad), None, "{bad}");
+        }
+
+        let cli = CliArgs::parse(
+            &[
+                "--unknown",
+                "ignored",
+                "--only",
+                "https://git.example/group/a/-/merge_requests/10/diffs#note_1, group/b!20",
+                "--only=proj!30,!40,50,badref",
+                "--filter=backend",
+                "--select",
+                "!20",
+            ]
+            .map(String::from),
+        );
+        assert!(cli.curated);
+        assert_eq!(cli.invalid_only, 1);
+        assert_eq!(
+            cli.only,
+            vec![
+                MrRef::FullPath {
+                    path: "group/a".into(),
+                    iid: 10
+                },
+                MrRef::FullPath {
+                    path: "group/b".into(),
+                    iid: 20
+                },
+                MrRef::Project {
+                    name: "proj".into(),
+                    iid: 30
+                },
+                MrRef::Iid(40),
+                MrRef::Iid(50),
+            ]
+        );
+        assert_eq!(cli.filter.as_deref(), Some("backend"));
+        assert_eq!(cli.select, Some(MrRef::Iid(20)));
+
+        let form = CliArgs::parse(
+            &[
+                "--filter",
+                "login",
+                "--select=group/a!10",
+                "--only",
+                "--bogus-next-flag",
+            ]
+            .map(String::from),
+        );
+        assert!(!form.curated);
+        assert_eq!(form.filter.as_deref(), Some("login"));
+        assert_eq!(
+            form.select,
+            Some(MrRef::FullPath {
+                path: "group/a".into(),
+                iid: 10
+            })
+        );
+    }
+
+    #[test]
+    fn graphql_mrs_query_and_response_parsing() {
+        let targets = vec![
+            ("acme/acme-shop".to_string(), 412),
+            ("team/sub/api".to_string(), 7),
+        ];
+        let query = build_mrs_query(&targets);
+        assert!(
+            query.contains(r#"m0: project(fullPath: "acme/acme-shop")"#),
+            "{query}"
+        );
+        assert!(query.contains(r#"mergeRequest(iid: "412")"#), "{query}");
+        assert!(
+            query.contains(r#"m1: project(fullPath: "team/sub/api")"#),
+            "{query}"
+        );
+        assert!(query.contains(r#"mergeRequest(iid: "7")"#), "{query}");
+
+        let data = json!({
+            "m0": {
+                "id": "gid://gitlab/Project/41",
+                "fullPath": "acme/acme-shop",
+                "mergeRequest": {
+                    "iid": "412",
+                    "title": "Fix checkout\nnewline",
+                    "webUrl": "https://git.example/acme/acme-shop/-/merge_requests/412",
+                    "sourceBranch": "fix/checkout",
+                    "targetBranch": "main",
+                    "diffHeadSha": "deadbeef",
+                    "draft": false,
+                    "author": { "username": "teammate" },
+                    "reviewers": { "nodes": [{ "username": "other" }] }
+                }
+            },
+            "m1": {
+                "id": "gid://gitlab/Project/99",
+                "fullPath": "team/sub/api",
+                "mergeRequest": {
+                    "iid": "7",
+                    "title": "Add rate limiter",
+                    "webUrl": "https://git.example/team/sub/api/-/merge_requests/7",
+                    "sourceBranch": "feat/rate-limit",
+                    "targetBranch": "develop",
+                    "diffHeadSha": "cafebabe",
+                    "draft": true,
+                    "author": { "username": "alice" },
+                    "reviewers": { "nodes": [{ "username": "Marius" }] }
+                }
+            },
+            "m2": {
+                "id": "gid://gitlab/Project/99",
+                "fullPath": "team/sub/api",
+                "mergeRequest": null
+            }
+        });
+        let parsed = parse_mrs_response(&data, 3, "marius", "acme-");
+        assert_eq!(parsed.len(), 3);
+        let first = parsed[0].as_ref().expect("first MR");
+        assert_eq!(first.iid, 412);
+        assert_eq!(first.project_id, 41);
+        assert_eq!(first.path, "acme/acme-shop");
+        assert_eq!(first.project, "shop");
+        assert_eq!(first.title, "Fix checkout newline");
+        assert_eq!(first.branch, "fix/checkout");
+        assert_eq!(first.target, "main");
+        assert_eq!(first.sha, "deadbeef");
+        assert_eq!(first.author, "teammate");
+        assert!(!first.draft);
+        assert!(!first.review);
+
+        let second = parsed[1].as_ref().expect("second MR");
+        assert_eq!(second.iid, 7);
+        assert_eq!(second.project_id, 99);
+        assert_eq!(second.path, "team/sub/api");
+        assert_eq!(second.project, "api");
+        assert!(second.draft);
+        assert!(second.review);
+
+        assert!(parsed[2].is_none());
+    }
+
+    #[test]
+    fn curated_order_preservation_dedup_and_missing_refs() {
+        let make = |path: &str, iid: u64| {
+            let url = format!("https://git.example/{path}/-/merge_requests/{iid}");
+            let answer = Answer {
+                iid,
+                web_url: Some(url.clone()),
+                title: Some(format!("MR {iid}")),
+                references: References {
+                    full: Some(format!("{path}!{iid}")),
+                },
+                ..Default::default()
+            };
+            (url, Mr::new(answer, false, "acme-").unwrap())
+        };
+        let pool: BTreeMap<String, Mr> = [
+            make("acme/acme-shop", 10),
+            make("acme/backend", 10),
+            make("team/payments", 412),
+        ]
+        .into_iter()
+        .collect();
+
+        let refs = vec![
+            MrRef::FullPath {
+                path: "team/payments".into(),
+                iid: 412,
+            },
+            // Prefers `default_project` (`acme/acme-shop`) when bare `!10` matches two projects
+            MrRef::Iid(10),
+            // Duplicate of first MR via project name should be deduplicated
+            MrRef::Project {
+                name: "payments".into(),
+                iid: 412,
+            },
+            MrRef::Project {
+                name: "backend".into(),
+                iid: 10,
+            },
+            // Unmatched ref should increment `missing` gracefully
+            MrRef::FullPath {
+                path: "acme/backend".into(),
+                iid: 999,
+            },
+        ];
+        let (selected, order, missing) =
+            select_curated(&pool, &refs, "acme-", Some("acme/acme-shop"));
+        assert_eq!(missing, 1);
+        assert_eq!(selected.len(), 3);
+        assert_eq!(
+            order,
+            vec![
+                "https://git.example/team/payments/-/merge_requests/412",
+                "https://git.example/acme/acme-shop/-/merge_requests/10",
+                "https://git.example/acme/backend/-/merge_requests/10",
+            ]
+        );
+
+        assert_eq!(
+            MrRef::Iid(42).resolve_with_default("acme/acme-shop"),
+            Some(("acme/acme-shop".into(), 42))
+        );
+        assert_eq!(
+            MrRef::Project {
+                name: "backend".into(),
+                iid: 7
+            }
+            .resolve_with_default("acme/acme-shop"),
+            Some(("acme/backend".into(), 7))
+        );
     }
 }

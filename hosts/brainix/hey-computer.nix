@@ -52,7 +52,7 @@
 
     - **`worknix`** (NixOS laptop, Hyprland, work and personal):
       - Work **NetBird VPN**. `brainix` has no route to Grafana on purpose (`SEC-6`), so Grafana, VictoriaLogs and Prometheus questions go to a `local:worknix` coding session: the coding CLI there has the Grafana tools, `host_exec` and `host_ask` do not. When it is offline, say that Grafana needs `worknix` online on NetBird.
-      - Desktop scripts: `voice-command`, `open-browser`, `open-yazi`, `caffeinate`, `toggle-zen`, `nightlight`, `powermode`, `darkman`, `netbird-vpn`, `spotify-ctl ensure-device --here` (wakes its Spotify Connect client), `nixos-browser-ctl` / `hey-computer browser`, `remarkable-ctl stream`.
+      - Desktop scripts: `voice-command`, `open-browser`, `open-yazi`, `caffeinate`, `toggle-zen`, `nightlight`, `powermode`, `darkman`, `netbird-vpn`, `spotify-ctl ensure-device --here` (wakes its Spotify Connect client), `nixos-browser-ctl` / `hey-computer browser`, `remarkable-ctl stream`, `wayland-shell menu gitlab --only "<group/project!iid,...>"` (opens the curated GitLab MR Preview Deck non-blocking, NO `--wait`; interactive requests only, never in automated/background turns; report gracefully if offline/locked/headless).
       - Philips Hue while it is on the home LAN (`home-lights` skill).
     - **`desknix`** (NixOS desktop at home, Hyprland, Nvidia GPU):
       - Always on the home LAN: Philips Hue (`home-lights` skill).
@@ -950,6 +950,7 @@ in {
         ## Work & personal boundaries
 
         - **Work tools:** Linear (rw), GitLab (`gitlab.tools.meetovo.dev`, rw without confirmation; never merge/push unless asked), Slack (ro + work email DM), work Calendar & Drive (`marius@meetovo.de`).
+        - **GitLab MR Preview Deck:** When asked to visually preview or inspect specific GitLab MRs on desktop, run `wayland-shell menu gitlab --only "<group/project!iid,group/project!iid,...>"` via `host_exec` on `worknix` (non-blocking, NO `--wait`; never during automated/background turns; gracefully report if offline, locked, or headless).
         - **Personal tools:** `marius.niveri@gmail.com`, WhatsApp/Signal (`messenger`, ro), GitHub (`gh`), Obsidian vault.
         - **Workday boundary:** On weekends or weekdays without `"Arbeit"` on `marius.niveri@gmail.com` (or vacation/OOO override), broad prompts stay personal-only unless work is explicitly asked.
 

@@ -10,7 +10,11 @@ use std::{
     collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread::JoinHandle,
     time::SystemTime,
 };
 
@@ -203,11 +207,106 @@ fn encoded(text: &str) -> String {
         .collect()
 }
 
+struct PreviewRequest {
+    note: String,
+    find: Vec<String>,
+    vault: Arc<Vault>,
+    texts: Option<Arc<Texts>>,
+    edited: Option<SystemTime>,
+}
+
+struct PreviewSlot<T> {
+    next: Option<(u64, T)>,
+    ended: bool,
+}
+
+/// Persistent single-thread preview worker that coalesces rapid selection changes and drops stale
+/// generations both before starting work and before delivering the rendered preview.
+struct PreviewWorker<T> {
+    generation: Arc<AtomicU64>,
+    slot: Arc<(Mutex<PreviewSlot<T>>, Condvar)>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl<T: Send + 'static> PreviewWorker<T> {
+    fn new<R>(
+        mut render: impl FnMut(T) -> R + Send + 'static,
+        mut deliver: impl FnMut(R) + Send + 'static,
+    ) -> Self {
+        let generation = Arc::new(AtomicU64::new(0));
+        let slot = Arc::new((
+            Mutex::new(PreviewSlot {
+                next: None,
+                ended: false,
+            }),
+            Condvar::new(),
+        ));
+        let (worker_gen, shared) = (generation.clone(), slot.clone());
+        let worker = std::thread::spawn(move || {
+            loop {
+                let mut guard = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+                while guard.next.is_none() && !guard.ended {
+                    guard = shared.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+                }
+                let Some((expected, job)) = guard.next.take() else {
+                    break;
+                };
+                drop(guard);
+                if worker_gen.load(Ordering::Acquire) != expected {
+                    continue;
+                }
+                let rendered = render(job);
+                if worker_gen.load(Ordering::Acquire) != expected {
+                    continue;
+                }
+                deliver(rendered);
+            }
+        });
+        Self {
+            generation,
+            slot,
+            worker: Some(worker),
+        }
+    }
+
+    fn request(&self, job: T) -> u64 {
+        let expected = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        {
+            let mut guard = self.slot.0.lock().unwrap_or_else(|e| e.into_inner());
+            guard.next = Some((expected, job));
+        }
+        self.slot.1.notify_one();
+        expected
+    }
+
+    /// Cancels any pending or in-flight preview so closing the window skips stale deliveries.
+    fn cancel(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        let mut guard = self.slot.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard.next = None;
+    }
+}
+
+impl<T> Drop for PreviewWorker<T> {
+    fn drop(&mut self) {
+        {
+            let mut guard = self.slot.0.lock().unwrap_or_else(|e| e.into_inner());
+            guard.ended = true;
+        }
+        self.slot.1.notify_one();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 struct Notes {
     shell: Shell,
     vault: Arc<Vault>,
     /// Last edited first
     all: Vec<(String, Option<SystemTime>)>,
+    /// Fast mtime lookup by note path so previews avoid redundant `fs::metadata` syscalls
+    edited: HashMap<String, SystemTime>,
     texts: Option<Arc<Texts>>,
     /// What is typed, and the rows for it by their names
     text: String,
@@ -216,6 +315,8 @@ struct Notes {
     inside: usize,
     /// The note currently beside the list, and the words highlighted there
     shown: Option<(String, Vec<String>)>,
+    /// Persistent latest-only preview worker
+    previews: PreviewWorker<PreviewRequest>,
 }
 
 impl Notes {
@@ -333,16 +434,21 @@ impl Notes {
         }
     }
 
-    /// Reads the note and shows its editorial Markdown preview in a background thread
+    /// Schedules the editorial Markdown preview on the persistent latest-only worker, using
+    /// already-loaded RAM text and mtime when available and coalescing rapid selection changes.
     fn preview(&mut self, note: String) {
         if note.is_empty() {
             return;
         }
         let find = self.marks(&note);
         self.shown = Some((note.clone(), find.clone()));
-        let (shell, vault) = (self.shell.clone(), self.vault.clone());
-        std::thread::spawn(move || {
-            shell.preview(vault.preview(&note, find));
+        let edited = self.edited.get(&note).copied();
+        self.previews.request(PreviewRequest {
+            note,
+            find,
+            vault: self.vault.clone(),
+            texts: self.texts.clone(),
+            edited,
         });
     }
 }
@@ -394,18 +500,33 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
         })
     });
 
+    let preview_shell = shell.clone();
+    let previews = PreviewWorker::new(
+        |req: PreviewRequest| {
+            let cached = req
+                .texts
+                .as_ref()
+                .and_then(|texts| texts.get(&req.note))
+                .map(|(text, _)| text.as_str());
+            req.vault
+                .preview_with_text(&req.note, req.find, cached, req.edited)
+        },
+        move |preview| {
+            preview_shell.preview(preview);
+        },
+    );
+
     let mut notes = Notes {
         shell: shell.clone(),
-        vault: Arc::new(Vault {
-            root: settings.vault.clone(),
-            pictures: HashMap::new(),
-        }),
+        vault: Arc::new(Vault::new(settings.vault.clone(), HashMap::new())),
         all: vec![],
+        edited: HashMap::new(),
         texts: None,
         text: String::new(),
         rows: vec![],
         inside: 0,
         shown: None,
+        previews,
     };
     let (mut reading, mut chosen) = (true, None::<String>);
     let mut opening = None;
@@ -422,13 +543,12 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                 {
                     Ok((all, pictures)) => {
                         let is_empty = all.is_empty();
-                        (notes.all, notes.vault) = (
-                            all,
-                            Arc::new(Vault {
-                                root: settings.vault.clone(),
-                                pictures,
-                            }),
-                        );
+                        notes.edited = all
+                            .iter()
+                            .filter_map(|(path, at)| Some((path.clone(), (*at)?)))
+                            .collect();
+                        (notes.all, notes.vault) =
+                            (all, Arc::new(Vault::new(settings.vault.clone(), pictures)));
                         if is_empty {
                             shell.view(view(false, true));
                         }
@@ -489,6 +609,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
             }
             // Only now, so that Obsidian can have the focus
             Event::Shell(FromShell::Closed(_)) => {
+                notes.previews.cancel();
                 let Some(note) = chosen.take() else { return };
                 let (common, url) = (
                     settings.common.clone(),
@@ -631,6 +752,63 @@ mod tests {
             paths,
             ["Apfel", "apple", "Tee/A", "Tee/b", "Übung", "Vase", "Zebra"]
         );
+    }
+
+    #[test]
+    fn preview_worker_coalesces_and_drops_stale_generations() {
+        use std::sync::mpsc::channel;
+
+        let (started_tx, started_rx) = channel();
+        let (release_tx, release_rx) = channel();
+        let rendered = Arc::new(Mutex::new(vec![]));
+        let delivered = Arc::new(Mutex::new(vec![]));
+        let (r_log, d_log) = (rendered.clone(), delivered.clone());
+
+        let worker = PreviewWorker::new(
+            move |id: u32| {
+                r_log.lock().unwrap().push(id);
+                if id == 1 {
+                    started_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                }
+                id
+            },
+            move |id: u32| {
+                d_log.lock().unwrap().push(id);
+            },
+        );
+
+        worker.request(1);
+        started_rx.recv().unwrap();
+        // Rapidly queue 2..=50 while generation 1 is still rendering
+        for id in 2..=50 {
+            worker.request(id);
+        }
+        release_tx.send(()).unwrap();
+        drop(worker);
+
+        // Generation 1 started rendering before 2..=50 arrived, intermediates 2..49 were coalesced,
+        // and stale generation 1 was dropped before delivery so only 50 reached the shell.
+        assert_eq!(*rendered.lock().unwrap(), vec![1, 50]);
+        assert_eq!(*delivered.lock().unwrap(), vec![50]);
+
+        // Sequential non-stale requests still deliver every generation in order
+        let (done_tx, done_rx) = channel();
+        let delivered_seq = Arc::new(Mutex::new(vec![]));
+        let d_seq = delivered_seq.clone();
+        let worker = PreviewWorker::new(
+            |id: u32| id,
+            move |id: u32| {
+                d_seq.lock().unwrap().push(id);
+                done_tx.send(id).unwrap();
+            },
+        );
+        worker.request(10);
+        assert_eq!(done_rx.recv().unwrap(), 10);
+        worker.request(20);
+        assert_eq!(done_rx.recv().unwrap(), 20);
+        drop(worker);
+        assert_eq!(*delivered_seq.lock().unwrap(), vec![10, 20]);
     }
 
     #[test]
