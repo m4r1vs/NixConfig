@@ -91,7 +91,7 @@ fn connected_with_the_app() {
 #[test]
 fn the_app_comes_later() {
     let mut buds = start(|fakes| {
-        fakes.answer("app", "device --get-all --json", Answer { out: CHARGES.into(), wait: 0.3, ..Default::default() });
+        fakes.answer("app", "device --get-all --json", Answer { out: CHARGES.into(), wait: 1.5, ..Default::default() });
         fakes.answer("app", "action --list", "ShowBatteryPopup: Show the battery\n");
     });
     // Without its rows, but Disconnect works at once

@@ -51,7 +51,10 @@ fn the_window_does_not_wait_for_small_pictures() {
     menu.until("busy", |m| matches!(m, ToShell::View(view) if view.busy));
     assert_eq!(menu.next(Duration::from_millis(100)), None);
     // The nearest ones first
-    let begun = fs::read_to_string(fakes.dir().join("magick.calls")).unwrap();
+    let calls = || fs::read_to_string(fakes.dir().join("magick.calls")).unwrap_or_default();
+    // A slow machine is still starting them
+    let _ = (0..50).find(|_| calls().lines().count() >= 4 || { std::thread::sleep(Duration::from_millis(100)); false });
+    let begun = calls();
     let mut begun: Vec<&str> = begun.lines().map(|l| l.split('|').next().unwrap().rsplit('/').next().unwrap()).collect();
     begun.sort();
     assert_eq!(begun, ["New_York.jpg", "d.heic", "e.jpeg", "f.jpg"]);
@@ -143,7 +146,7 @@ fn several_can_be_tried() {
     let fakes = fakes();
     home(&fakes, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     fakes.answer("theme", "--wallpaper", Answer { wait: 0.15, ..Default::default() });
-    fakes.answer("theme", "--theme", Answer { wait: 0.4, ..Default::default() });
+    fakes.answer("theme", "--theme", Answer { wait: 1.5, ..Default::default() });
     let mut menu = start(&fakes);
     idle(&mut menu);
     menu.log();
