@@ -20,7 +20,10 @@ in {
       // {
         view = {
           id = "main";
+          layout = "tiles";
+          columns = 3;
           input = "query";
+          sort = "none";
           placeholder = "Select a Room…";
           icon.name = "light-on";
           busy = true;
