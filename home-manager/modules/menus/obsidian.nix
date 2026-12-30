@@ -20,7 +20,10 @@ in {
         view = {
           id = "main";
           accent = "secondary";
+          input = "query";
           search = "title";
+          sort = "none";
+          preview = true;
           placeholder = "Open Obsidian Note…";
           icon.name = "obsidian";
         };
