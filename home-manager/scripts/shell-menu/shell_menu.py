@@ -10,13 +10,14 @@ import json
 import os
 import queue
 import re
+import signal
 import subprocess
 import tempfile
 import threading
 import time
 import urllib.parse
 from pathlib import Path
-from typing import IO, Any, Callable, Dict, List, NamedTuple, Optional, Sequence
+from typing import IO, Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 
 class Answer(NamedTuple):
@@ -235,6 +236,342 @@ def row(name: str, title: str, icon: str, **more: Any) -> Dict[str, Any]:
 def tiles(columns: int) -> Dict[str, Any]:
     """The part of a view that says so. Names of devices and documents are long, so a title has two lines."""
     return {"layout": "tiles", "columns": columns, "lines": 2}
+
+
+def size(count: float) -> str:
+    """Of files, as phones and tablets say it: in thousands."""
+    for unit in ("bytes", "KB", "MB"):
+        if count < 1000:
+            return f"{count:.0f} {unit}" if unit != "MB" else f"{count:.1f} MB"
+        count /= 1000
+    return f"{count:.1f} GB" if count < 1000 else f"{count / 1000:.1f} TB"
+
+
+class Speed:
+    """Bytes in a second, over the last few seconds."""
+
+    LAST = 3.0
+    STALLED = 1.5
+
+    def __init__(self) -> None:
+        self._seen: List[Tuple[float, float]] = []
+
+    def add(self, sent: float) -> None:
+        now = time.monotonic()
+        if self._seen and sent < self._seen[-1][1]:
+            self._seen = []
+        if not self._seen or sent > self._seen[-1][1]:
+            self._seen.append((now, sent))
+        while len(self._seen) > 2 and now - self._seen[0][0] > self.LAST:
+            self._seen.pop(0)
+
+    @property
+    def stalled(self) -> bool:
+        return bool(self._seen) and time.monotonic() - self._seen[-1][0] > self.STALLED
+
+    @property
+    def rate(self) -> float:
+        """0 while that would be a guess."""
+        if len(self._seen) < 2 or self._seen[-1][0] - self._seen[0][0] < 0.5:
+            return 0.0
+        (begin, first), (end, last) = self._seen[0], self._seen[-1]
+        return (last - first) / (end - begin)
+
+
+class Sending:
+    """Something on its way to a device or from it, which can take longer than the window is open.
+
+    The process that sends it draws the page with `start`, and goes on without
+    a window. It writes how far it is to a file, so a menu that is opened
+    meanwhile shows the same page with `join`. The state is a dictionary:
+
+    `title`  what it is, `caption` where it goes
+    `says`   what happens now, in words
+    `sent`   bytes that really have left (or arrived), if that is known
+    `total`  all of them, if that is known
+    `files`  for several: `name`, `state` ("", "now", "done" or "failed") and `note`
+    `end`    "", and then "done", "declined", "failed" or "cancelled" with a `message`
+    """
+
+    # Each change is drawn, but bytes only this often
+    DRAWS = 0.1
+    WRITES = 0.25
+    TELLS = 1.0
+    # A good end is shown for this long
+    SHOWN = 1.8
+
+    def __init__(self, menu: Menu, directory: Path, view: Dict[str, Any], tell: Callable[[Dict[str, Any], str], None]) -> None:
+        """`view` is what all pages of the menu have. `tell` is for a notification: the state and `line` of it."""
+        self.menu = menu
+        self.state: Dict[str, Any] = {}
+        self.ours = False
+        self.finished = False
+        self._view = view
+        self._tell = tell
+        self._path = directory / "sending.json"
+        self._watched = directory / "sending.watched"
+        self._lock = Lock(directory / "sending.lock")
+        self._changing = threading.Lock()
+        self._cancelled = threading.Event()
+        self._stop: Callable[[], None] = lambda: None
+        self._speed = Speed()
+        self._drawn = self._written = 0.0
+        self._told = -self.TELLS
+        self._ended: Optional[float] = None
+
+    # ---- For the one that sends
+
+    def start(self, state: Dict[str, Any], work: Callable[[], Tuple[str, str]]) -> bool:
+        """`work` runs in a thread, calls `update`, and returns how it ends. False if something is on its way already."""
+        if not self._lock.take():
+            return False
+        self.ours, self.finished, self._ended, self._speed = True, False, None, Speed()
+        self._drawn = self._written = 0.0
+        self._told = -self.TELLS
+        self._cancelled.clear()
+        self._stop = lambda: None
+        initial = {"end": "", "message": "", "says": "", **state, "pid": os.getpid()}
+        if "files" in initial and isinstance(initial["files"], list):
+            initial["files"] = [dict(f) for f in initial["files"]]
+        self.state = initial
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGTERM, lambda *_: self.cancel())
+        self._write(self.state)
+
+        def run() -> None:
+            try:
+                end, message = work()
+            except Exception as error:
+                end, message = "failed", str(error) or type(error).__name__
+            if self._cancelled.is_set() and end != "done":
+                end, message = "cancelled", "Cancelled"
+            self.update(end=end, message=message, says="")
+            self._lock.free()
+
+        threading.Thread(target=run).start()
+        return True
+
+    def update(self, **fields: Any) -> None:
+        """From any thread. A field that is None goes away."""
+        with self._changing:
+            next_fields = dict(fields)
+            if "files" in next_fields and isinstance(next_fields["files"], list):
+                next_fields["files"] = [dict(f) for f in next_fields["files"]]
+            step = "files" in next_fields or any(
+                self.state.get(name) != value for name, value in next_fields.items() if name not in ("sent", "rate")
+            )
+            new_state = {**self.state, **next_fields}
+            if new_state.get("sent") is not None:
+                self._speed.add(new_state["sent"])
+                new_state["rate"] = self._speed.rate
+            else:
+                self._speed = Speed()
+                new_state.pop("rate", None)
+            self.state = new_state
+            now = time.monotonic()
+            if step or now - self._written >= self.WRITES:
+                self._write(new_state)
+            if not step and now - self._drawn < self.DRAWS:
+                return
+            self._drawn = now
+        self.menu.news("sending")
+
+    def stopper(self, stop: Callable[[], None]) -> None:
+        """What `cancel` has to do at the moment."""
+        self._stop = stop
+        if self._cancelled.is_set():
+            stop()
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled.is_set()
+
+    def _write(self, state: Dict[str, Any]) -> None:
+        self._written = time.monotonic()
+        new = self._path.with_suffix(".new")
+        try:
+            new.write_text(json.dumps(state), encoding="utf-8")
+            new.replace(self._path)
+        except OSError:
+            # Only a second window needs it
+            pass
+
+    # ---- For a menu that is opened meanwhile
+
+    def join(self) -> bool:
+        """Whether another process sends something."""
+        if self.ours:
+            return False
+        if self._lock.take():
+            self._lock.free()
+            return False
+        return self._read()
+
+    def leave(self) -> None:
+        """Stops watching another process, so its notifications resume at once."""
+        if not self.ours:
+            self._watched.unlink(missing_ok=True)
+
+    def _read(self) -> bool:
+        try:
+            state = json.loads(self._path.read_text(encoding="utf-8"))
+            self._watched.touch()
+        except (OSError, ValueError):
+            return False
+        if not isinstance(state, dict):
+            return False
+        self.state = state
+        if state.get("sent") is not None:
+            self._speed.add(state["sent"])
+        else:
+            self._speed = Speed()
+        return True
+
+    # ---- For both
+
+    @property
+    def runs(self) -> bool:
+        return bool(self.state) and not self.state.get("end")
+
+    @property
+    def shown(self) -> bool:
+        return self.menu.page_id == "sending"
+
+    @property
+    def wakes(self) -> Optional[float]:
+        """The `timeout` for `wait`, after which `tick` has something to do."""
+        return 0.2 if self.runs or self._ended is not None else None
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+        if self.ours:
+            self._stop()
+        elif self.runs:
+            try:
+                os.kill(int(self.state["pid"]), signal.SIGTERM)
+            except (OSError, ValueError, KeyError):
+                pass
+
+    def part(self, state: Optional[Dict[str, Any]] = None) -> Optional[float]:
+        """For `progress`: less than 0 if nobody knows, None if there is nothing to show."""
+        state = self.state if state is None else state
+        if state.get("end"):
+            return 1.0 if state["end"] == "done" else None
+        sent, total = state.get("sent"), state.get("total")
+        return min(1.0, sent / total) if sent is not None and total else -1.0
+
+    def line(self, state: Optional[Dict[str, Any]] = None) -> str:
+        """How far it is, in words."""
+        state = self.state if state is None else state
+        says = state.get("says") or ""
+        sent, total, rate = state.get("sent"), state.get("total"), state.get("rate") or 0.0
+        if state.get("end"):
+            return state.get("message") or ""
+        if sent is None:
+            return says
+        words = [f"{size(sent)} of {size(total)}" if total else f"{size(sent)} so far"]
+        if says:
+            return " · ".join([*words, says])
+        if self._speed.stalled and not (total and sent >= total):
+            words.append("Nothing moves at the moment…")
+        elif rate:
+            words.append(f"{size(rate)}/s")
+            left = (total - sent) / rate if total else 0
+            if left >= 1:
+                words.append(f"{left:.0f} s left" if left < 90 else f"{left / 60:.0f} min left")
+        return " · ".join(words)
+
+    def row(self) -> Dict[str, Any]:
+        """For the first page of the menu, while it runs."""
+        state = self.state
+        part = self.part(state)
+        return {**row("sending", state["caption"], state.get("icon") or "upload", subtitle=self.line(state), state=["active"]), "progress": part}
+
+    def show(self, select: bool = True) -> None:
+        state = self.state
+        part = self.part(state)
+        end = state.get("end") or ""
+        text = {"done": "chosen", "declined": "failed", "failed": "failed", "cancelled": "cancel"}
+        body: Dict[str, Any] = {
+            "icon": {"name": text.get(end, state.get("icon") or "upload")},
+            "caption": state["caption"],
+            "text": plain(state["title"]),
+            "detail": self.line(state),
+            "state": "urgent" if end in ("declined", "failed") else "active",
+        }
+        if part is not None:
+            body["progress"] = part
+        rows = []
+        for i, file in enumerate(state.get("files") or []):
+            has = "done" if end == "done" else file.get("state")
+            own = row(f"file:{i}", file["name"], "document", hint=file.get("note") or "")
+            own["icon"] = {"name": {"done": "chosen", "failed": "failed"}.get(has, "document")}
+            own["state"] = {"done": ["active"], "failed": ["urgent"]}.get(has, [])
+            if has == "now" and part is not None and not end:
+                own["progress"] = part
+            rows.append(own)
+        if not end:
+            stop = {"id": "cancel", "label": "Cancel", "confirm": "Cancel the transfer?", "danger": True}
+            rows.append({**row("cancel", "Cancel", "cancel"), "actions": [stop]})
+        elif end != "done" and self.ours:
+            rows.append(row("again", "Try Again", "refresh"))
+        percent = f"{part * 100:.0f}%" if part is not None and part >= 0 and not end else ""
+        if any(file.get("state") == "now" for file in state.get("files") or []) and part is not None and not end:
+            # Each file has a line of its own, and this would only be about one of them
+            body.pop("progress", None)
+            percent = ""
+        self.menu.show({
+            **self._view,
+            "id": "sending",
+            "parent": "main",
+            "input": "none",
+            "sort": "none",
+            "status": percent,
+            "body": body,
+            **({"select": rows[-1]["id"]} if select and rows else {}),
+        }, rows)
+
+    def tick(self) -> None:
+        """What was waited for: another process, or the end of a good end."""
+        if not self.ours and self.runs:
+            free = self._lock.take()
+            self._lock.free()
+            if not self._read() or free and self.runs:
+                self.state = {**self.state, "end": "failed", "message": "It ended without a word"}
+            self.changed()
+        elif self.shown and self.runs:
+            # Also without news: it can have stalled
+            self.show(select=False)
+        elif self._ended is not None and time.monotonic() - self._ended > self.SHOWN:
+            self._ended = None
+            if self.shown:
+                self.menu.close()
+
+    def changed(self) -> None:
+        """After `news`. Draws it, or tells about it if nobody can see it."""
+        state = self.state
+        end = state.get("end") or ""
+        if self.menu.open:
+            if self.shown:
+                self.show(select=bool(end))
+            if end == "done":
+                self._ended = time.monotonic()
+        if end:
+            self.finished = True
+            if not self.ours:
+                return
+        # The first page has it as a row, as long as it runs
+        seen = self.menu.open and (self.shown or self.menu.page_id == "main" and not end) or self._is_watched()
+        now = time.monotonic()
+        if self.ours and not seen and (end or now - self._told >= self.TELLS):
+            self._told = now
+            self._tell(state, self.line(state))
+
+    def _is_watched(self) -> bool:
+        try:
+            return time.time() - self._watched.stat().st_mtime < 1.0
+        except OSError:
+            return False
 
 
 def web_address(text: str) -> Optional[str]:

@@ -92,11 +92,12 @@ class Shell:
     def send(self, kind: str, **fields: Any) -> None:
         os.write(self._to, json.dumps({kind: fields}).encode() + b"\n")
 
-    def pick(self, title: str) -> None:
-        """Enter on the row with this title, once it is there and can be used."""
+    def pick(self, title: str, action: Optional[str] = None) -> None:
+        """Enter on the row with this title, or a named action of it, once it is there and can be used."""
         row = self.until(lambda s: (found := s.row(title)) and not {"busy", "disabled"} & set(found.get("state", [])) and found)
         self.error = ""
-        self.send("pick", view=self.view["id"], id=row["id"], action=(row.get("actions") or [{"id": "open"}])[0]["id"], query="")
+        chosen = action or (row.get("actions") or [{"id": "open"}])[0]["id"]
+        self.send("pick", view=self.view["id"], id=row["id"], action=chosen, query="")
 
     def type(self, text: str) -> None:
         """Ctrl+Enter on typed text, or Enter in a field."""
@@ -113,8 +114,10 @@ class Shell:
         self.send("back", view=self.view["id"])
 
     def escape(self) -> None:
-        self.send("closed", reason="cancelled")
-        os.close(self._to)
+        if not self.closed:
+            self.closed = True
+            self.send("closed", reason="cancelled")
+            os.close(self._to)
 
 
 def fake(directory: Path, name: str, script: str = "") -> str:

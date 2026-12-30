@@ -8,6 +8,8 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import List
+from unittest import mock
 
 import shell_menu
 from testing import Shell
@@ -158,6 +160,196 @@ class HelperTests(unittest.TestCase):
             (Path(name) / "other.json").write_text("{}", encoding="utf-8")
             self.assertEqual(shell_menu.take_over(directory, f"{name}/other.json"), {})
             self.assertTrue((Path(name) / "other.json").exists())
+
+    def test_size(self) -> None:
+        self.assertEqual(shell_menu.size(0), "0 bytes")
+        self.assertEqual(shell_menu.size(999), "999 bytes")
+        self.assertEqual(shell_menu.size(1500), "2 KB")
+        self.assertEqual(shell_menu.size(1_500_000), "1.5 MB")
+        self.assertEqual(shell_menu.size(1_500_000_000), "1.5 GB")
+        self.assertEqual(shell_menu.size(2_500_000_000_000), "2.5 TB")
+
+    def test_speed(self) -> None:
+        speed = shell_menu.Speed()
+        now = 100.0
+        with mock.patch.object(shell_menu.time, "monotonic", side_effect=lambda: now):
+            speed.add(1000)
+            self.assertEqual(speed.rate, 0.0)
+            self.assertFalse(speed.stalled)
+            now = 100.2
+            speed.add(2000)
+            self.assertEqual(speed.rate, 0.0)
+            now = 101.0
+            speed.add(5000)
+            self.assertAlmostEqual(speed.rate, 4000.0)
+            self.assertFalse(speed.stalled)
+            now = 103.0
+            self.assertTrue(speed.stalled)
+            # Backwards counter resets history
+            speed.add(500)
+            self.assertEqual(speed.rate, 0.0)
+            self.assertFalse(speed.stalled)
+
+
+class SendingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.shell = Shell()
+        self.menu = self.shell.menu
+        self.addCleanup(lambda: self.menu.open and self.shell.escape())
+        self.told: List[tuple] = []
+
+    def _make_sending(self, menu: shell_menu.Menu) -> shell_menu.Sending:
+        sending = shell_menu.Sending(menu, self.dir, {"placeholder": "Test", "icon": {"name": "upload"}}, lambda state, line: self.told.append((dict(state), line)))
+        sending.SHOWN = 0.05
+        return sending
+
+    def test_determinate_progress_and_auto_close(self) -> None:
+        sending = self._make_sending(self.menu)
+        gate = threading.Event()
+
+        def work():
+            sending.update(says="Looking…")
+            sending.update(sent=500_000, total=1_000_000, says="")
+            gate.wait(5)
+            return "done", "Delivered"
+
+        files = [{"name": "a.txt", "note": "500 KB"}, {"name": "b.txt", "note": "500 KB"}]
+        self.assertTrue(sending.start({"title": "2 files", "caption": "To iPad", "files": files}, work))
+        sending.show()
+        self.shell.page("sending")
+
+        # Drain news until byte progress arrives
+        end = time.monotonic() + 5
+        while sending.state.get("sent") != 500_000 and time.monotonic() < end:
+            ans = self.menu.wait(0.2)
+            if ans and ans.kind == "news":
+                sending.changed()
+        self.shell.until(lambda s: s._complete and s.view.get("status") == "50%")
+        self.assertEqual(self.shell.view["body"]["progress"], 0.5)
+        self.assertIn("500 KB of 1.0 MB", self.shell.view["body"]["detail"])
+        cancel_row = self.shell.row("Cancel")
+        self.assertIsNotNone(cancel_row)
+        self.assertEqual(cancel_row["actions"][0]["confirm"], "Cancel the transfer?")
+        self.assertTrue(cancel_row["actions"][0]["danger"])
+
+        gate.set()
+        while sending.runs or sending._ended is not None:
+            ans = self.menu.wait(sending.wakes)
+            if ans is None:
+                sending.tick()
+            elif ans.kind == "news":
+                sending.changed()
+            elif ans.kind == "closed":
+                break
+        self.shell.until(lambda s: s.closed)
+        self.assertEqual(self.told, [])
+        # Last drawn rows before close marked all files done
+        set_msgs = [m["set"] for m in self.shell.log if "set" in m]
+        self.assertTrue(all(r["icon"] == {"name": "chosen"} and r["state"] == ["active"] for r in set_msgs[-1]))
+
+    def test_indeterminate_multi_file_progress(self) -> None:
+        sending = self._make_sending(self.menu)
+        gate = threading.Event()
+        files = [{"name": "one.pdf", "state": "now", "note": "1 KB"}, {"name": "two.md", "state": "", "note": "2 KB"}]
+
+        def work():
+            sending.update(says="Typesetting…", files=files)
+            gate.wait(5)
+            files[0]["state"] = "done"
+            files[1].update(state="failed", note="boom")
+            sending.update(files=files)
+            return "failed", "Some files did not arrive"
+
+        self.assertTrue(sending.start({"title": "2 files", "caption": "To /Inbox", "files": files}, work))
+        sending.show()
+        end = time.monotonic() + 5
+        while sending.state.get("says") != "Typesetting…" and time.monotonic() < end:
+            ans = self.menu.wait(0.2)
+            if ans and ans.kind == "news":
+                sending.changed()
+        self.shell.until(lambda s: s._complete and s.view.get("body", {}).get("detail") == "Typesetting…")
+        self.assertNotIn("progress", self.shell.view["body"])
+        self.assertNotIn("status", self.shell.view)
+        self.assertEqual(self.shell.row("one.pdf")["progress"], -1.0)
+        self.assertNotIn("progress", self.shell.row("two.md"))
+
+        gate.set()
+        while sending.runs:
+            ans = self.menu.wait(0.2)
+            if ans and ans.kind == "news":
+                sending.changed()
+        self.shell.until(lambda s: s.row("Try Again"))
+        self.assertEqual(self.shell.row("one.pdf")["icon"], {"name": "chosen"})
+        self.assertEqual(self.shell.row("two.md")["icon"], {"name": "failed"})
+        self.assertEqual(self.shell.row("two.md")["hint"], "boom")
+
+    def test_escape_notifies_and_join_suppresses_notifications(self) -> None:
+        sending = self._make_sending(self.menu)
+        gate = threading.Event()
+
+        def work():
+            sending.update(sent=250, total=1000, says="")
+            gate.wait(5)
+            return "done", "All done"
+
+        self.assertTrue(sending.start({"title": "doc.pdf", "caption": "To iPad"}, work))
+        sending.show()
+        self.shell.page("sending")
+        while sending.state.get("sent") != 250:
+            ans = self.menu.wait(0.2)
+            if ans and ans.kind == "news":
+                sending.changed()
+
+        # Close window -> transfer continues in notifications
+        self.shell.escape()
+        ans = self.menu.wait(1.0)
+        self.assertEqual(ans.kind, "closed")
+        sending.changed()
+        self.assertEqual(len(self.told), 1)
+        self.assertEqual(self.told[0][0]["sent"], 250)
+
+        # Second menu joins -> suppresses sender notifications while watched
+        shell2 = Shell()
+        self.addCleanup(lambda: shell2.menu.open and shell2.escape())
+        watcher = self._make_sending(shell2.menu)
+        self.assertTrue(watcher.join())
+        self.assertTrue(sending._is_watched())
+        watcher.show()
+        shell2.page("sending", status="25%")
+        self.assertEqual(shell2.view["body"]["caption"], "To iPad")
+
+        # Watcher leaves -> sender immediately resumes notifications for final end
+        watcher.leave()
+        self.assertFalse(sending._is_watched())
+        gate.set()
+        while sending.runs:
+            ans = self.menu.wait(0.2)
+            if ans and ans.kind == "news":
+                sending.changed()
+        self.assertEqual(self.told[-1][0]["end"], "done")
+        self.assertEqual(self.told[-1][1], "All done")
+
+    def test_cancel_invokes_stopper(self) -> None:
+        sending = self._make_sending(self.menu)
+        stopped = threading.Event()
+
+        def work():
+            sending.stopper(stopped.set)
+            stopped.wait(5)
+            return "failed", "killed"
+
+        self.assertTrue(sending.start({"title": "x", "caption": "To iPad"}, work))
+        sending.cancel()
+        self.assertTrue(stopped.wait(2))
+        while sending.runs:
+            ans = self.menu.wait(0.2)
+            if ans and ans.kind == "news":
+                sending.changed()
+        self.assertEqual(sending.state["end"], "cancelled")
+        self.assertEqual(sending.state["message"], "Cancelled")
 
 
 if __name__ == "__main__":

@@ -68,7 +68,11 @@ class MenuTests(unittest.TestCase):
             PYTHONPATH=str(Path(__file__).parent.parent / "shell-menu"),
         )
         # These tests are faster than anybody can read
-        for patch in (mock.patch.dict(os.environ, env), mock.patch.multiple(controller, SEEN_SECONDS=0, REPEAT_SECONDS=0)):
+        for patch in (
+            mock.patch.dict(os.environ, env),
+            mock.patch.multiple(controller, SEEN_SECONDS=0, REPEAT_SECONDS=0),
+            mock.patch.object(shell_menu.Sending, "SHOWN", 0.05),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         self.addCleanup(controller.stop_receiver)
@@ -240,14 +244,13 @@ class MenuTests(unittest.TestCase):
         shell.page("devices", busy=False, status="", columns=3)
         self.assertEqual(shell.titles(), ["Test Mac", "Studio Mac", "iPad", "Scan again", "Type a name"])
         shell.pick("iPad")
+        shell.page("sending")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "Delivered to iPad")
         self.finish(shell)
         self.assertEqual(self.sent(), [["send", "--name=lab", "--to=iPad", "--url=https://example.org/a"]])
         self.assertIn("awdl0", self.read("during-send"))
-        self.assertEqual(self.said(), [
-            ("AirDrop Sending", "Sending https://example.org/a to iPad..."),
-            ("AirDrop Delivered", "Sent https://example.org/a to iPad"),
-            ("AirDrop Radio", "Stopped AWDL radio — Wi-Fi reconnecting..."),
-        ])
+        self.assertEqual(self.said(), [])
+        self.assertEqual(controller.known_devices(), ["iPad"])
         self.assert_wifi_is_back()
 
     def test_typed_url(self) -> None:
@@ -270,7 +273,7 @@ class MenuTests(unittest.TestCase):
         shell.until(lambda s: s.row("Studio Mac"))
         self.assertTrue(shell.view["busy"])
         self.assertIsNone(shell.row("iPad"))
-        self.assertEqual(shell.row("Scan again")["state"], ["urgent", "busy"])
+        self.assertEqual(shell.row("Scan again")["state"], ["quiet", "busy"])
         shell.until(lambda s: s.row("iPad"))
 
     def test_nobody_answered_and_scan_again(self) -> None:
@@ -281,9 +284,9 @@ class MenuTests(unittest.TestCase):
         shell.page("devices", status="Nobody answered")
         self.write("browse", SEEN)
         shell.pick("Scan again")
-        shell.until(lambda s: s.view.get("select") == "primary")
         shell.until(lambda s: s.row("iPad"))
         shell.page("devices", status="", busy=False)
+        self.assertTrue(any(m.get("view", {}).get("select") == "known:Test Mac" for m in shell.log))
         self.assertEqual(self.read("radio").split(), ["on"])
         self.assertEqual(len(self.read("browses").split()), 2)
 
@@ -354,8 +357,10 @@ class MenuTests(unittest.TestCase):
         shell = self.start()
         shell.pick("Send clipboard URL")
         shell.pick("Test Mac")
-        self.finish(shell)
-        self.assertEqual(self.said(), [("AirDrop Error", "owly: no monitor mode")])
+        shell.page("sending")
+        shell.until(lambda s: s._complete and s.view.get("body", {}).get("state") == "urgent")
+        self.assertEqual(shell.view["body"]["detail"], "owly: no monitor mode")
+        self.assertIsNotNone(shell.row("Try Again"))
         self.assertEqual(self.sent(), [])
 
     def test_a_typed_name(self) -> None:
@@ -507,6 +512,199 @@ class MenuTests(unittest.TestCase):
         shell = self.start("browse")
         shell.page("devices", text="No nearby AirDrop receivers found.", busy=False)
         self.assertEqual(shell.titles(), ["Scan again"])
+
+    # ---- Known devices & Forget
+
+    def test_known_devices_shown_immediately_and_light_up(self) -> None:
+        controller.remember_device("Studio Mac")
+        controller.remember_device("Marius' iPhone")
+        self.write("browse", f"sleep 0.4; {SEEN}")
+        self.write("clipboard", "https://example.org/a")
+        shell = self.start()
+        shell.pick("Send clipboard URL")
+        shell.page("devices", busy=True)
+        # Known devices appear immediately before discovery finishes
+        self.assertEqual(shell.titles(), ["Marius' iPhone", "Studio Mac", "Test Mac", "Scan again", "Type a name"])
+        self.assertEqual(shell.row("Marius' iPhone")["icon"], {"name": "phone"})
+        self.assertEqual(shell.row("Studio Mac")["icon"], {"name": "computer"})
+        self.assertEqual(shell.row("Studio Mac")["state"], ["quiet"])
+        # Once scan completes, discovered known device lights up in place and new ones come after
+        shell.page("devices", busy=False)
+        self.assertEqual(shell.titles(), ["Marius' iPhone", "Studio Mac", "Test Mac", "iPad", "Scan again", "Type a name"])
+        self.assertEqual((shell.row("Studio Mac")["subtitle"], shell.row("Studio Mac")["state"]), ("Nearby", ["active"]))
+        self.assertEqual((shell.row("Marius' iPhone")["subtitle"], shell.row("Marius' iPhone")["state"]), ("No answer", ["quiet"]))
+        self.assertEqual((shell.row("iPad")["subtitle"], shell.row("iPad")["state"]), ("Nearby", ["active"]))
+
+    def test_forget_known_device_via_alt_x(self) -> None:
+        controller.remember_device("Studio Mac")
+        controller.remember_device("Stale iPhone")
+        self.write("clipboard", "https://example.org/a")
+        shell = self.start()
+        shell.pick("Send clipboard URL")
+        shell.page("devices", busy=False)
+        stale = shell.row("Stale iPhone")
+        self.assertIsNotNone(stale)
+        self.assertEqual(stale["actions"], [
+            {"id": "send", "label": "Send"},
+            {"id": "forget", "label": "Forget", "key": "alt+x", "confirm": "Forget this device?", "danger": True},
+        ])
+        # Forget a non-nearby stale device -> removed immediately from UI and prefs
+        shell.pick("Stale iPhone", "forget")
+        shell.until(lambda s: s.note == "Forgot Stale iPhone" and s.row("Stale iPhone") is None)
+        self.assertEqual(controller.known_devices(), ["Studio Mac"])
+
+        # Forget a nearby known device -> removed from prefs and turns back into a discovered device row
+        shell.pick("Studio Mac", "forget")
+        shell.until(lambda s: s.note == "Forgot Studio Mac" and s.row("Studio Mac")["id"] == "device:a1b2")
+        self.assertEqual(controller.known_devices(), [])
+        self.assertNotIn("actions", shell.row("Studio Mac"))
+
+    # ---- Transfer progress, Esc notifications & Rejoin
+
+    def test_transfer_progress_bytes_and_multi_file(self) -> None:
+        f1 = self.dir / "home/alpha.txt"
+        f2 = self.dir / "home/beta.txt"
+        f1.write_bytes(b"a" * 2000)
+        f2.write_bytes(b"b" * 3000)
+        self.write("send", """
+echo 'looking for iPad' >&2
+while [ ! -e gate1 ]; do sleep 0.02; done
+echo 'sending to iPad' >&2
+while [ ! -e gate2 ]; do sleep 0.02; done
+echo 'accepted' >&2
+printf '500000 / 1000000 bytes\\r' >&2
+while [ ! -e gate3 ]; do sleep 0.02; done
+printf '1000000 / 1000000 bytes\\r' >&2
+while [ ! -e gate4 ]; do sleep 0.02; done
+echo delivered
+""")
+        state = shell_menu.hand_over(controller.runtime_dir(), {"files": [str(f1), str(f2)]})
+        shell = self.start("resume", str(state))
+        shell.page("devices", busy=False)
+        shell.pick("iPad")
+        shell.page("sending")
+        shell.until(lambda s: s._complete and s.view.get("body", {}).get("detail") == "Looking for iPad…")
+        self.assertEqual(shell.view["body"]["progress"], -1.0)
+        self.assertEqual(shell.titles(), ["alpha.txt", "beta.txt", "Cancel"])
+        self.assertEqual(shell.row("alpha.txt")["hint"], "2 KB")
+
+        self.write("gate1", "")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "Waiting for iPad to accept…")
+
+        self.write("gate2", "")
+        shell.until(lambda s: s.view.get("status") == "50%")
+        self.assertEqual(shell.view["body"]["progress"], 0.5)
+        self.assertIn("500 KB of 1.0 MB", shell.view["body"]["detail"])
+
+        self.write("gate3", "")
+        shell.until(lambda s: "Finishing…" in (s.view.get("body", {}).get("detail") or ""))
+        self.assertEqual(shell.view["body"]["progress"], 1.0)
+
+        self.write("gate4", "")
+        self.finish(shell)
+        set_msgs = [m["set"] for m in shell.log if "set" in m]
+        self.assertEqual([(r["title"], r["icon"], r["state"]) for r in set_msgs[-1]], [
+            ("alpha.txt", {"name": "chosen"}, ["active"]),
+            ("beta.txt", {"name": "chosen"}, ["active"]),
+        ])
+        self.assert_wifi_is_back()
+
+    def test_declined_try_again_and_cancel(self) -> None:
+        self.write("clipboard", "https://example.org/a")
+        self.write("send", "echo declined; exit 1")
+        shell = self.start()
+        shell.pick("Send clipboard URL")
+        shell.pick("iPad")
+        shell.page("sending")
+        shell.until(lambda s: s._complete and s.view.get("body", {}).get("detail") == "iPad declined it")
+        self.assertEqual(shell.view["body"]["state"], "urgent")
+        self.assertIsNotNone(shell.row("Try Again"))
+
+        # Try Again succeeds after fixing the fake send script
+        self.write("send", "echo $$ >send.pid; while :; do sleep 0.05; done")
+        shell.pick("Try Again")
+        shell.until(lambda s: s.row("Cancel"))
+        end = time.monotonic() + 5
+        while not self.read("send.pid") and time.monotonic() < end:
+            time.sleep(0.02)
+        cancel_row = shell.row("Cancel")
+        self.assertEqual(cancel_row["actions"][0]["confirm"], "Cancel the transfer?")
+        self.assertTrue(cancel_row["actions"][0]["danger"])
+        shell.pick("Cancel")
+        shell.until(lambda s: s.view.get("body", {}).get("detail") == "Cancelled")
+        self.assertEqual(shell.view["body"]["icon"], {"name": "cancel"})
+
+    def test_escape_hides_window_and_continues_in_notifications(self) -> None:
+        self.write("clipboard", "https://example.org/a")
+        self.write("send", """
+printf '250 / 1000 bytes\\r' >&2
+while [ ! -e release ]; do sleep 0.02; done
+echo delivered
+""")
+        shell = self.start()
+        shell.pick("Send clipboard URL")
+        shell.pick("iPad")
+        shell.page("sending")
+        shell.until(lambda s: s.view.get("status") == "25%")
+
+        # Hiding the window keeps transfer running in notifications with int:value:25
+        shell.escape()
+        end = time.monotonic() + 5
+        while not testing.calls(self.dir, "notify") and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertTrue(self.thread.is_alive())
+        first_call = testing.calls(self.dir, "notify")[0]
+        self.assertIn("int:value:25", first_call)
+        self.assertEqual(first_call[-2], "AirDrop Sending")
+
+        # Finish transfer -> final notification delivered and background process exits cleanly
+        self.write("release", "")
+        self.thread.join(10)
+        self.assertFalse(self.thread.is_alive())
+        self.assertEqual(self.said()[-1], ("AirDrop Delivered", "https://example.org/a\nDelivered to iPad"))
+        self.assert_wifi_is_back()
+
+    def test_reopening_menu_rejoins_live_progress_and_main_row(self) -> None:
+        self.write("clipboard", "https://example.org/a")
+        self.write("send", """
+printf '250 / 1000 bytes\\r' >&2
+while [ ! -e release ]; do sleep 0.02; done
+echo delivered
+""")
+        shell1 = self.start()
+        shell1.pick("Send clipboard URL")
+        shell1.pick("iPad")
+        shell1.page("sending")
+        shell1.until(lambda s: s.view.get("status") == "25%")
+        shell1.escape()
+
+        # Reopening menu joins the live transfer progress view
+        shell2 = testing.Shell()
+        thread2 = threading.Thread(target=lambda: controller.AirdropMenu(shell2.menu).run(()))
+        thread2.start()
+        self.addCleanup(lambda: (not shell2.closed and shell2.escape(), thread2.join(10)))
+
+        shell2.page("sending", status="25%")
+        self.assertEqual(shell2.view["body"]["caption"], "To iPad")
+        self.assertEqual(shell2.view["body"]["progress"], 0.25)
+
+        # Back shows main page with live sending progress row; picking it returns to sending page
+        shell2.back()
+        shell2.page("main")
+        sending_row = shell2.row("To iPad")
+        self.assertIsNotNone(sending_row)
+        self.assertEqual(sending_row["progress"], 0.25)
+        shell2.pick("To iPad")
+        shell2.page("sending", status="25%")
+
+        # Release transfer -> watcher sees completion and auto-closes
+        self.write("release", "")
+        shell2.until(lambda s: s.closed)
+        thread2.join(10)
+        self.thread.join(10)
+        self.assertFalse(thread2.is_alive())
+        self.assertFalse(self.thread.is_alive())
+        self.assert_wifi_is_back()
 
 
 if __name__ == "__main__":

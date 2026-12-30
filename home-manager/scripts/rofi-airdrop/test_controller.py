@@ -1,6 +1,8 @@
 import fcntl
 import importlib.util
+import json
 import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -91,6 +93,13 @@ class ToggleReceiveTests(unittest.TestCase):
 class PageAndParserTests(unittest.TestCase):
     CFG = controller.AirdropConfig(Path("/tmp"), "~", ["Test Mac"], "lab")
 
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        patch = mock.patch.dict(os.environ, {"XDG_STATE_HOME": self._tmp.name, "XDG_RUNTIME_DIR": self._tmp.name})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def page(self, devices=(), **fields):
         with mock.patch.object(controller, "load_config", return_value=self.CFG):
             menu = controller.AirdropMenu(mock.Mock())
@@ -107,7 +116,7 @@ class PageAndParserTests(unittest.TestCase):
 
     def test_device_rows_show_the_instance_only_for_the_same_name(self) -> None:
         rows = self.page([("a1", "Mac"), ("b2", "Mac"), ("c3", "iPad")]).device_rows()
-        self.assertEqual([r.get("subtitle") for r in rows], ["Direct", "a1", "b2", None, None, None])
+        self.assertEqual([r.get("subtitle") for r in rows], ["No answer", "a1", "b2", "Nearby", None, None])
 
     def test_ours_comes_first_and_only_once(self) -> None:
         titles = [r["title"] for r in self.page([("a1", "iPad"), ("b2", "TEST MAC")]).device_rows()]
@@ -116,16 +125,20 @@ class PageAndParserTests(unittest.TestCase):
         self.assertEqual(titles, ["iPad", "Test Mac", "Scan again"])
 
     def send(self, answer, devices=(), page="devices"):
-        """What `send_to` gets for an answer of the page."""
+        """What `send_here` gets for an answer of the page."""
         menu = self.page(devices)
-        with mock.patch.object(controller, "send_to", return_value=0) as sent:
-            code = menu.on_name(answer) if page == "name" else menu.on_devices(answer)
-        self.assertEqual(menu.radio.release.called, code is not None)
-        return sent.call_args.args[1:] if sent.called else None
+        with mock.patch.object(menu, "send_here") as sent:
+            menu.on_name(answer) if page == "name" else menu.on_devices(answer)
+        if not sent.called:
+            return None
+        name = sent.call_args.args[0]
+        instance = sent.call_args.args[1] if len(sent.call_args.args) > 1 else ""
+        return (instance or name, name)
 
     def test_target_menu(self) -> None:
         pad = [("c3", "iPad")]
         self.assertEqual(self.send(shell_menu.Answer("pick", "device:c3", "open"), pad), ("iPad", "iPad"))
+        self.assertEqual(self.send(shell_menu.Answer("pick", "known:Test Mac", "send"), pad), ("Test Mac", "Test Mac"))
         self.assertEqual(self.send(shell_menu.Answer("pick", "primary", "open"), pad), ("Test Mac", "Test Mac"))
         self.assertIsNone(self.send(shell_menu.Answer("pick", "scan", "open"), pad))
         self.assertIsNone(self.send(shell_menu.Answer("pick", "type", "open"), pad))
@@ -135,6 +148,73 @@ class PageAndParserTests(unittest.TestCase):
 
     def test_two_of_the_same_name_are_told_apart(self) -> None:
         self.assertEqual(self.send(shell_menu.Answer("pick", "device:b2", "open"), [("a1", "Mac"), ("b2", "Mac")]), ("b2", "Mac"))
+
+    def test_forget_action_removes_device_without_sending(self) -> None:
+        controller.remember_device("Old iPhone")
+        self.assertIsNone(self.send(shell_menu.Answer("pick", "known:Old iPhone", "forget")))
+        self.assertEqual(controller.known_devices(), [])
+
+
+class KnownDevicesTests(unittest.TestCase):
+    CFG = controller.AirdropConfig(Path("/tmp"), "~", ["Test Mac"], "lab")
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        patch = mock.patch.dict(os.environ, {"XDG_STATE_HOME": self._tmp.name, "XDG_RUNTIME_DIR": self._tmp.name})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_remember_persists_deduplicates_and_caps_at_six(self) -> None:
+        for i in range(1, 9):
+            controller.remember_device(f"Device {i}")
+        self.assertEqual(controller.known_devices(), ["Device 8", "Device 7", "Device 6", "Device 5", "Device 4", "Device 3"])
+
+        # Re-remembering with different case/apostrophe moves to front without duplicating
+        controller.remember_device("Marius' iPhone")
+        controller.remember_device("Other iPad")
+        controller.remember_device("marius\u2019 iphone")
+        self.assertEqual(controller.known_devices()[:2], ["marius\u2019 iphone", "Other iPad"])
+        self.assertEqual(len(controller.known_devices()), 6)
+
+    def test_prefs_permissions_and_auto_accept_preserved(self) -> None:
+        controller.set_auto_accept_enabled(False)
+        controller.remember_device("Studio Mac")
+        state_dir = Path(self._tmp.name) / "rofi-airdrop"
+        prefs = state_dir / "prefs.json"
+        self.assertEqual(stat.S_IMODE(state_dir.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(prefs.stat().st_mode), 0o600)
+        data = json.loads(prefs.read_text(encoding="utf-8"))
+        self.assertEqual(data["devices"], ["Studio Mac"])
+        self.assertFalse(data["auto_accept"])
+
+    def test_forget_device_normalizes_and_preserves_order(self) -> None:
+        for name in ("First", "Marius' iPhone", "Third"):
+            controller.remember_device(name)
+        controller.forget_device("marius\u2019 iphone")
+        self.assertEqual(controller.known_devices(), ["Third", "First"])
+
+    def test_device_icon(self) -> None:
+        self.assertEqual(controller.device_icon("Marius' iPhone"), "phone")
+        self.assertEqual(controller.device_icon("iPad Pro"), "tablet")
+        self.assertEqual(controller.device_icon("NixBook"), "laptop")
+        self.assertEqual(controller.device_icon("Studio Mac"), "computer")
+        self.assertEqual(controller.device_icon("Apple Watch"), "watch")
+        self.assertEqual(controller.device_icon("Someone Else"), "apple")
+
+    def test_known_device_rows_expose_forget_action_metadata(self) -> None:
+        controller.remember_device("Stale iPhone")
+        with mock.patch.object(controller, "load_config", return_value=self.CFG):
+            menu = controller.AirdropMenu(mock.Mock())
+        menu.radio = mock.Mock(up=True, failed="")
+        menu.urls = ["https://example.org"]
+        rows = {r["id"]: r for r in menu.device_rows()}
+        self.assertEqual(rows["known:Stale iPhone"]["actions"], [
+            {"id": "send", "label": "Send"},
+            {"id": "forget", "label": "Forget", "key": "alt+x", "confirm": "Forget this device?", "danger": True},
+        ])
+        # Configured primary fallback is not removable via Forget
+        self.assertNotIn("actions", rows["known:Test Mac"])
 
     def commands(self, *args, **kwargs):
         with (

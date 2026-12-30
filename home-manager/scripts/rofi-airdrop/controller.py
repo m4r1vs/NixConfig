@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import shell_menu
-from shell_menu import Answer, Menu, row
+from shell_menu import Answer, Menu, Sending, row
 
 
 PROMPT_MARKER = "accept? [y/N] "
@@ -481,6 +481,7 @@ def notify(
     sync_tag: Optional[str] = None,
     transient: bool = False,
     icon: Optional[str] = None,
+    value: Optional[int] = None,
 ) -> None:
     bins = get_bins()
     cmd = [bins["notify"], "-u", urgency, "-t", str(timeout_ms)]
@@ -496,6 +497,8 @@ def notify(
         cmd.append("-e")
     if sync_tag:
         cmd.extend(["-h", f"string:synchronous:{sync_tag}"])
+    if value is not None:
+        cmd.extend(["-h", f"int:value:{value}"])
     cmd.append(summary)
     if body:
         cmd.append(body)
@@ -1268,6 +1271,16 @@ class Radio:
         self._thread = threading.Thread(target=self._scan)
         self._thread.start()
 
+    def only_up(self) -> None:
+        self._enough.set()
+        self.scan()
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+        self._enough.set()
+        if self._browse is not None and self._browse.poll() is None:
+            self._browse.terminate()
+
     def _scan(self) -> None:
         self.failed = ""
         try:
@@ -1393,6 +1406,127 @@ def send_to(cfg: AirdropConfig, target: str, name: str, *, files: Sequence[Path]
     return res.returncode
 
 
+def send_and_watch(
+    cfg: AirdropConfig, target: str, name: str, *, files: Sequence[Path] = (), urls: Sequence[str] = (), sending: Sending,
+) -> Tuple[str, str]:
+    """Like `send_to`, but it listens to owly meanwhile. How it ends, and a text for that."""
+    cmd = [get_bins()["owly"], "send", f"--name={cfg.device_name}", f"--to={target}", *(f"--url={url}" for url in urls)]
+    if files:
+        cmd.extend(["--", *map(str, files)])
+    try:
+        owly = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    except OSError as exc:
+        return "failed", str(exc)
+
+    def stop() -> None:
+        if owly.poll() is None:
+            try:
+                os.killpg(owly.pid, signal.SIGTERM)
+            except OSError:
+                pass
+
+    sending.stopper(stop)
+    assert owly.stdout is not None and owly.stderr is not None
+    said, rest = [], b""
+    with owly.stdout, owly.stderr:
+        while data := os.read(owly.stderr.fileno(), 65536):
+            # The count of bytes is written over the one before
+            *lines, rest = re.split(rb"[\r\n]", rest + data)
+            # Nothing follows a count until the next one comes
+            for line in [*lines, rest]:
+                text = line.decode("utf-8", "replace").strip()
+                moved = re.fullmatch(r"(\d+) / (\d+) bytes", text)
+                if moved:
+                    sending.update(sent=int(moved[1]), total=int(moved[2]), says="Finishing…" if moved[1] == moved[2] else "")
+                elif text.startswith("looking for"):
+                    sending.update(says=f"Looking for {name}…")
+                elif text.startswith("sending to"):
+                    sending.update(says=f"Waiting for {name} to accept…")
+                elif text == "accepted":
+                    sending.update(says="Accepted, it begins…")
+                elif text and line is not rest:
+                    said.append(text)
+        tail = rest.decode("utf-8", "replace").strip()
+        if tail and not (
+            re.fullmatch(r"(\d+) / (\d+) bytes", tail)
+            or tail.startswith(("looking for", "sending to"))
+            or tail == "accepted"
+        ):
+            said.append(tail)
+        output = owly.stdout.read().decode("utf-8", "replace")
+    code = owly.wait()
+    if code == 0:
+        return "done", f"Delivered to {name}"
+    if "declined" in output.lower():
+        return "declined", f"{name} declined it"
+    reason = re.search(r"^failed: (.+)", output, re.MULTILINE)
+    return "failed", reason.group(1).strip() if reason else last_lines("\n".join(said)) or f"owly ended with status {code}"
+
+
+def tell_sending(state: Dict[str, object], line: str) -> None:
+    """Without a window, notifications have what it would show."""
+    end, title = str(state["end"]), str(state["title"])
+    names = {"done": "AirDrop Delivered", "declined": "AirDrop Declined", "failed": "AirDrop Send Failed", "cancelled": "AirDrop Cancelled"}
+    sent, total = state.get("sent"), state.get("total")
+    pct = min(100, max(0, int(100 * sent / total))) if isinstance(sent, int) and isinstance(total, int) and total and not end else None
+    notify(
+        names.get(end, "AirDrop Sending"),
+        f"{title}\n{line}" if line else title,
+        urgency="critical" if end == "failed" else "normal" if end else "low",
+        timeout_ms=5000 if end else 10000,
+        sync_tag="airdrop-send",
+        transient=not end,
+        icon="confused" if end == "declined" else None if end == "failed" else "sending",
+        value=pct,
+    )
+
+
+def known_devices() -> List[str]:
+    """Names of those that something was sent to, the last one first."""
+    names = load_prefs().get("devices")
+    return [name for name in names if isinstance(name, str)] if isinstance(names, list) else []
+
+
+def remember_device(name: str) -> None:
+    same = normalize_sender_name(name)
+    if not same:
+        return
+    try:
+        save_prefs({**load_prefs(), "devices": [name, *(old for old in known_devices() if normalize_sender_name(old) != same)][:6]})
+    except OSError:
+        pass
+
+
+def forget_device(name: str) -> None:
+    same = normalize_sender_name(name)
+    if not same:
+        return
+    try:
+        save_prefs({**load_prefs(), "devices": [old for old in known_devices() if normalize_sender_name(old) != same]})
+    except OSError:
+        pass
+
+
+def file_size(path: Path) -> str:
+    try:
+        return "" if path.is_dir() else shell_menu.size(path.stat().st_size)
+    except OSError:
+        return ""
+
+
+def device_icon(name: str) -> str:
+    """What it says of itself, as owly does not know more than the name."""
+    low = name.lower()
+    kinds = (("iphone", "phone"), ("ipad", "tablet"), ("book", "laptop"), ("laptop", "laptop"), ("mac", "computer"), ("watch", "watch"))
+    return next((icon for word, icon in kinds if word in low), "apple")
+
+
+KNOWN_ACTIONS = [
+    {"id": "send", "label": "Send"},
+    {"id": "forget", "label": "Forget", "key": "alt+x", "confirm": "Forget this device?", "danger": True},
+]
+
+
 def notify_send_error(reason: str) -> None:
     notify("AirDrop Error", reason, urgency="critical", timeout_ms=8000, sync_tag="airdrop-send")
 
@@ -1466,6 +1600,8 @@ class AirdropMenu:
         # When it was shown, and when a key was last ignored on it
         self.shown_at = 0.0
         self.ignored_at = 0.0
+        self.sending = Sending(menu, runtime_dir(), {"placeholder": "AirDrop", "icon": {"name": "share"}}, tell_sending)
+        self.again: Tuple[str, str] = ("", "")
 
     def run(self, args: Sequence[str]) -> int:
         what = args[0] if args else ""
@@ -1476,18 +1612,41 @@ class AirdropMenu:
             files = [Path(name) for name in shell_menu.texts(shell_menu.take_over(runtime_dir(), args[1]), "files")]
         if files or what == "browse":
             self.open_devices(files=files, browsing=not files)
+        elif self.sending.join():
+            self.sending.show()
         else:
             self.open_main()
-        pages = {"main": self.on_main, "doctor": self.on_doctor, "url": self.on_url, "devices": self.on_devices, "name": self.on_name}
+        pages = {"sending": self.on_sending, "main": self.on_main, "doctor": self.on_doctor, "url": self.on_url, "devices": self.on_devices, "name": self.on_name}
         while True:
-            answer = self.menu.wait()
-            assert answer is not None
+            answer = self.menu.wait(self.sending.wakes)
+            if answer is None:
+                self.sending.tick()
+                if self.menu.open and self.page == "main":
+                    self.show_main()
+                continue
             if answer.kind == "closed":
+                if self.sending.ours and not self.sending.finished:
+                    self.sending.changed()
+                    if self.sending.runs:
+                        continue
+                else:
+                    self.sending.leave()
                 if self.radio is not None:
                     self.radio.release()
+                self.wait_for_radio()
                 return 0
+            if answer.kind == "news" and answer.id == "sending":
+                self.sending.changed()
+                if self.menu.open:
+                    self.refresh_main()
+                # Nobody waits for it any more
+                if not self.menu.open and not self.sending.runs:
+                    self.wait_for_radio()
+                    return 0
+                continue
             code = self.on_news(answer) if answer.kind == "news" else pages[self.page](answer)
             if code is not None:
+                self.wait_for_radio()
                 return code
 
     @property
@@ -1562,6 +1721,8 @@ class AirdropMenu:
             # The row can change while a key is pressed, so its action says what it was
             rows.append(row(name, title, icon, subtitle=subtitle, state=[state] if state else [], actions=[{"id": action, "label": title}]))
 
+        if self.sending.runs:
+            rows.append(self.sending.row())
         if self.receiving:
             add("receive", "Stop receiving", "receive-stop", self.cfg.download_dir_display, "active", "stop")
         else:
@@ -1588,7 +1749,9 @@ class AirdropMenu:
     def on_main(self, answer: Answer) -> Optional[int]:
         if answer.kind != "pick":
             return None
-        if answer.id == "receive":
+        if answer.id == "sending":
+            self.sending.show()
+        elif answer.id == "receive":
             self.start("receive", *(
                 ("Starting the radio, Wi-Fi pauses…", self.start_receiving) if answer.action == "start" else ("Stopping…", self.stop_everything)
             ))
@@ -1786,27 +1949,41 @@ class AirdropMenu:
         self.menu.show(view, rows)
 
     def device_rows(self) -> List[Dict[str, object]]:
-        """Ours comes first and does not wait for the scan, as it may only be asleep.
+        """Those that something was sent to before are there at once, and light up when they answer.
 
-        So nothing that appears while a key is pressed takes its place.
+        They keep their place, and whoever is new comes behind them.
         """
         assert self.radio is not None
-        names = [normalize_sender_name(device.name) for device in self.devices]
         rows = []
+        saved = [] if self.browsing else known_devices()
         ours = normalize_sender_name(self.primary)
-        if not self.browsing and ours not in names and (self.scanning or self.radio.up):
-            rows.append(row("primary", self.primary, "laptop", subtitle="Direct"))
-        for device, name in zip(self.devices, names):
-            several = names.count(name) > 1
-            first = name == ours and not self.browsing and names.index(name) == self.devices.index(device)
-            found = row("primary" if first else f"device:{device.instance}", device.name, "apple", subtitle=device.instance if several else "")
-            rows.insert(0 if first else len(rows), found)
+        forgettable = {normalize_sender_name(name) for name in saved if normalize_sender_name(name) != ours}
+        known = list(saved)
+        if not self.browsing and ours not in map(normalize_sender_name, known):
+            known.append(self.primary)
+        found = {normalize_sender_name(device.name): device for device in reversed(self.devices)}
+        matched = set()
+        if self.scanning or self.radio.up:
+            for name in known:
+                device = found.pop(normalize_sender_name(name), None)
+                actions = KNOWN_ACTIONS if normalize_sender_name(name) in forgettable else []
+                if device is not None:
+                    matched.add(device.instance)
+                    rows.append(row(f"known:{name}", device.name, device_icon(name), subtitle="Nearby", state=["active"], actions=actions))
+                else:
+                    rows.append(row(f"known:{name}", name, device_icon(name), subtitle="" if self.scanning else "No answer", state=["quiet"], actions=actions))
+        names = [normalize_sender_name(device.name) for device in self.devices]
+        for device in self.devices:
+            if device.instance in matched:
+                continue
+            several = names.count(normalize_sender_name(device.name)) > 1
+            rows.append(row(f"device:{device.instance}", device.name, device_icon(device.name), subtitle=device.instance if several else "Nearby", state=["active"]))
         if self.browsing and self.scanning and not rows:
             # The first row is selected and stays it, which should be a device
             return []
-        rows.append(row("scan", "Scan again", "refresh", state=["urgent", "busy"] if self.scanning else ["urgent"]))
+        rows.append(row("scan", "Scan again", "refresh", state=["quiet", "busy"] if self.scanning else ["quiet"]))
         if not self.browsing and (self.scanning or self.radio.up):
-            rows.append(row("type", "Type a name", "typed", state=["urgent"]))
+            rows.append(row("type", "Type a name", "typed", state=["quiet"]))
         return rows
 
     def too_soon(self) -> bool:
@@ -1823,7 +2000,7 @@ class AirdropMenu:
     def on_devices(self, answer: Answer) -> Optional[int]:
         assert self.radio is not None
         # With some text it was searched for
-        if answer.kind == "pick" and answer.id.split(":")[0] in ("primary", "device") and not answer.text and self.too_soon():
+        if answer.kind == "pick" and answer.action != "forget" and answer.id.split(":")[0] in ("primary", "known", "device") and not answer.text and self.too_soon():
             return None
         if answer.kind == "back":
             self.last_radio, self.radio = self.radio, None
@@ -1831,7 +2008,9 @@ class AirdropMenu:
             self.open_main()
         elif answer.id == "scan":
             # The first row again, and not this one
-            self.scan(select="primary")
+            known = known_devices()
+            first = f"known:{known[0] if known else self.primary}" if not self.browsing else ""
+            self.scan(**({"select": first} if first else {}))
         elif answer.id == "type":
             self.menu.show({
                 "id": "name",
@@ -1843,12 +2022,20 @@ class AirdropMenu:
             }, [])
         elif answer.action == "name":
             return self.send(answer.text.strip())
+        elif answer.id.startswith("known:"):
+            name = answer.id.removeprefix("known:")
+            if answer.action == "forget":
+                forget_device(name)
+                self.show_devices()
+                self.menu.note(f"Forgot {shell_menu.plain(name)}")
+                return None
+            return self.send(name)
         elif answer.id == "primary":
             return self.send(self.primary)
         else:
             for device in self.devices:
                 if answer.id == f"device:{device.instance}":
-                    several = [d.name for d in self.devices].count(device.name) > 1
+                    several = [normalize_sender_name(d.name) for d in self.devices].count(normalize_sender_name(device.name)) > 1
                     return self.send(device.name, device.instance if several else "")
         return None
 
@@ -1862,19 +2049,65 @@ class AirdropMenu:
             return self.send(answer.text.strip())
         return None
 
-    def send(self, name: str, instance: str = "") -> int:
-        """The window goes. From here on nothing stops the transfer, and notifications tell about it."""
+    def send_here(self, name: str, instance: str = "") -> None:
+        """The window stays and shows how far it is. If it is closed, that goes on in notifications."""
+        radio = self.radio
+        assert radio is not None
+
+        def work() -> Tuple[str, str]:
+            try:
+                self.sending.stopper(radio.cancel)
+                radio.enough()
+                if self.sending.cancelled:
+                    return "cancelled", "Cancelled"
+                if radio.failed and not radio.up:
+                    return "failed", radio.failed
+                remember_device(name)
+                return send_and_watch(self.cfg, instance or name, name, files=self.files, urls=self.urls, sending=self.sending)
+            finally:
+                # It ends for the user before Wi-Fi is back
+                threading.Thread(target=radio.release, kwargs={"silent": True}).start()
+
+        self.again = (name, instance)
+        about: Dict[str, object] = {"title": item_summary(self.files, self.urls), "caption": f"To {name}", "says": "" if radio.up else "Starting the radio, Wi-Fi pauses…"}
+        if len(self.files) > 1:
+            # One archive for owly, so there is no progress for each of them
+            about["files"] = [{"name": file.name, "note": file_size(file)} for file in self.files[:6]]
+        if not self.sending.start(about, work):
+            self.menu.error(BUSY)
+            return None
+        # `release` is up to the one that sends
+        self.last_radio, self.radio = radio, None
+        self.sending.show()
+        return None
+
+    def on_sending(self, answer: Answer) -> None:
+        if answer.kind == "back":
+            self.open_main()
+        elif answer.id == "cancel":
+            self.sending.cancel()
+        elif answer.id == "again":
+            self.radio = Radio(self.cfg, lambda *news: self.menu.news("radio", news), self.last_radio)
+            # Only the radio, as it is known where this goes
+            self.radio.only_up()
+            self.send_here(*self.again)
+
+    def send(self, name: str, instance: str = "") -> Optional[int]:
+        """The window stays for progress, except when browsing picks files in Yazi first."""
         assert self.radio is not None
+        if not self.browsing:
+            return self.send_here(name, instance)
         self.menu.close()
         try:
             self.radio.enough()
             if self.radio.failed and not self.radio.up:
                 notify_send_error(self.radio.failed)
                 return 1
-            files = pick_files_with_yazi() if self.browsing else self.files
-            if not files and not self.urls:
+            files = pick_files_with_yazi()
+            if not files:
                 return 0
-            return send_to(self.cfg, instance or name, name, files=files, urls=self.urls)
+            remember_device(name)
+            return send_to(self.cfg, instance or name, name, files=files)
         finally:
             self.radio.release()
 
