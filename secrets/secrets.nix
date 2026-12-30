@@ -68,6 +68,19 @@ in {
     marius
     nixner
   ];
+  # Stremio addons on nixner (AIOStreams + AIOMetadata)
+  "aiostreams-env.age".publicKeys = [
+    marius
+    nixner
+  ];
+  "aiometadata-env.age".publicKeys = [
+    marius
+    nixner
+  ];
+  "aiometadata-htpasswd.age".publicKeys = [
+    marius
+    nixner
+  ];
   # Nix cache (niks3), see nixos-modules/server/docs/NIX-CACHE.md
   "nix-cache-s3-access-key.age".publicKeys = nixCacheServerKeys;
   "nix-cache-s3-secret-key.age".publicKeys = nixCacheServerKeys;

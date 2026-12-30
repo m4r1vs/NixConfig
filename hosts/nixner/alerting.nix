@@ -129,6 +129,9 @@
         site-homepage.service
         site-josis-art.service
         site-terratracker.service
+        podman-aiostreams.service
+        podman-aiometadata.service
+        redis-aiometadata.service
       )
       for unit in "''${required_units[@]}"; do
         state=$(${pkgs.systemd}/bin/systemctl is-active "$unit" 2>/dev/null || true)

@@ -81,6 +81,8 @@
   '';
 in {
   imports = [
+    ./aiometadata.nix
+    ./aiostreams.nix
     ./alerting.nix
     ./disks.nix
     ./dns.nix
@@ -183,6 +185,25 @@ in {
 
   # Compressed in-RAM swap prevents OOM kills during nixos-rebuild/comin on 4 GB RAM.
   zramSwap.enable = true;
+
+  # Podman OCI container runtime for self-hosted Stremio addons (aiostreams, aiometadata).
+  virtualisation = {
+    oci-containers.backend = "podman";
+    podman = {
+      enable = true;
+      defaultNetwork.settings.dns_enabled = true;
+      autoPrune = {
+        enable = true;
+        dates = "weekly";
+        flags = ["--all"];
+      };
+    };
+    # nixner runs authoritative-only bind (recursion no); use external resolvers for containers.
+    containers.containersConf.settings.containers.dns_servers = [
+      "8.8.8.8"
+      "1.1.1.1"
+    ];
+  };
 
   system = {
     nixos.label = systemArgs.hostname + ".niveri.dev";

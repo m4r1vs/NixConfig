@@ -2,6 +2,13 @@
   configured.server.services.bun-sites = {
     enable = true;
     sites = {
+      ccc-stremio = {
+        domain = "ccc-stremio.niveri.dev";
+        binary = "ccc-stremio";
+        sshDeployKeys = [
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFRcbw9Kn71VUV1NBN77ewz9pdE8z6UeOxj7S5YMkHzi deploy-ccc-stremio@github-actions"
+        ];
+      };
       homepage = {
         domain = "marius.niveri.dev";
         redirectDomains = [
