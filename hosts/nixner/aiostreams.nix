@@ -27,7 +27,9 @@ in {
 
   virtualisation.oci-containers.containers.aiostreams = {
     image = "ghcr.io/viren070/aiostreams:v2.39.4";
-    ports = ["127.0.0.1:${toString port}:${toString port}"];
+    # Host networking avoids Podman's aardvark-dns colliding with nixner's
+    # authoritative bind on UDP :53; nixner's firewall blocks :3000 externally.
+    extraOptions = ["--network=host"];
     volumes = ["/var/lib/aiostreams:/app/data"];
     environment = {
       BASE_URL = "https://${domain}";
