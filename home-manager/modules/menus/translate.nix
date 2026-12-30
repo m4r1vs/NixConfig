@@ -17,10 +17,12 @@ in {
           if config.programs.configured.hey-computer.enable
           then lib.getExe config.programs.hey-computer.package
           else null;
+        languages = "${config.xdg.stateHome}/wayland-shell/translate-languages.json";
       }
       // {
         view = {
           id = "main";
+          columns = 3;
           input = "query";
           accent = "secondary";
           placeholder =
