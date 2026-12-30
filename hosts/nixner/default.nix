@@ -88,6 +88,7 @@ in {
     ./dns.nix
     ./hardware-configuration.nix
     ./livesync.nix
+    ./mediathek.nix
     ./nix-cache.nix
     ./postgres.nix
     ./sites.nix

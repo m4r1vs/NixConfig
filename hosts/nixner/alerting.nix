@@ -126,11 +126,13 @@
         comin.service
         fail2ban.service
         sshd.service
+        site-ccc-stremio.service
         site-homepage.service
         site-josis-art.service
         site-terratracker.service
         podman-aiostreams.service
         podman-aiometadata.service
+        podman-mediathek.service
         redis-aiometadata.service
       )
       for unit in "''${required_units[@]}"; do
