@@ -9,9 +9,20 @@
   cfg = config.services.configured.hyprsunset;
 in {
   config = lib.mkIf (menus.enabled && cfg.enable) {
-    programs.wayland-shell.menus.nightlight = menus.rust "nightlight" {
-      nightlight = "${scripts.nightlight}";
-      day_temperature = cfg.dayTemperature;
-    };
+    programs.wayland-shell.menus.nightlight =
+      menus.rust "nightlight" {
+        nightlight = "${scripts.nightlight}";
+        day_temperature = cfg.dayTemperature;
+      }
+      // {
+        view = {
+          id = "main";
+          columns = 2;
+          input = "query";
+          sort = "none";
+          placeholder = "Preset, Kelvin or %…";
+          icon.name = "evening";
+        };
+      };
   };
 }

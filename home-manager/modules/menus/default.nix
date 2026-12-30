@@ -11,9 +11,9 @@ have too, and `scripts.menu` opens it from the shell from then on:
     };
   }
 
-`view` next to `run` is what the window shows until the program has said something: its
-first page. With the same `id` and `input`, what is typed that early is not lost. Menus
-whose rows are there at once have none: without it the window waits a moment for them.
+`view` next to `run` is the first page of the program, which the window shows if there
+are no rows after a moment. With the same `id` and `input`, what is typed that early is
+not lost. `busy` in it opens the window without waiting, for menus that are slow anyway.
 
 Those in Rust are in pkgs/menus, those in Python next to their scripts.
 */
