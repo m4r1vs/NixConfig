@@ -1,10 +1,10 @@
 /*
 Lock screen in the style of Material 3 Expressive ("Each Its Own"), matching
-rofi, Waybar and swaync: crisp wallpaper without blur, floating Flexoki surfaces
+the menus, Waybar and swaync: crisp wallpaper without blur, floating Flexoki surfaces
 with soft shadows, and distinct M3 shapes for each widget (tab + leaf for date
 and weather, media card in the colors of the album like the Spotify notifications
 plus a wavy progress bar, Waybar-scalloped battery panel on laptops, soft-square user badge
-with 8-lobe cookie, and a Rofi-twin @primary-container password pill with a
+with 8-lobe cookie, and a @primary-container password pill with a
 4-lobe clover badge that swaps to a 9-point error burst and shakes on auth fail).
 
 Colors and 3x PNGs come from `~/.theme/hyprlock/current`, which

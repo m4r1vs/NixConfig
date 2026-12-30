@@ -6,12 +6,9 @@
   lib,
   systemArgs,
   ...
-}: let
-  sshBin =
-    if host.isDarwin
-    then "/usr/bin/ssh"
-    else "${pkgs.openssh}/bin/ssh";
-in {
+}:
+# Only macOS, whose rofi is DarwinShims. Linux has it in wayland-shell
+lib.optionalAttrs host.isDarwin {
   rofi-ssh = helpers.mkScript {
     name = "rofi-ssh";
     runtimeInputs = [pkgs.coreutils];
@@ -25,7 +22,6 @@ in {
         declare -A visited_files=()
         declare -A seen_hosts=()
         raw_hosts=()
-        ${lib.optionalString (!host.isDarwin) "declare -A users=() hostnames=()"}
 
         parse_ssh_config() {
           local file="$1"
@@ -39,7 +35,6 @@ in {
 
           local line keyword rest inc inc_path match token
           local -a tokens=()
-          ${lib.optionalString (!host.isDarwin) "local -a block=()"}
           while IFS= read -r line || [ -n "$line" ]; do
             # Strip comments and surrounding whitespace
             line="''${line%%#*}"
@@ -79,7 +74,6 @@ in {
                 ;;
               host)
                 read -ra tokens <<< "$rest"
-                ${lib.optionalString (!host.isDarwin) "block=(\"\${tokens[@]//\\\"/}\")"}
                 for token in "''${tokens[@]}"; do
                   token="''${token#\"}"
                   token="''${token%\"}"
@@ -95,22 +89,6 @@ in {
                   fi
                 done
                 ;;
-              ${lib.optionalString (!host.isDarwin) ''
-          # Where they lead to. As in ssh, the first one counts
-          match)
-            block=()
-            ;;
-          user | hostname)
-            rest="''${rest//\"/}"
-            for token in "''${block[@]}"; do
-              if [ "$keyword" = user ]; then
-                users[$token]="''${users[$token]:-$rest}"
-              else
-                hostnames[$token]="''${hostnames[$token]:-''${rest//%h/$token}}"
-              fi
-            done
-            ;;
-        ''}
             esac
           done < "$file"
         }
@@ -132,25 +110,10 @@ in {
           exit 0
         fi
 
-        ${
-          if host.isDarwin
-          then ''
-            chosen=$(
-              printf '%s\n' "''${hosts[@]}" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "SSH" \
-                -theme-str 'entry{placeholder:"SSH into a Remote...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 42%;}' || true
-            )
-          ''
-          else ''
-            ${helpers.rofiView "ssh"}
-            chosen=$(
-              for h in "''${hosts[@]}"; do
-                target="''${users[$h]:+''${users[$h]}@}''${hostnames[$h]:-$h}"
-                [ "$target" != "$h" ] || target="''${USER:+$USER@}$h"
-                printf '%s\000hint\037%s\n' "$h" "$target"
-              done | ${pkgs.rofi}/bin/rofi -dmenu -i "''${rofi_view[@]}" || true
-            )
-          ''
-        }
+        chosen=$(
+          printf '%s\n' "''${hosts[@]}" | ${pkgs.rofi}/bin/rofi -dmenu -i -p "SSH" \
+            -theme-str 'entry{placeholder:"SSH into a Remote...";}element-icon{enabled:false;}icon-current-entry{enabled:false;}inputbar{padding: 0 0 0 42;}mainbox{padding: 38% 42%;}' || true
+        )
 
         # Trim whitespace
         chosen="''${chosen#"''${chosen%%[![:space:]]*}"}"
@@ -166,12 +129,12 @@ in {
         case "$chosen" in
           windows | windows.local)
             # Native Windows OpenSSH runs PowerShell 7 (no POSIX shell / tmux)
-            exec ${pkgs.ghostty}/bin/ghostty --title="ssh $chosen" -e ${sshBin} -- "$chosen"
+            exec ${pkgs.ghostty}/bin/ghostty --title="ssh $chosen" -e /usr/bin/ssh -- "$chosen"
             ;;
           *)
             # Auto-attach to a running tmux session if one exists; otherwise start a login shell.
             remote_cmd='PATH="$PATH:$HOME/.nix-profile/bin:$HOME/.local/state/nix/profile/bin:/etc/profiles/per-user/''${USER:-$(id -un)}/bin:/run/current-system/sw/bin:/opt/homebrew/bin:/usr/local/bin"; if command -v tmux >/dev/null 2>&1 && tmux has-session 2>/dev/null; then exec tmux attach; else exec "''${SHELL:-/bin/sh}" -l; fi'
-            exec ${pkgs.ghostty}/bin/ghostty --title="ssh $chosen" -e ${sshBin} -t -- "$chosen" "$remote_cmd"
+            exec ${pkgs.ghostty}/bin/ghostty --title="ssh $chosen" -e /usr/bin/ssh -t -- "$chosen" "$remote_cmd"
             ;;
         esac
       '';

@@ -1,15 +1,13 @@
 {
   pkgs,
   host,
+  lib,
   scripts,
   helpers,
   ...
-}: let
-  text = macOS: linux:
-    if host.isDarwin
-    then macOS
-    else linux;
-in {
+}:
+# Only macOS. Linux has pkgs/menus
+lib.optionalAttrs host.isDarwin {
   rofi-lights = helpers.mkScript {
     name = "rofi-lights";
     runtimeInputs = [
@@ -36,54 +34,19 @@ in {
 
         ${helpers.rofiPlaceholder}
         ${helpers.rofiRows}
-        ${
-          if host.isDarwin
-          then ''
-            # header VIEW PLACEHOLDER MESSAGE STATUS [SELECTION]: one look for
-            # all menus
-            header() {
-              set_placeholder "$2"
-              set_message "$3"
-            }
-
-            # room_row ICON NAME BRIGHTNESS SCENE INFO
-            room_row() {
-              rofi_row "$1" "$2" "$3''${4:+ · $4}" info "$5"
-            }
-            lit=()
-            quiet=()
-          ''
-          else ''
-            # header VIEW PLACEHOLDER MESSAGE STATUS [SELECTION]: the view has its
-            # own placeholder, and STATUS is for the search field. SELECTION is
-            # the index of a row, or nothing to stay where it is
-            header() {
-              case "$1" in
-                rooms) ${helpers.rofiLayout "lights"} ;;
-                room) ${helpers.rofiLayout "lights-room"} ;;
-                unreachable) ${helpers.rofiLayout "lights-unreachable"} ;;
-                setup) ${helpers.rofiLayout "lights-setup"} ;;
-              esac
-              printf '\000prompt\037%s\n' "$4"
-              printf '\000markup-rows\037%s\n' "$([ "$1" = rooms ] && echo true || echo false)"
-              # rofi reads keep-selection before the next choice, but
-              # new-selection after this one
-              printf '\000keep-selection\037true\n'
-              [ -z "''${5-0}" ] || printf '\000new-selection\037%s\n' "''${5-0}"
-            }
-
-            # room_row ICON NAME BRIGHTNESS SCENE INFO [OPTION VALUE]…
-            room_row() {
-              local text
-              text=$(pango_escape "$2")
-              [ -z "$4" ] || text+="&#10;<span size='12pt' weight='normal'>$(pango_escape "$4")</span>"
-              rofi_row "$1" "$text" "$3" info "$5" "''${@:6}"
-            }
-            # Options of what is on, and of what is not a room, scene or light
-            lit=(active true)
-            quiet=(urgent true)
-          ''
+        # header VIEW PLACEHOLDER MESSAGE STATUS [SELECTION]: one look for
+        # all menus
+        header() {
+          set_placeholder "$2"
+          set_message "$3"
         }
+
+        # room_row ICON NAME BRIGHTNESS SCENE INFO
+        room_row() {
+          rofi_row "$1" "$2" "$3''${4:+ · $4}" info "$5"
+        }
+        lit=()
+        quiet=()
         ${helpers.hueBridge {maxTime = 4;}}
         cfg_file=$(find_config)
         bridge=""
@@ -198,15 +161,15 @@ in {
           printf '\000data\037setup\n'
           printf '\000no-custom\037true\n'
           header setup "Hue setup..." "Hue Bridge not configured • Press Enter to pair" ""
-          rofi_row settings "Pair Philips Hue Bridge" "${text "openhue setup" ""}" info setup
+          rofi_row settings "Pair Philips Hue Bridge" "openhue setup" info setup
         }
 
         render_unreachable_menu() {
           printf '\000data\037error\n'
           printf '\000no-custom\037true\n'
           header unreachable "Hue Bridge..." "Hue Bridge unreachable''${bridge:+ ($bridge)}" ""
-          rofi_row refresh "${text "Retry connecting to Hue Bridge" "Try again"}" "" info retry
-          rofi_row settings "${text "Re-run openhue setup" "Set up the bridge"}" "" info setup
+          rofi_row refresh "Retry connecting to Hue Bridge" "" info retry
+          rofi_row settings "Re-run openhue setup" "" info setup
         }
 
         render_rooms_menu() {
@@ -227,7 +190,7 @@ in {
             message="''${on_rooms} of ''${total_rooms} rooms on"
             status="''${on_rooms} of ''${total_rooms} on"
           fi
-          header rooms "Select a room..." "$message" "$status" ${text "" ''"$(jq -r --arg id "''${1:-}" '[.rooms[].id] | index($id) // 0' "$state_file" 2>/dev/null || printf 0)"''}
+          header rooms "Select a room..." "$message" "$status"
 
           local any_on="false"
           local id name is_on bri active_scene
@@ -256,9 +219,7 @@ in {
           ' "$state_file")
 
           if [ "$any_on" = "true" ]; then
-            ${text
-          ''rofi_row light-off "All Lights Off" "" info all-off''
-          ''room_row light-off "Every room" "All off" "" all-off meta "all lights off" "''${quiet[@]}"''}
+            rofi_row light-off "All Lights Off" "" info all-off
           fi
         }
 
@@ -489,11 +450,7 @@ in {
         # Standard selection (ROFI_RETV == 1)
         case "$info" in
           setup)
-            ${
-          if host.isDarwin
-          then ''nohup "${pkgs.ghostty}/bin/ghostty" --wait-after-command=true -e "${pkgs.openhue-cli}/bin/openhue" setup </dev/null >/dev/null 2>&1 &''
-          else ''nohup "${pkgs.ghostty}/bin/ghostty" --class=ghostty.openhue --wait-after-command=true -e "${pkgs.openhue-cli}/bin/openhue" setup </dev/null >/dev/null 2>&1 &''
-        }
+            nohup "${pkgs.ghostty}/bin/ghostty" --wait-after-command=true -e "${pkgs.openhue-cli}/bin/openhue" setup </dev/null >/dev/null 2>&1 &
             exit 0
             ;;
           retry)

@@ -709,10 +709,6 @@ in {
             above_lock = 1;
           }
           {
-            match.namespace = "rofi";
-            order = 4;
-          }
-          {
             match.namespace = "wayland-shell-picker";
             order = 4;
           }

@@ -3166,7 +3166,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_browser.add_argument("--keep-pdf", default=None, help="Also save the generated PDF to this local path or directory.")
     p_browser.add_argument("--force", action="store_true", help="Overwrite if a document with the same title already exists.")
     p_browser.add_argument("--content-only", action="store_true", help="Replace PDF content while keeping annotations.")
-    p_browser.add_argument("--desktop", action="store_true", help="Prompt via Rofi if no browser has an active webpage.")
+    p_browser.add_argument("--desktop", action="store_true", help="Ask for a URL if no browser has an active webpage.")
     p_browser.add_argument("--json", action="store_true", help="Output structured JSON.")
 
     p_browser_tab = sub.add_parser("browser-tab", help="Print the currently active browser HTTP(S) tab URL via NixOS Integration.")

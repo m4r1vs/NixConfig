@@ -957,7 +957,7 @@ in {
 
         - **Hosts:** `brainix`, `worknix`, `nixpad`, `desknix`, `nixner`, `kubenix`, `nixbook`, `yannix`
         - **Projects:** `hey-computer`, `npu-dictate`, `NixConfig`, `hyprland-which-key`, `hyprland-macos-zoom`, `golazo`, `TerraTracker`, `JosisArt`
-        - **Stack & terms:** NixOS, `nix-darwin`, Hyprland, Waybar, Rofi, Ghostty, Neovim, Yazi, Newsboat, reMarkable, `rmapi`, Bandcamp, NetBird, Galaxy Buds, HVV, SEV, `agy`, `swaync`, `Lumms`, `Törnqvist`, `Fantano`, `theneedledrop`
+        - **Stack & terms:** NixOS, `nix-darwin`, Hyprland, Waybar, `wayland-shell`, Ghostty, Neovim, Yazi, Newsboat, reMarkable, `rmapi`, Bandcamp, NetBird, Galaxy Buds, HVV, SEV, `agy`, `swaync`, `Lumms`, `Törnqvist`, `Fantano`, `theneedledrop`
 
         ## Off-limits
 

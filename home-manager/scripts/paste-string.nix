@@ -13,7 +13,7 @@
         /usr/bin/osascript -e 'tell application "System Events" to keystroke "v" using command down' >/dev/null 2>&1 || true
       ''
       else ''
-        # Wait briefly so a closing layer-shell picker (rofi) returns keyboard focus
+        # Wait briefly so a closing menu (wayland-shell) returns keyboard focus
         # and the target client receives wl_keyboard::enter + wl_data_device::selection.
         ${pkgs.coreutils}/bin/sleep 0.05
         # Send the paste shortcut directly through Hyprland's seat rather than wtype:

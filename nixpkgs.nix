@@ -82,10 +82,11 @@ in {
             ''
           else null;
 
+        # What the scripts of macOS call rofi. Linux has wayland-shell
         rofi =
           if isDarwin
           then final.darwin-shims-cli
-          else prev.callPackage ./pkgs/rofi.nix {inherit (prev) rofi rofi-unwrapped;};
+          else prev.rofi;
 
         obsidian =
           if isDarwin
@@ -122,10 +123,14 @@ in {
         whatsapp-electron = prev.callPackage ./pkgs/whatsapp-electron.nix {
           inherit (prev) whatsapp-electron;
         };
-        rofimoji = prev.callPackage ./pkgs/rofimoji.nix {
-          inherit (prev) rofimoji;
-          inherit (final) apple-color-emoji;
-        };
+        rofimoji =
+          if isDarwin
+          then
+            prev.callPackage ./pkgs/rofimoji.nix {
+              inherit (prev) rofimoji;
+              inherit (final) apple-color-emoji;
+            }
+          else prev.rofimoji;
 
         /*
         Own Forks

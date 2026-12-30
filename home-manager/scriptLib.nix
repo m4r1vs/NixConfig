@@ -195,8 +195,15 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     }
   '';
 
+  /*
+  From here to rofiRowJq, and heyComputerMenu, heyComputerJq and
+  heyComputerScheduleJq below: for the menus of macOS (scripts/rofi-*.nix), whose
+  `rofi` is DarwinShims. It takes the options and the script modes of rofi. The
+  menus of Linux are in wayland-shell.
+  */
+
   # Defines rasi_escape, pango_escape, set_placeholder, and set_message for
-  # rofi script modes
+  # script modes
   rofiPlaceholder =
     # bash
     ''
@@ -218,9 +225,9 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     '';
 
   /*
-  Icons of the menu rows below: a Nerd Font glyph for rofi, and the SF Symbol
-  and tile color that DarwinShims draws like an app icon. A color is one of its
-  names, or primary/secondary for the current theme.
+  Icons of the menu rows below: the SF Symbol and the tile color that DarwinShims
+  draws like an app icon. A color is one of its names, or primary/secondary for the
+  current theme. The Nerd Font glyph is for heyComputerScheduleJq.
   */
   rofiIcons = let
     icon = glyph: symbol: color: {inherit glyph symbol color;};
@@ -376,69 +383,46 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   };
 
   /*
-  Bash functions that print the rows of a menu, for rofi and for DarwinShims:
+  Defines rofi_row ICON TEXT [HINT [OPTION VALUE]…], which prints a row of a menu.
+  ICON is a name of rofiIcons and OPTION one of rofi, such as info.
 
-  - rofi_row ICON TEXT [HINT [OPTION VALUE]…], where ICON is a name of
-    rofiIcons and OPTION one of rofi, such as info. `active true` and
-    `urgent true` choose other colors in rofi
-
-  All of it is plain text. HINT is quiet, and on the right or below TEXT,
-  depending on the view (rofi/views.nix). The search does not find it: a menu
-  that takes a number would else choose the row that shows this number. Add it to
-  meta where it should be found. rofi returns TEXT for a chosen row, so tell rows
-  apart by info, or by index with `-format i`, if TEXT can contain anything.
+  All of it is plain text. HINT is quiet and on the right. The search does not find
+  it: a menu that takes a number would else choose the row that shows this number.
+  Add it to meta where it should be found. rofi returns TEXT for a chosen row, so
+  tell rows apart by info, or by index with `-format i`, if TEXT can contain anything.
   */
   rofiRows =
     # bash
     ''
-      declare -A rofi_icons=(${lib.concatStrings (lib.mapAttrsToList (name: i: " [${name}]=${lib.escapeShellArg (
-          if isDarwin
-          then "${i.symbol} ${i.color}"
-          else i.glyph
-        )}")
-        rofiIcons)})
-    ''
-    + (
-      if isDarwin
-      then ''
-        rofi_theme_colors() {
-          local palette=""
-          export ROFI_PRIMARY=blue ROFI_SECONDARY=orange
-          [ ! -r "$HOME/.theme/palette.json" ] || palette=$(<"$HOME/.theme/palette.json")
-          if [[ "$palette" =~ \"primary_hex\":[[:space:]]*\"(#[0-9a-fA-F]{6})\" ]]; then
-            ROFI_PRIMARY="''${BASH_REMATCH[1]}"
-          fi
-          if [[ "$palette" =~ \"secondary_hex\":[[:space:]]*\"(#[0-9a-fA-F]{6})\" ]]; then
-            ROFI_SECONDARY="''${BASH_REMATCH[1]}"
-          fi
-        }
-        rofi_theme_colors
+      declare -A rofi_icons=(${lib.concatStrings (lib.mapAttrsToList (name: i: " [${name}]=${lib.escapeShellArg "${i.symbol} ${i.color}"}") rofiIcons)})
 
-        rofi_row() {
-          local icon="''${rofi_icons[$1]}" text="$2" hint="''${3-}"
-          shift "$(($# < 3 ? $# : 3))"
-          local color="''${icon#* }"
-          case "$color" in
-            primary) color="$ROFI_PRIMARY" ;;
-            secondary) color="$ROFI_SECONDARY" ;;
-          esac
-          printf '%s\000icon\037%s\037color\037%s' "$text" "''${icon%% *}" "$color"
-          [ -z "$hint" ] || printf '\037hint\037%s' "$hint"
-          [ $# -eq 0 ] || printf '\037%s' "$@"
-          printf '\n'
-        }
-      ''
-      else ''
-        rofi_row() {
-          local icon="''${rofi_icons[$1]}" text="$2" hint="''${3-}"
-          shift "$(($# < 3 ? $# : 3))"
-          printf '%s\000glyph\037%s' "$text" "$icon"
-          [ -z "$hint" ] || printf '\037hint\037%s' "$hint"
-          [ $# -eq 0 ] || printf '\037%s' "$@"
-          printf '\n'
-        }
-      ''
-    );
+      rofi_theme_colors() {
+        local palette=""
+        export ROFI_PRIMARY=blue ROFI_SECONDARY=orange
+        [ ! -r "$HOME/.theme/palette.json" ] || palette=$(<"$HOME/.theme/palette.json")
+        if [[ "$palette" =~ \"primary_hex\":[[:space:]]*\"(#[0-9a-fA-F]{6})\" ]]; then
+          ROFI_PRIMARY="''${BASH_REMATCH[1]}"
+        fi
+        if [[ "$palette" =~ \"secondary_hex\":[[:space:]]*\"(#[0-9a-fA-F]{6})\" ]]; then
+          ROFI_SECONDARY="''${BASH_REMATCH[1]}"
+        fi
+      }
+      rofi_theme_colors
+
+      rofi_row() {
+        local icon="''${rofi_icons[$1]}" text="$2" hint="''${3-}"
+        shift "$(($# < 3 ? $# : 3))"
+        local color="''${icon#* }"
+        case "$color" in
+          primary) color="$ROFI_PRIMARY" ;;
+          secondary) color="$ROFI_SECONDARY" ;;
+        esac
+        printf '%s\000icon\037%s\037color\037%s' "$text" "''${icon%% *}" "$color"
+        [ -z "$hint" ] || printf '\037hint\037%s' "$hint"
+        [ $# -eq 0 ] || printf '\037%s' "$@"
+        printf '\n'
+      }
+    '';
 
   /*
   rofi_row for jq, in a script that has rofiRows as well:
@@ -452,130 +436,9 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         ${builtins.toJSON rofiIcons}[$icon] as $i
         | "\u001f" as $sep
         | def option($name; $value): if $value == "" then "" else $sep + $name + $sep + $value end;
-    ''
-    + (
-      if isDarwin
-      then ''
-        ({primary: $ENV.ROFI_PRIMARY, secondary: $ENV.ROFI_SECONDARY}[$i.color] // $i.color) as $color
-        | $text + "\u0000icon" + $sep + $i.symbol + option("color"; $color)
-          + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
-      ''
-      else ''
-        $text + "\u0000glyph" + $sep + $i.glyph
-          + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
-        def dots: map(select(. != null and . != "")) | join(" · ");
-        # Behind a row: "active", "urgent" or ""
-        def rofi_state($state): if $state == "" then . else . + "\u001f" + $state + "\u001ftrue" end;
-      ''
-    );
-
-  /*
-  For rofi script modes on Linux that take a question, next to rofiRows (views
-  with `question` and `reading` of rofi/styles.nix):
-
-  - rofi_reading CAPTION DETAIL TEXT fills the text above the rows. Short texts
-    are large, long ones end after six lines
-  - rofi_hint TEXT is the quiet line in a search field whose `second` is `message`
-  - rofi_action ICON TEXT HINT INFO [OPTION VALUE]… is a row that typing does not
-    find, so Enter always sends what was typed
-  */
-  rofiQuestion =
-    # bash
-    ''
-      pango() {
-        local text="$1"
-        text="''${text//&/"&amp;"}"
-        text="''${text//</"&lt;"}"
-        printf '%s' "''${text//$'\n'/"&#10;"}"
-      }
-
-      rofi_reading() {
-        local caption="$1" detail="$2" text="$3" font line shown="" left=6 need
-        text="''${text//$'\r'/}"
-        if [ "''${#text}" -le 14 ] && [[ "$text" != *$'\n'* ]]; then
-          font="Bold 63"
-          shown="$text"
-        elif [ "''${#text}" -le 64 ] && [[ "$text" != *$'\n'*$'\n'* ]]; then
-          font="Bold 33"
-          shown="$text"
-        else
-          font="Medium 18"
-          while IFS= read -r line; do
-            # About 58 characters fit
-            need=$(((''${#line} + 57) / 58))
-            need=$((need < 1 ? 1 : need))
-            if [ "$need" -gt "$left" ]; then
-              [ "$left" -eq 0 ] || shown+=$'\n'"''${line:0:left * 58 - 4}"
-              shown+="…"
-              break
-            fi
-            shown+=$'\n'"$line"
-            left=$((left - need))
-          done <<<"$text"
-          shown="''${shown#$'\n'}"
-        fi
-        printf "\000message\037<span font='SFProDisplay Nerd Font Medium 13.5'><b>%s</b><span alpha='75%%'>%s</span></span>&#10;<span size='4pt'> </span>&#10;<span font='SFProDisplay Nerd Font %s'>%s</span>\n" \
-          "$(pango "$caption")" "$(pango "''${detail:+ · $detail}")" "$font" "$(pango "$shown")"
-      }
-
-      rofi_hint() {
-        printf "\000message\037<span alpha='75%%'>%s</span>\n" "$(pango "$1")"
-      }
-
-      # An invisible character that nobody types is what rofi searches
-      rofi_action() {
-        local icon="$1" text="$2" hint="$3" info="$4"
-        shift 4
-        rofi_row "$icon" $'\u2063' "$hint" info "$info" display "$text" "$@"
-      }
-    '';
-
-  /*
-  For rofi script modes on Linux that need a while:
-
-  - job_start INPUT COMMAND… runs it in the background. Its files are in the
-    directory $job: `input`, and `done` once it is. After this the script shows a
-    view with `poll true`, which calls it with ROFI_RETV=28 and the ROFI_DATA
-    `waits:$job` until there is another view. This way because rofi waits for its
-    script, and meanwhile neither draws nor reacts to Esc
-  - job_window tells whether the window of the job still waits for it
-
-  The script sets job_root, a directory only for this.
-  */
-  rofiJobs =
-    # bash
-    ''
-      job_start() {
-        ${pkgs.coreutils}/bin/mkdir -p "$job_root"
-        ${pkgs.coreutils}/bin/chmod 700 "$job_root"
-        job=$(${pkgs.coreutils}/bin/mktemp -d "$job_root/job.XXXXXX")
-        printf '%s' "$1" >"$job/input"
-        shift
-        printf '%s' "$ROFI_OUTSIDE" >"$job/rofi"
-        # The one before is not waited for anymore
-        printf '%s' "$job" >"$job_root/current"
-        ("$@" || true; : >"$job/done") </dev/null >/dev/null 2>&1 &
-        printf '\000no-custom\037false\n'
-        printf '\000use-hot-keys\037true\n'
-      }
-
-      job_window() {
-        [ "$(<"$job_root/current")" = "$job" ] && kill -0 "$(<"$job/rofi")" 2>/dev/null
-      }
-
-      # The rows of a view that only shows a text. Without one, rofi would close.
-      # What is typed in the meantime stays. rofi looks at the reply before the
-      # current one for that, so a job that was started while waiting for another
-      # has to clear its text with the first poll.
-      job_waits() {
-        local keep=true
-        if [ "$ROFI_RETV" != 28 ] && [[ "''${ROFI_DATA:-}" == waits:* ]]; then
-          keep=false
-        fi
-        printf '\000data\037waits:%s\n' "$job"
-        printf '\000keep-filter\037%s\n' "$keep"
-        printf ' \000nonselectable\037true\n'
-      }
+      ({primary: $ENV.ROFI_PRIMARY, secondary: $ENV.ROFI_SECONDARY}[$i.color] // $i.color) as $color
+      | $text + "\u0000icon" + $sep + $i.symbol + option("color"; $color)
+        + option("hint"; $hint) + option("meta"; $meta) + option("info"; $info);
     '';
 
   /*
@@ -584,7 +447,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   read from `inputs.hey-computer` so flake evaluation stays independent while
   `flake.lock` lags behind unpushed hey-computer commits).
   */
-  # On macOS the app's own prompt takes the place of rofi-ask: --ask, with --attach,
+  # On macOS the app's own prompt takes the place of the menu `ask`: --ask, with --attach,
   # --reply-to, --steer, --placeholder, --default and --hint. It copies what is attached
   heyComputerViewer = let
     package = config.home-manager.users.${systemArgs.username}.programs.hey-computer.viewer.package or null;
@@ -630,7 +493,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   };
 
   /*
-  What the hey-computer rofi menus share: rofiPlaceholder, plus wake_watcher,
+  What the menu of hey-computer on macOS has besides: rofiPlaceholder, plus wake_watcher,
   notify_low SUMMARY BODY (a low-urgency toast through `notify`, replacing the
   menu's previous one) and write_state JSON (atomically, to the script's
   $state_file).
@@ -662,43 +525,6 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         ${pkgs.coreutils}/bin/chmod 600 "$tmp"
         printf '%s\n' "$payload" >"$tmp"
         ${pkgs.coreutils}/bin/mv -f "$tmp" "$state_file"
-      }
-    ''
-    + lib.optionalString (!isDarwin) ''
-
-      # rofi_menu DATA KEEP, before the rows of a menu. KEEP is whether the row
-      # stays selected. rofi takes that from the menu before this one, so they all
-      # ask for it, and choose the first row themselves
-      rofi_menu() {
-        printf '\000data\037%s\n' "$1"
-        printf '\000no-custom\037true\n'
-        printf '\000use-hot-keys\037true\n'
-        printf '\000keep-selection\037true\n'
-        [ "$2" = true ] || printf '\000new-selection\0370\n'
-      }
-
-      # rofi_subject ICON STATE TITLE LABEL [DETAIL]: what a submenu is about, for
-      # views with `actions` of rofi/styles.nix. STATE is active, urgent or empty
-      rofi_subject() {
-        local look=""
-        case "$2" in
-          active) look="subject { background-color: @tertiary-container; } textbox { text-color: @on-tertiary-container; } textbox-subject { border-radius: 0px; background-color: transparent; background-image: @cookie9-tertiary; text-color: @on-tertiary; }" ;;
-          urgent) look="subject { background-color: @primary-container; } textbox { text-color: @on-primary-container; } textbox-subject { border-radius: 36px 36px 36px 8px; background-color: @primary; text-color: @on-primary; }" ;;
-        esac
-        printf '\000theme\037%s textbox-subject { content: "%s"; }\n' "$look" "''${rofi_icons[$1]}"
-        printf "\000message\037<span font='SFProDisplay Nerd Font Bold 21'>%s</span>&#10;<span font='SFProDisplay Nerd Font Medium 12.75'><b>%s</b><span alpha='75%%'>%s</span></span>\n" \
-          "$(pango_escape "$3")" "$(pango_escape "$4")" "$(pango_escape "''${5:+ · $5}")"
-      }
-
-      # Opens another rofi once this one is gone, as there can only be one
-      after_rofi() {
-        (
-          while kill -0 "$ROFI_OUTSIDE" 2>/dev/null; do
-            ${pkgs.coreutils}/bin/sleep 0.02
-          done
-          unset ROFI_OUTSIDE ROFI_RETV ROFI_INFO ROFI_DATA
-          exec "$@"
-        ) </dev/null >/dev/null 2>&1 &
       }
     '';
 
@@ -1093,17 +919,9 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     then systemArgs.username
     else "mn"
   ));
-  # Themes of the rofi views on Linux, see there
-  rofi = import ./rofi/views.nix {inherit pkgs lib;};
 in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
   inherit materialShapesDir waybarShapes swayncShapes hyprlockShapes;
-  inherit (rofi) rofiViews rofiView rofiViewArgs rofiShapes;
-  # DarwinShims has one look for all menus and would show this as a row
-  rofiLayout =
-    if isDarwin
-    then _: ""
-    else rofi.rofiLayout;
-  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq rofiQuestion rofiJobs heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq builtinSchedules hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
+  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq builtinSchedules hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

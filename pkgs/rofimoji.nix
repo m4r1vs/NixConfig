@@ -4,7 +4,7 @@
   apple-color-emoji,
 }:
 # Filter out newer Unicode emojis (e.g. Emoji 18.0) that Apple Color Emoji does not ship
-# glyphs for yet, avoiding tofu/question-mark boxes on macOS and pixelated fallback on NixOS.
+# glyphs for yet, avoiding tofu/question-mark boxes. Only macOS still uses it.
 rofimoji.overrideAttrs (oldAttrs: {
   postInstall =
     (oldAttrs.postInstall or "")

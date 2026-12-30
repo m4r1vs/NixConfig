@@ -21,7 +21,7 @@ in {
         run ${scripts.custom-wallpaper-theme} "default"
       fi
     '';
-    # Colors and shapes of the rofi views, the bar and the notifications. On every
+    # Colors and shapes of the menus, the bar and the notifications. On every
     # activation, as an update can bring new ones; custom-wallpaper-theme writes
     # them otherwise
     activation.materialTheme = lib.mkIf host.isDesktop (
@@ -139,7 +139,7 @@ in {
       opencode.enable = host.isDev;
       openhue.enable = host.isGraphical;
       remarkable.enable = lib.mkDefault host.isGraphical;
-      rofi.enable = host.isGraphical;
+      rofi.enable = host.isDarwin;
       spotify-player.enable = host.isGraphical || host.isWSL;
       ssh.enable = true;
       stremio.enable = lib.mkDefault (host.windowManager == "hyprland" && host.isDev);

@@ -1,5 +1,5 @@
 /*
-Notifications in the style of Material 3 Expressive, as the rofi views and
+Notifications in the style of Material 3 Expressive, as the menus and
 Waybar: cards in our background with a shadow, and colors of the wallpaper for
 what stands out. Each app has a shape and a color behind its icon, out of which
 the mascot climbs in our own notifications.

@@ -186,7 +186,7 @@ Rebuild (`rebuild`), verify:
 - `hey-computer.service` and `hey-computer-messenger-bridge.service` are absent
 - `swaync` `hc-hold-enabled` is `false`
 - `hey-computer status` talks seamlessly through the local node socket to `brainix`
-- Voice (`npu-dictate`), Rofi (`SUPER+a`), Waybar, and `hosts/list_hosts` on `brainix` all report `worknix` online.
+- Voice (`npu-dictate`), the prompt (`SUPER+a`), Waybar, and `hosts/list_hosts` on `brainix` all report `worknix` online.
 
 Repeat on `hosts/desknix/default.nix` (and `hosts/nixpad/default.nix`) after 24h clean soak (pending).
 

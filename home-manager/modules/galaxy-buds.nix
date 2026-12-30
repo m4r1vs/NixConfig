@@ -8,7 +8,7 @@ with lib; let
   cfg = config.programs.configured.galaxy-buds;
 in {
   options.programs.configured.galaxy-buds = {
-    enable = mkEnableOption "Galaxy Buds Manager (GalaxyBudsClient) and Rofi controls";
+    enable = mkEnableOption "Galaxy Buds Manager (GalaxyBudsClient) and its menu";
   };
 
   config = mkIf cfg.enable {

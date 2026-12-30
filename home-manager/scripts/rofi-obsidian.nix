@@ -6,10 +6,12 @@
   host,
   lib,
   ...
-}: {
+}:
+# Only macOS. Linux has pkgs/menus
+lib.optionalAttrs host.isDarwin {
   rofi-obsidian = helpers.mkScript {
     name = "rofi-obsidian";
-    runtimeInputs = [pkgs.coreutils pkgs.findutils pkgs.gnused] ++ lib.optional (!host.isDarwin) pkgs.gawk;
+    runtimeInputs = [pkgs.coreutils pkgs.findutils pkgs.gnused];
     text =
       # bash
       ''
@@ -22,26 +24,9 @@
             exit 0
           fi
           cd "$VAULT_PATH" || exit 0
-          find . -name "*.md" -not -path '*/.*' | sed 's|^\./||; s|\.md$||' | sort${
-          lib.optionalString (!host.isDarwin) ''
-            | {
-                         ${helpers.rofiLayout "obsidian"}
-                         # The folder is the hint, most notes have none
-                         gawk '{
-                           name = $0
-                           sub(/^.*\//, "", name)
-                           folder = substr($0, 1, length($0) - length(name) - 1)
-                           gsub("/", " / ", folder)
-                           printf "%s\0meta\x1f%s\x1finfo\x1f%s%s\n", name, $0, $0, folder == "" ? "" : "\x1fhint\x1f" folder
-                         }'
-                       }''
-        } || true
+          find . -name "*.md" -not -path '*/.*' | sed 's|^\./||; s|\.md$||' | sort || true
         else
-          NOTE="${
-          if host.isDarwin
-          then "$*"
-          else "\${ROFI_INFO:-$*}"
-        }"
+          NOTE="$*"
           ENCODED_NOTE=$(${pkgs.jq}/bin/jq -rn --arg q "$NOTE" '$q|@uri|gsub("%2F"; "/")')
           ENCODED_VAULT=$(${pkgs.jq}/bin/jq -rn --arg q "$VAULT_NAME" '$q|@uri')
 

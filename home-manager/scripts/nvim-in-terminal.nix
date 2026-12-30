@@ -7,7 +7,7 @@
   /*
   Exec target of nvim.desktop. xdg-open runs a desktop entry inside its own
   process, so when it is called from a terminal (yazi, a shell) nvim simply
-  takes over that terminal. Without one (rofi, browser, notification) nvim
+  takes over that terminal. Without one (a menu, browser, notification) nvim
   gets a new terminal window.
   */
   nvim-in-terminal = {nvim ? "nvim"}:

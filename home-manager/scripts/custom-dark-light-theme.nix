@@ -30,7 +30,6 @@ in {
           TARGET_MODE="dark"
           printf 'dark\n' > "$HOME/.theme/mode"
           ${lib.optionalString host.isDesktop ''
-          ${pkgs.coreutils}/bin/ln -sfn dark "$HOME/.theme/rofi/m3/current" || true
           ${pkgs.coreutils}/bin/ln -sfn dark "$HOME/.theme/hyprlock/current" || true
         ''}
           ${lib.optionalString hasSwaync ''
@@ -47,7 +46,6 @@ in {
           TARGET_MODE="light"
           printf 'light\n' > "$HOME/.theme/mode"
           ${lib.optionalString host.isDesktop ''
-          ${pkgs.coreutils}/bin/ln -sfn light "$HOME/.theme/rofi/m3/current" || true
           ${pkgs.coreutils}/bin/ln -sfn light "$HOME/.theme/hyprlock/current" || true
         ''}
           ${lib.optionalString hasSwaync ''

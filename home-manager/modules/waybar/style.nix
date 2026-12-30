@@ -1,5 +1,5 @@
 /*
-The bar in the style of Material 3 Expressive, as the rofi views: panels in our
+The bar in the style of Material 3 Expressive, as the menus: panels in our
 background float above the wallpaper, and what is on or needs attention gets a
 color or a shape.
 

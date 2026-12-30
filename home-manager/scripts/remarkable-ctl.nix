@@ -11,7 +11,8 @@
   ctlPy = pkgs.writers.writePython3 "remarkable-ctl-py" {
     flakeIgnore = ["E501" "W503"];
   } (builtins.readFile ./remarkable-ctl/ctl.py);
-  # For the one page that `send-browser --desktop` may need. On macOS that is rofi
+  # For the one page that `send-browser --desktop` may need. On macOS that is
+  # `rofi`, which is DarwinShims
   hasShell = !host.isDarwin && (hmCfg.programs.configured.wayland-shell.enable or false);
   hmCfg = config.home-manager.users.${systemArgs.username} or {};
   resolvedBrowsers = hmCfg.programs.configured.browser.resolved.all or [];

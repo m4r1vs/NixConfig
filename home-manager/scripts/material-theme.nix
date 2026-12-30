@@ -53,13 +53,11 @@ in {
   /*
   Writes the Material 3 colors and shapes for dark and light mode, from the two
   colors of the wallpaper in ~/.theme/palette.json and the background of our
-  theme: those of the rofi views (rofi/views.nix) to ~/.theme/rofi/m3, where
-  `current` links to the active mode, those of the bar (modules/waybar/style.nix)
-  to ~/.theme/waybar, those of the notifications (modules/swaync/style.nix) to
-  ~/.theme/swaync, and those of the lock screen (modules/hyprlock) to
-  ~/.theme/hyprlock (with `current` linking to the active mode and 3x PNGs
-  rasterized via resvg). ~/.theme/theme.json has the colors of both modes for
-  wayland-shell, which watches it.
+  theme: those of the bar (modules/waybar/style.nix) to ~/.theme/waybar, those of
+  the notifications (modules/swaync/style.nix) to ~/.theme/swaync, and those of the
+  lock screen (modules/hyprlock) to ~/.theme/hyprlock (with `current` linking to the
+  active mode and 3x PNGs rasterized via resvg). ~/.theme/theme.json has the colors
+  of both modes for the menus of wayland-shell, which watches it.
   */
   material-theme = helpers.mkScript {
     name = "material-theme";
@@ -92,9 +90,8 @@ in {
           if $type == "scheme-monochrome" then .colors.primary_fixed_dim = .colors.secondary_fixed_dim else . end'
       }
 
-      # Lines of `mode role color`, with - for _, which rofi does not allow in names.
-      # The second color takes the place of tertiary. A role that comes twice has
-      # the last color
+      # Lines of `mode role color`, with - for _. The second color takes the place of
+      # tertiary. A role that comes twice has the last color
       colors=$(jq -rn --argjson one "$(roles "$primary")" --argjson two "$(roles "$secondary")" '
         ("dark", "light") as $mode
         | ($one.colors | to_entries[] | select(.key | test("tertiary") | not)
@@ -141,14 +138,13 @@ in {
 
       declare -A roles_json
       for mode in dark light; do
-        fill=() rasi="" css="" hyprlock_conf="" hyprlock_pairs=()
+        fill=() css="" hyprlock_conf="" hyprlock_pairs=()
         for key in "''${!palette[@]}"; do
           [ "''${key% *}" = "$mode" ] || continue
           role=''${key#* } color=''${palette[$key]}
           hex=''${color#\#}
           u_role=''${role//-/_}
           fill+=(-e "s/@$role@/$color/g")
-          rasi+="  $role: $color;"$'\n'
           css+="@define-color $role $color;"$'\n'
           hyprlock_conf+="\$$u_role = rgb($hex)"$'\n'
           hyprlock_conf+="\$hex_$u_role = ##$hex"$'\n'
@@ -162,11 +158,6 @@ in {
         hyprlock_json=$(printf '%s\n' "''${hyprlock_pairs[@]}" | jq -Rn '
           reduce inputs as $k ({}; .[$k] = input)')
         roles_json[$mode]=$hyprlock_json
-        for shape in ${helpers.rofiShapes}/*.svg; do
-          name=$(basename "$shape" .svg)
-          rasi+="  $name: url(\"$theme_dir/rofi/m3/$mode/$name.svg\", both);"$'\n'
-        done
-        printf '* {\n%s}\n' "$rasi" | write_theme "$theme_dir/rofi/m3/$mode" ${helpers.rofiShapes} colors.rasi
         printf '%s' "$css" | write_theme "$theme_dir/waybar/$mode" ${helpers.waybarShapes} colors.css
         printf '%s' "$css" | write_theme "$theme_dir/swaync/$mode" ${helpers.swayncShapes} colors.css
         write_hyprlock_theme "$theme_dir/hyprlock/$mode" ${helpers.hyprlockShapes}
@@ -178,7 +169,6 @@ in {
 
       mode=$(cat "$HOME/.theme/mode" 2>/dev/null || true)
       [ "$mode" = light ] || mode=dark
-      ln -sfn "$mode" "$theme_dir/rofi/m3/current"
       ln -sfn "$mode" "$theme_dir/hyprlock/current"
     '';
   };
