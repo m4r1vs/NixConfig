@@ -15,14 +15,13 @@ pub struct Settings {
 
 /// What `powermode` takes, what `powermode query` prints, which is the name of the icon too, and the title
 const MODES: [(&str, &str, &str); 4] = [("performance", "performance", "Performance"), ("auto", "balanced", "Auto"), ("light", "power-saver", "Light"), ("very-light", "very-light", "Very Light")];
-/// The id of the tile with the current mode. The first view asks for it by this name before anyone knows which one
-/// that is. So the shell selects it when it comes, but not if the user has moved until then
-const CURRENT: &str = "current";
 const FAILED: &str = "Could not change the power mode";
 
 const BATTERY: u64 = 0;
 const QUERY: u64 = 1;
 const RUN: u64 = 2;
+/// The answer about the mode takes longer than the window waits for its rows
+const LATE: u64 = 3;
 /// And the number of the try
 const SLOW: u64 = 10;
 /// Very Light waits for the services that it stops. The window does not
@@ -42,9 +41,7 @@ impl Page {
         let status = match (&self.asked, &self.battery) { (Some(Err(_)), _) => Some("Power profiles are not available".into()), (_, battery) => battery.as_ref().map(|(text, _)| text.clone()) };
         View {
             id: "main".into(), layout: Layout::Tiles, columns: 4, search: Search::Title, placeholder: Some("Power Mode…".into()), status,
-            icon: Icon::name(self.battery.as_ref().map_or("battery", |(_, icon)| icon)), busy: self.asked.is_none() || self.running.is_some(),
-            // Only to say it
-            other: Some(Other::new("none", "No power mode with this name", When::Nomatch)), ..Default::default()
+            icon: Icon::name(self.battery.as_ref().map_or("battery", |(_, icon)| icon)), busy: self.asked.is_none() || self.running.is_some(), ..Default::default()
         }
     }
     fn current(&self) -> Option<usize> { self.asked.as_ref()?.as_ref().ok().copied()? }
@@ -54,7 +51,7 @@ impl Page {
             let mut state = vec![];
             if current { state.push(State::Active) }
             if self.running == Some(i) { state.push(State::Busy) }
-            Row { icon: Icon::name(name), hint: current.then(|| "Active".into()), state, ..Row::new(if current { CURRENT } else { mode }, *title) }
+            Row { icon: Icon::name(name), hint: current.then(|| "Active".into()), state, ..Row::new(*mode, *title) }
         }).collect()
     }
 }
@@ -80,20 +77,20 @@ fn battery(supplies: &Path) -> Option<(String, String)> {
 
 pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec<String>) {
     let mut page = Page::default();
-    // The rows open the window, so it is not empty for a moment. Busy comes after them
-    shell.view(View { select: Some(CURRENT.into()), busy: false, ..page.view() });
-    shell.rows(page.rows());
-    shell.view(page.view());
+    // No tiles before the mode is known: the shell would select the first one, and Enter would set a mode that nobody has
+    // chosen. The window waits 40 ms for its rows, and the answer is mostly faster. It is only busy if not
+    shell.view(View { busy: false, ..page.view() });
+    job(&shell.events(), LATE, || std::thread::sleep(Duration::from_millis(30)));
     let supplies = settings.power_supply.clone();
     job(&shell.events(), BATTERY, move || battery(&supplies));
     let query = [settings.powermode.clone(), "query".into()];
-    job(&shell.events(), QUERY, move || run::run(&query, None, Duration::from_secs(4)).map(|output| MODES.iter().position(|(_, name, _)| *name == output.stdout.trim())));
+    job(&shell.events(), QUERY, move || run::run(&query, None, Duration::from_secs(2)).map(|output| MODES.iter().position(|(_, name, _)| *name == output.stdout.trim())));
 
-    let mut tries = SLOW;
+    let (mut tries, mut late) = (SLOW, false);
     for event in &events {
         match event {
             Event::Shell(FromShell::Pick(pick)) if page.running.is_none() => {
-                let Some(mode) = MODES.iter().position(|(mode, ..)| *mode == pick.id).or(page.current().filter(|_| pick.id == CURRENT)) else { continue };
+                let Some(mode) = MODES.iter().position(|(mode, ..)| *mode == pick.id).filter(|_| page.asked.is_some()) else { continue };
                 page.running = Some(mode);
                 tries += 1;
                 let argv = [settings.powermode.clone(), MODES[mode].0.into()];
@@ -103,10 +100,12 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
                 shell.set(page.rows());
             }
             Event::Shell(FromShell::Closed(_)) if page.running.is_none() => return,
-            Event::Done(BATTERY, found) => { page.battery = take(found); shell.view(page.view()); }
+            // Busy only if the mode is late
+            Event::Done(BATTERY, found) => { page.battery = take(found); shell.view(View { busy: page.running.is_some() || late && page.asked.is_none(), ..page.view() }); }
+            Event::Done(LATE, _) => { late = true; if page.asked.is_none() { shell.view(page.view()); } }
             Event::Done(QUERY, answer) => {
                 page.asked = Some(take(answer));
-                shell.view(page.view());
+                shell.view(View { select: page.current().map(|mode| MODES[mode].0.into()), ..page.view() });
                 shell.set(page.rows());
             }
             Event::Done(RUN, ended) => {

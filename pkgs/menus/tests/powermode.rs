@@ -1,7 +1,7 @@
 #![cfg(feature = "powermode")]
 use menus::{common::test::{Answer, Fakes, Menu, fakes}, powermode::*};
 use std::{fs, time::Duration};
-use wayland_shell_protocol::{Reason, Row, State, ToShell, View, When};
+use wayland_shell_protocol::{Reason, Row, State, ToShell, View};
 
 fn start(fakes: &Fakes) -> Menu {
     let supplies = fakes.dir().join("supplies");
@@ -17,17 +17,20 @@ fn active(rows: &[Row]) -> Vec<&str> { rows.iter().filter(|r| r.state.contains(&
 fn runs(fakes: &Fakes) -> Vec<String> { fakes.calls("powermode").into_iter().map(|c| c.args.join(" ")).filter(|a| a != "query").collect() }
 
 #[test]
-fn the_tiles_are_there_before_the_mode_is_known() {
+fn the_tiles_come_with_the_mode_that_is_on() {
     let fakes = fakes();
     fakes.answer("powermode", "query", Answer { out: "balanced\n".into(), wait: 0.3, ..Default::default() });
     let mut menu = start(&fakes);
     let first = idle(&mut menu);
-    assert_eq!((first.placeholder.as_deref(), first.columns, first.select.as_deref()), (Some("Power Mode…"), 4, Some("current")));
-    let rows = menu.find("the tiles", |m| match m { ToShell::Rows(rows) => Some(rows), _ => None });
-    assert_eq!(rows.iter().map(|r| (r.title.as_str(), r.icon.as_ref().unwrap().name.as_deref().unwrap())).collect::<Vec<_>>(), [("Performance", "performance"), ("Auto", "balanced"), ("Light", "power-saver"), ("Very Light", "very-light")]);
-    assert!(rows.iter().all(|r| r.hint.is_none() && r.state.is_empty() && r.id != "current"));
+    assert_eq!((first.placeholder.as_deref(), first.columns, first.select.as_deref()), (Some("Power Mode…"), 4, None));
+    // Enter that early must not set a mode. The first tile would be selected if there were any
+    menu.pick("performance");
+    menu.until("that it takes longer", |m| match m { ToShell::Set(_) | ToShell::Rows(_) => panic!("tiles without the mode"), m => matches!(m, ToShell::View(view) if view.busy) });
+    let view = idle(&mut menu);
+    assert_eq!((view.select.as_deref(), view.other.is_none()), (Some("auto"), true));
     let rows = set(&mut menu);
-    assert_eq!((active(&rows), rows[1].id.as_str(), rows[1].hint.as_deref()), (vec!["Auto"], "current", Some("Active")));
+    assert_eq!(rows.iter().map(|r| (r.title.as_str(), r.icon.as_ref().unwrap().name.as_deref().unwrap())).collect::<Vec<_>>(), [("Performance", "performance"), ("Auto", "balanced"), ("Light", "power-saver"), ("Very Light", "very-light")]);
+    assert_eq!((active(&rows), rows[1].hint.as_deref()), (vec!["Auto"], Some("Active")));
     menu.end();
     assert!(runs(&fakes).is_empty());
 }
@@ -46,7 +49,7 @@ fn the_battery_is_in_the_field() {
 fn each_mode_is_set_by_its_own_word() {
     for (query, id, title, wanted) in [("balanced", "performance", "Auto", "performance"), ("performance", "auto", "Performance", "auto"), ("performance", "light", "Performance", "light"), ("performance", "very-light", "Performance", "very-light"),
         // The one that is on, once more
-        ("power-saver", "current", "Light", "light")] {
+        ("power-saver", "light", "Light", "light")] {
         let fakes = fakes();
         fakes.answer("powermode", "query", query);
         let mut menu = start(&fakes);
@@ -57,20 +60,6 @@ fn each_mode_is_set_by_its_own_word() {
         assert_eq!(runs(&fakes), [wanted]);
         assert!(fakes.calls("notify").is_empty());
     }
-}
-
-#[test]
-fn text_without_a_tile_says_so_and_does_nothing() {
-    let fakes = fakes();
-    fakes.answer("powermode", "query", "balanced");
-    let mut menu = start(&fakes);
-    let other = idle(&mut menu).other.unwrap();
-    assert_eq!((other.when, other.label.as_str()), (When::Nomatch, "No power mode with this name"));
-    set(&mut menu);
-    menu.act("", &other.id, "xyzß");
-    menu.act("", &other.id, "current");
-    menu.end();
-    assert!(runs(&fakes).is_empty());
 }
 
 #[test]

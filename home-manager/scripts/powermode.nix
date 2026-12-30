@@ -62,9 +62,9 @@ in {
         pkgs.jq
         pkgs.power-profiles-daemon
         pkgs.procps
+        pkgs.systemd
       ]
-      ++ lib.optionals (host.windowManager == "hyprland") [pkgs.hyprland]
-      ++ lib.optionals hasAssistantServices [pkgs.systemd];
+      ++ lib.optionals (host.windowManager == "hyprland") [pkgs.hyprland];
     text =
       # bash
       ''
@@ -138,9 +138,18 @@ in {
           :
         }
 
+        # powerprofilesctl is a Python program that takes 0.1 s, and the menu has no tiles until then
+        active_profile() {
+          local answer
+          answer=$(busctl --system get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile) || return 1
+          # s "balanced"
+          answer=''${answer#s \"}
+          echo "''${answer%\"}"
+        }
+
         current_mode() {
           local ppd
-          ppd=''${1:-$(powerprofilesctl get 2>/dev/null || echo "balanced")}
+          ppd=''${1:-$(active_profile 2>/dev/null || echo "balanced")}
           if [ "$ppd" = "power-saver" ] && [ -e "$STATE_FILE" ]; then
             echo "very-light"
           else
@@ -274,7 +283,7 @@ in {
           ;;
         query)
           # Not "balanced" if the daemon does not answer
-          profile=$(powerprofilesctl get) || exit 1
+          profile=$(active_profile) || exit 1
           current_mode "$profile"
           ;;
         waybar)
