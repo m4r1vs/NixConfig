@@ -14,6 +14,7 @@ in {
 
   configured = {
     laptop.enable = true;
+    networking.connectivityCheck.enable = true;
     nixCache.enable = true;
     desktop = {
       enable = true;

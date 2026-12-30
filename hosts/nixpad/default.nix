@@ -6,6 +6,7 @@
 
   configured = {
     laptop.enable = true;
+    networking.connectivityCheck.enable = true;
     desktop = {
       enable = true;
       windowManagers = {

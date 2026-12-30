@@ -9,6 +9,7 @@
   ];
 
   configured = {
+    networking.connectivityCheck.enable = true;
     nixCache.enable = true;
     nvidia.enable = true;
     razer.enable = true;
