@@ -14,6 +14,7 @@ in {
         powermode = "${scripts.powermode}";
         # The battery, for the search field
         power_supply = "/sys/class/power_supply";
+        battery_state = "${config.xdg.stateHome}/powermode/battery.json";
       }
       // {
         view = {

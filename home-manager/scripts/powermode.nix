@@ -53,6 +53,223 @@
     ++ ["60 Hz" "visuals off"]
     ++ lib.optional hasHeyComputer "${hcCopy.ai} paused"
   );
+  batterySampler =
+    pkgs.writers.writePython3 "powermode-battery-sample" {
+      flakeIgnore = ["E501" "W503"];
+    } ''
+      import fcntl
+      import json
+      import os
+      import sys
+      import time
+
+      MODE_MAP = {
+          "performance": "performance",
+          "auto": "auto",
+          "balanced": "auto",
+          "light": "light",
+          "power-saver": "light",
+          "very-light": "very-light",
+      }
+      MAX_AGE_SECS = 4 * 3600
+      MAX_SAMPLES = 48
+      SEGMENT_GAP_SECS = 25 * 60
+      MIN_DT_SECS = 60
+      MAX_DT_SECS = 1800
+      MIN_RATE = 0.2
+      MAX_RATE = 100.0
+      EWMA_HORIZON_SECS = 7200.0
+
+
+      def read_text(path):
+          try:
+              with open(path, "r", encoding="utf-8") as handle:
+                  return handle.read().strip()
+          except OSError:
+              return None
+
+
+      def read_float(path):
+          raw = read_text(path)
+          if raw is None:
+              return None
+          try:
+              return float(raw)
+          except ValueError:
+              return None
+
+
+      def read_battery(sysfs):
+          try:
+              entries = sorted(os.listdir(sysfs))
+          except OSError:
+              return None
+          for name in entries:
+              if not name.startswith("BAT"):
+                  continue
+              base = os.path.join(sysfs, name)
+              cap = read_float(os.path.join(base, "capacity"))
+              if cap is None:
+                  continue
+              pct = max(0.0, min(100.0, cap))
+              for now_name, full_name in (("energy_now", "energy_full"), ("charge_now", "charge_full")):
+                  now_val = read_float(os.path.join(base, now_name))
+                  full_val = read_float(os.path.join(base, full_name))
+                  if now_val is not None and full_val is not None and full_val > 0 and (now_val > 0 or cap == 0):
+                      precise = max(0.0, min(100.0, 100.0 * now_val / full_val))
+                      if abs(precise - pct) <= 5.0:
+                          pct = round(precise, 2)
+                      break
+              status = read_text(os.path.join(base, "status")) or ""
+              charging = status != "Discharging"
+              return pct, charging
+          return None
+
+
+      def load_state(path):
+          try:
+              with open(path, "r", encoding="utf-8") as handle:
+                  data = json.load(handle)
+              if not isinstance(data, dict):
+                  return {"samples": [], "modes": {}}
+              samples = data.get("samples")
+              modes = data.get("modes")
+              return {
+                  "samples": samples if isinstance(samples, list) else [],
+                  "modes": modes if isinstance(modes, dict) else {},
+              }
+          except (OSError, ValueError):
+              return {"samples": [], "modes": {}}
+
+
+      def write_atomic(path, data):
+          parent = os.path.dirname(path)
+          if parent:
+              os.makedirs(parent, mode=0o700, exist_ok=True)
+              try:
+                  os.chmod(parent, 0o700)
+              except OSError:
+                  pass
+          tmp = f"{path}.{os.getpid()}.new"
+          payload = json.dumps(data, separators=(",", ":")).encode("utf-8")
+          fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          try:
+              os.write(fd, payload)
+              os.fsync(fd)
+          finally:
+              os.close(fd)
+          os.replace(tmp, path)
+
+
+      def main():
+          if len(sys.argv) < 2:
+              return
+          mode = MODE_MAP.get(sys.argv[1].strip())
+          if not mode:
+              return
+          sysfs = os.environ.get("POWERMODE_SYSFS") or "/sys/class/power_supply"
+          reading = read_battery(sysfs)
+          if reading is None:
+              return
+          pct, charging = reading
+
+          state_path = os.environ.get("POWERMODE_BATTERY_STATE")
+          if not state_path:
+              state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+              state_path = os.path.join(state_home, "powermode", "battery.json")
+
+          parent = os.path.dirname(state_path)
+          if parent:
+              os.makedirs(parent, mode=0o700, exist_ok=True)
+              try:
+                  os.chmod(parent, 0o700)
+              except OSError:
+                  pass
+
+          now_env = os.environ.get("POWERMODE_NOW")
+          ts = int(now_env) if now_env and now_env.lstrip("-").isdigit() else int(time.time())
+
+          lock_path = f"{state_path}.lock"
+          lock_fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+          try:
+              fcntl.flock(lock_fd, fcntl.LOCK_EX)
+              state = load_state(state_path)
+              samples = [
+                  s for s in state["samples"]
+                  if isinstance(s, dict)
+                  and isinstance(s.get("ts"), int)
+                  and isinstance(s.get("pct"), (int, float))
+                  and isinstance(s.get("mode"), str)
+                  and isinstance(s.get("charging"), bool)
+              ]
+              modes = state["modes"]
+
+              if samples:
+                  prev = samples[-1]
+                  prev_mode = MODE_MAP.get(prev["mode"], prev["mode"])
+                  dt = ts - prev["ts"]
+                  dpct = float(prev["pct"]) - pct
+                  if (
+                      not prev["charging"]
+                      and not charging
+                      and prev_mode == mode
+                      and MIN_DT_SECS <= dt <= MAX_DT_SECS
+                      and dpct > 0.0
+                  ):
+                      rate = dpct * 3600.0 / dt
+                      if MIN_RATE <= rate <= MAX_RATE:
+                          cur = modes.get(mode)
+                          if (
+                              isinstance(cur, dict)
+                              and isinstance(cur.get("pct_per_hour"), (int, float))
+                              and isinstance(cur.get("observed_secs"), int)
+                              and cur["observed_secs"] > 0
+                          ):
+                              old_secs = cur["observed_secs"]
+                              old_rate = float(cur["pct_per_hour"])
+                              alpha = dt / min(float(old_secs + dt), EWMA_HORIZON_SECS)
+                              new_rate = old_rate * (1.0 - alpha) + rate * alpha
+                              modes[mode] = {
+                                  "pct_per_hour": round(new_rate, 4),
+                                  "observed_secs": old_secs + dt,
+                              }
+                          else:
+                              modes[mode] = {
+                                  "pct_per_hour": round(rate, 4),
+                                  "observed_secs": dt,
+                              }
+
+              entry = {"ts": ts, "pct": pct, "mode": mode, "charging": charging}
+              if charging:
+                  samples = [entry]
+              else:
+                  if (
+                      not samples
+                      or samples[-1]["charging"]
+                      or ts < samples[-1]["ts"]
+                      or (ts - samples[-1]["ts"]) > SEGMENT_GAP_SECS
+                  ):
+                      samples = [entry]
+                  elif (
+                      (ts - samples[-1]["ts"]) < 5
+                      and MODE_MAP.get(samples[-1]["mode"], samples[-1]["mode"]) == mode
+                      and float(samples[-1]["pct"]) == pct
+                  ):
+                      samples[-1] = entry
+                  else:
+                      samples.append(entry)
+                  cutoff = ts - MAX_AGE_SECS
+                  samples = [s for s in samples if not s["charging"] and s["ts"] >= cutoff][-MAX_SAMPLES:]
+
+              write_atomic(state_path, {"samples": samples, "modes": modes})
+          finally:
+              fcntl.flock(lock_fd, fcntl.LOCK_UN)
+              os.close(lock_fd)
+
+
+      if __name__ == "__main__":
+          main()
+    '';
 in {
   powermode = helpers.mkScript {
     name = "powermode";
@@ -231,6 +448,11 @@ in {
           ${scripts.nixos-notify} -u low "$@" || true
         }
 
+        # Best-effort non-blocking battery drain sample hook so mode transition timestamps are captured cleanly
+        sample_battery() {
+          "${batterySampler}" "$1" </dev/null >/dev/null 2>&1 &
+        }
+
         case "''${1-}" in
         performance)
           rm -f "$STATE_FILE"
@@ -239,6 +461,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
+          sample_battery performance
           notify_mode -n nix-mascot-turbo -e -h string:synchronous:powermode-changed "Power Mode: Performance" "Max performance enabled"
           ;;
         auto)
@@ -248,6 +471,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
+          sample_battery auto
           notify_mode -e -h string:synchronous:powermode-changed "Power Mode: Auto" "Balanced power and performance"
           ;;
         light)
@@ -257,6 +481,7 @@ in {
           apply_hyprland full
           resume_assistant_services
           refresh_waybar
+          sample_battery light
           notify_mode -n nix-mascot-power-saving -e -h string:synchronous:powermode-changed "Power Mode: Light" "Power saving enabled"
           ;;
         very-light)
@@ -265,8 +490,14 @@ in {
           apply_cpufreq cap
           apply_hyprland very-light
           refresh_waybar
+          sample_battery very-light
           notify_mode -n nix-mascot-power-saving -e -h string:synchronous:powermode-changed "Power Mode: Very Light" "Maximum power saving (${veryLightDetails})"
           pause_assistant_services
+          ;;
+        sample)
+          profile=$(active_profile) || exit 0
+          mode=$(current_mode "$profile")
+          "${batterySampler}" "$mode"
           ;;
         apply)
           if [ "$(current_mode)" = "very-light" ]; then
@@ -294,7 +525,7 @@ in {
           fi
           ;;
         *)
-          echo "Usage: powermode [--quiet] {performance|auto|light|very-light|apply|query|waybar}"
+          echo "Usage: powermode [--quiet] {performance|auto|light|very-light|apply|query|sample|waybar}"
           echo "Current mode: $(current_mode)"
           exit 1
           ;;
