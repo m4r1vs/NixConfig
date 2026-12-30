@@ -20,6 +20,7 @@ in {
           columns = 2;
           input = "query";
           sort = "none";
+          follow = true;
           placeholder = "Preset, Kelvin or %…";
           icon.name = "evening";
         };
