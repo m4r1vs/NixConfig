@@ -1,7 +1,7 @@
 //! An Obsidian note prepared for the shell's shared editorial Markdown renderer (`markdown-reformed`
-//! with `ParseOptions::notes()`): frontmatter becomes `Preview.facts`, `%%` comments and a duplicate
-//! title H1 are stripped, while callouts, highlights, tags, and wikilinks stay intact for native
-//! rendering. Local images are strictly allowlisted inside the canonicalized vault root.
+//! with `ParseOptions::notes()`): YAML frontmatter, `%%` comments, and a duplicate title H1 are
+//! stripped, while callouts, highlights, tags, and wikilinks stay intact for native rendering.
+//! Local images are strictly allowlisted inside the canonicalized vault root.
 use super::prelude::*;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -50,56 +50,22 @@ pub fn ago(seconds: u64) -> String {
     format!("{count} {unit} ago")
 }
 
-/// The frontmatter properties at the top, and the body after them. Only simple properties are kept.
-pub fn properties(text: &str) -> (Vec<(String, String)>, &str) {
+/// The note body after any leading YAML frontmatter (`---` … `---`).
+pub fn strip_frontmatter(text: &str) -> &str {
     let Some(rest) = text
         .strip_prefix("---\n")
         .or_else(|| text.strip_prefix("---\r\n"))
     else {
-        return (vec![], text);
+        return text;
     };
     let mut offset = 0;
-    let mut found = None;
     for line in rest.split_inclusive('\n') {
         if line.trim_end_matches(['\r', '\n']) == "---" {
-            found = Some((&rest[..offset], &rest[offset + line.len()..]));
-            break;
+            return &rest[offset + line.len()..];
         }
         offset += line.len();
     }
-    let Some((top, body)) = found else {
-        return (vec![], text);
-    };
-    let mut all: Vec<(String, String)> = vec![];
-    for line in top.lines() {
-        let line = line.trim_end_matches('\r');
-        if let Some(value) = line.trim_start().strip_prefix("- ") {
-            if let Some((_, last)) = all.last_mut() {
-                if !last.is_empty() {
-                    last.push_str(", ");
-                }
-                last.push_str(value.trim().trim_matches(['"', '\'']));
-            }
-        } else if let Some((name, value)) = line
-            .split_once(':')
-            .filter(|(name, _)| !name.starts_with(' '))
-        {
-            all.push((
-                name.trim().into(),
-                value
-                    .trim()
-                    .trim_matches(['[', ']', '"', '\''])
-                    .trim()
-                    .into(),
-            ));
-        }
-    }
-    all.retain(|(name, value)| {
-        !value.is_empty()
-            && value.chars().count() < 60
-            && !matches!(name.as_str(), "cssclass" | "cssclasses" | "aliases" | "id")
-    });
-    (all, body)
+    text
 }
 
 /// `[[a|b]]` is `b`, `[[folder/a]]` is `a`
@@ -673,32 +639,9 @@ impl Vault {
                 }
             },
         };
-        let (props, rest) = properties(text);
+        let rest = strip_frontmatter(text);
         let (body, images) = self.prepare(folder, name, rest);
-        let mut facts: Vec<Fact> = props
-            .into_iter()
-            .take(5)
-            .map(|(name, value)| {
-                if name == "tags" {
-                    Fact {
-                        value: value
-                            .split([',', ' '])
-                            .map(str::trim)
-                            .filter(|tag| !tag.is_empty())
-                            .map(|tag| format!("#{}", tag.trim_start_matches('#')))
-                            .collect::<Vec<_>>()
-                            .join(" "),
-                        ..Default::default()
-                    }
-                } else {
-                    Fact {
-                        label: Some(name),
-                        value,
-                        ..Default::default()
-                    }
-                }
-            })
-            .collect();
+        let mut facts = Vec::new();
         let (open, done) = count_tasks(&body);
         if open + done > 0 {
             facts.push(Fact {
@@ -744,17 +687,21 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     #[test]
-    fn properties_of_a_note() {
-        let (all, rest) = properties("---\ntags: [a, b]\nempty:\nlist:\n  - x\n  - y\n---\n# T\n");
+    fn strips_yaml_frontmatter() {
         assert_eq!(
-            all,
-            [
-                ("tags".into(), "a, b".into()),
-                ("list".into(), "x, y".into())
-            ]
+            strip_frontmatter("---\ntags: [a, b]\nempty:\nlist:\n  - x\n  - y\n---\n# T\n"),
+            "# T\n"
         );
-        assert_eq!(rest, "# T\n");
-        assert_eq!(properties("---\nno end"), (vec![], "---\nno end"));
+        assert_eq!(
+            strip_frontmatter("---\r\njournal: Journal\r\n---\r\nBody\r\n"),
+            "Body\r\n"
+        );
+        assert_eq!(strip_frontmatter("---\ntags: [a]\n---"), "");
+        assert_eq!(strip_frontmatter("---\nno end"), "---\nno end");
+        assert_eq!(
+            strip_frontmatter("# Plain\n---\nBody"),
+            "# Plain\n---\nBody"
+        );
     }
 
     #[test]
@@ -937,6 +884,22 @@ See ==fast path== and ![[chart.png]]
         assert_eq!(vault.canon_root, fs::canonicalize(&root).ok());
 
         let from_disk = vault.preview("Work/Plan", vec!["fast".into()]);
+        assert_eq!(
+            from_disk
+                .facts
+                .iter()
+                .map(|fact| fact.value.as_str())
+                .collect::<Vec<_>>(),
+            ["1 of 2 done"]
+        );
+        assert!(
+            from_disk
+                .text
+                .as_deref()
+                .is_some_and(|body| !body.contains("tags:") && !body.contains("status:")),
+            "{:?}",
+            from_disk.text
+        );
         let from_ram =
             vault.preview_with_text("Work/Plan", vec!["fast".into()], Some(raw), Some(mtime));
         assert_eq!(from_ram, from_disk);

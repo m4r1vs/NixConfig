@@ -310,13 +310,15 @@ fn recent_groups_search_inside_and_editorial_markdown_preview() {
     assert!(body.contains("#loaf"), "{body}");
     assert!(body.contains("[[Starter]]"), "{body}");
     assert!(!body.contains("# Bread"), "{body}");
+    assert!(!body.contains("tags:"), "{body}");
+    assert!(!body.contains("baking"), "{body}");
     assert_eq!(
         preview
             .facts
             .iter()
             .map(|fact| fact.value.as_str())
             .collect::<Vec<_>>(),
-        ["#baking", "1 of 1 done"]
+        ["1 of 1 done"]
     );
     assert_eq!(
         preview.images.get("crumb.png"),
@@ -367,5 +369,122 @@ fn rapid_select_uses_ram_cache_without_re_reading_disk() {
         "{:?}",
         preview.text
     );
+    menu.end();
+}
+
+#[test]
+fn today_journal_pinned_first_and_other_journals_hidden_until_searched() {
+    let fakes = fakes();
+    let today = menus::common::time::today();
+    let today_id = format!("Journal/{today}");
+    let today_file = format!("{today_id}.md");
+    let dir = vault(
+        &fakes,
+        &[
+            "Recent.md",
+            "Journal Notes.md",
+            today_file.as_str(),
+            "Journal/2025-01-01.md",
+            "Journal/Archive/2024-12-31.md",
+        ],
+    );
+
+    let now = SystemTime::now();
+    let ago = |secs: u64| now - Duration::from_secs(secs);
+    for (rel, body, when) in [
+        ("Recent.md", "# Recent\nFresh note", now),
+        (
+            "Journal/2025-01-01.md",
+            "---\njournal: Journal\njournal-date: 2025-01-01\n---\nRemember dentist appointment",
+            ago(10),
+        ),
+        ("Journal/Archive/2024-12-31.md", "Old year archive", ago(60)),
+        (
+            "Journal Notes.md",
+            "Non-journal root note",
+            ago(2 * 86_400 + 60),
+        ),
+        (
+            today_file.as_str(),
+            &format!("---\njournal: Journal\njournal-date: {today}\n---\n# Gedanken\nHello today"),
+            ago(5 * 86_400 + 60),
+        ),
+    ] {
+        let path = dir.join(rel);
+        fs::write(&path, body).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+
+    let mut menu = start(&fakes);
+    let default_rows = rows(&mut menu);
+    assert_eq!(
+        default_rows
+            .iter()
+            .map(|r| (
+                r.id.as_str(),
+                r.title.as_str(),
+                r.subtitle.as_deref(),
+                r.section.as_deref()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                today_id.as_str(),
+                today.as_str(),
+                Some("Journal"),
+                Some("Today"),
+            ),
+            ("Recent", "Recent", None, Some("Last 24 Hours")),
+            ("Journal Notes", "Journal Notes", None, Some("Last 7 Days"),),
+        ]
+    );
+
+    // Frontmatter info is omitted from previews (neither facts nor raw YAML)
+    menu.select(&today_id);
+    let preview = menu.find("today journal preview", |m| match m {
+        ToShell::Preview(preview) if preview.id == today_id => Some(*preview),
+        _ => None,
+    });
+    assert!(preview.facts.is_empty(), "{:?}", preview.facts);
+    let body = preview.text.as_deref().unwrap();
+    assert!(body.contains("Hello today"), "{body}");
+    assert!(!body.contains("journal-date"), "{body}");
+    assert!(!body.contains("---"), "{body}");
+
+    // Searching by filename finds other journal entries
+    menu.query("2025-01-01");
+    let by_date = rows(&mut menu);
+    assert_eq!(
+        by_date.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["Journal/2025-01-01"]
+    );
+
+    // Searching by body text finds other journal entries too
+    menu.query("dentist");
+    let mut by_text = rows(&mut menu);
+    if by_text.is_empty() {
+        by_text = rows(&mut menu);
+    }
+    assert_eq!(
+        by_text
+            .iter()
+            .map(|r| (r.id.as_str(), r.section.as_deref()))
+            .collect::<Vec<_>>(),
+        [("Journal/2025-01-01", Some("In the Text"))]
+    );
+
+    // Clearing the query returns to the default view with today's journal pinned first
+    menu.query("");
+    let restored = rows(&mut menu);
+    assert_eq!(
+        restored.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        [today_id.as_str(), "Recent", "Journal Notes"]
+    );
+
     menu.end();
 }

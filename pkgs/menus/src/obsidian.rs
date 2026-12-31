@@ -1,10 +1,11 @@
-//! Notes of the Obsidian vault: last edited first, searchable by name/folder and inside their
-//! text, with an editorial Markdown preview beside the list.
+//! Notes of the Obsidian vault: today's journal pinned first, other journal entries hidden until
+//! searched, last edited first otherwise, searchable by name/folder and inside their text, with
+//! an editorial Markdown preview beside the list.
 use crate::common::{
     note::{self, Vault},
     notify,
     prelude::*,
-    text,
+    text, time,
 };
 use std::{
     collections::HashMap,
@@ -33,6 +34,66 @@ const SLOW: u64 = 2;
 const TEXTS: u64 = 3;
 /// Rows for a query. Nobody looks further, and they are sent for each key
 const MOST: usize = 200;
+/// Daily journal folder in the vault (`Journal/YYYY-MM-DD`)
+const JOURNAL_PREFIX: &str = "Journal/";
+
+fn journal_entry(date: &str) -> String {
+    format!("{JOURNAL_PREFIX}{date}")
+}
+
+fn is_journal(path: &str) -> bool {
+    path.starts_with(JOURNAL_PREFIX)
+}
+
+/// Matching notes for a query, and how many matched by name/path.
+/// On an empty query, today's journal entry is pinned first (if present) and all other `Journal/`
+/// entries are excluded; any non-empty query searches the entire vault including journal entries.
+fn match_notes<'a>(
+    all: &'a [(String, Option<SystemTime>)],
+    today_journal: &str,
+    texts: Option<&Texts>,
+    text: &str,
+) -> (Vec<&'a String>, usize) {
+    let words = Notes::words(text);
+    if words.is_empty() {
+        let mut found = Vec::with_capacity(all.len());
+        if let Some((today, _)) = all.iter().find(|(path, _)| path == today_journal) {
+            found.push(today);
+        }
+        found.extend(
+            all.iter()
+                .map(|(path, _)| path)
+                .filter(|path| !is_journal(path)),
+        );
+        let count = found.len();
+        return (found, count);
+    }
+    let mut found: Vec<_> = all
+        .iter()
+        .filter_map(|(path, _)| Some((rank(path, &words)?, path)))
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    let mut found: Vec<_> = found.into_iter().map(|(_, path)| path).take(MOST).collect();
+    let named = found.len();
+    // Two letters are in every note
+    if let Some(texts) = texts.filter(|_| text.trim().chars().count() > 2) {
+        let whole = words.join(" ");
+        let mut inside: Vec<_> = all
+            .iter()
+            .map(|(path, _)| path)
+            .filter(|path| {
+                texts.get(*path).is_some_and(|(_, lower)| {
+                    words.iter().all(|word| lower.contains(word.as_str()))
+                        && rank(path, &words).is_none()
+                })
+            })
+            .collect();
+        // The words as they were typed first
+        inside.sort_by_key(|path| !texts[*path].1.contains(&whole));
+        found.extend(inside.into_iter().take(MOST - named));
+    }
+    (found, named)
+}
 
 /// All notes by their path in the vault, without `.md`, and in-vault pictures by filename.
 /// Nothing in hidden folders, and symlinked folders are not followed.
@@ -138,7 +199,7 @@ fn texts(vault: &Path, notes: &[String]) -> Texts {
 
 /// The line with the most of the words, around the first of them there
 fn excerpt(text: &str, words: &[String]) -> Option<String> {
-    let (_, body) = note::properties(text);
+    let body = note::strip_frontmatter(text);
     let pick = |source: &str| {
         let mut best: Option<(usize, usize, String)> = None;
         for line in source.lines() {
@@ -307,6 +368,8 @@ struct Notes {
     all: Vec<(String, Option<SystemTime>)>,
     /// Fast mtime lookup by note path so previews avoid redundant `fs::metadata` syscalls
     edited: HashMap<String, SystemTime>,
+    /// Note ID for today's daily journal entry (`Journal/YYYY-MM-DD`)
+    today_journal: String,
     texts: Option<Arc<Texts>>,
     /// What is typed, and the rows for it by their names
     text: String,
@@ -327,63 +390,29 @@ impl Notes {
             .collect()
     }
 
+    fn is_today_journal(&self, path: &str) -> bool {
+        path == self.today_journal
+    }
+
     /// Matching notes for a query, and how many matched by name/path
     fn matching(&self, text: &str) -> (Vec<&String>, usize) {
-        let words = Self::words(text);
-        if words.is_empty() {
-            return (
-                self.all.iter().map(|(path, _)| path).collect(),
-                self.all.len(),
-            );
-        }
-        let mut found: Vec<_> = self
-            .all
-            .iter()
-            .filter_map(|(path, _)| Some((rank(path, &words)?, path)))
-            .collect();
-        found.sort_by_key(|(rank, _)| *rank);
-        let mut found: Vec<_> = found.into_iter().map(|(_, path)| path).take(MOST).collect();
-        let named = found.len();
-        // Two letters are in every note
-        if let Some(texts) = self
-            .texts
-            .as_ref()
-            .filter(|_| text.trim().chars().count() > 2)
-        {
-            let whole = words.join(" ");
-            let mut inside: Vec<_> = self
-                .all
-                .iter()
-                .map(|(path, _)| path)
-                .filter(|path| {
-                    texts.get(*path).is_some_and(|(_, lower)| {
-                        words.iter().all(|word| lower.contains(word.as_str()))
-                            && rank(path, &words).is_none()
-                    })
-                })
-                .collect();
-            // The words as they were typed first
-            inside.sort_by_key(|path| !texts[*path].1.contains(&whole));
-            found.extend(inside.into_iter().take(MOST - named));
-        }
-        (found, named)
+        match_notes(&self.all, &self.today_journal, self.texts.as_deref(), text)
     }
 
     fn rows(&mut self) {
         let (now, words) = (SystemTime::now(), Self::words(&self.text));
         let (found, named) = self.matching(&self.text);
-        let edited: HashMap<&String, Option<SystemTime>> = if words.is_empty() {
-            self.all.iter().map(|(path, at)| (path, *at)).collect()
-        } else {
-            HashMap::new()
-        };
         let rows: Vec<Row> = found
             .iter()
             .enumerate()
             .map(|(n, path)| {
                 let mut row = row(path.to_string());
-                if let Some(at) = edited.get(path) {
-                    row.section = Some(age(*at, now).into());
+                if words.is_empty() {
+                    row.section = Some(if self.is_today_journal(path) {
+                        "Today".into()
+                    } else {
+                        age(self.edited.get(path.as_str()).copied(), now).into()
+                    });
                 }
                 if n >= named {
                     row.section = Some("In the Text".into());
@@ -521,6 +550,7 @@ pub fn run(shell: Shell, events: Receiver<Event>, settings: Settings, _args: Vec
         vault: Arc::new(Vault::new(settings.vault.clone(), HashMap::new())),
         all: vec![],
         edited: HashMap::new(),
+        today_journal: journal_entry(&time::today()),
         texts: None,
         text: String::new(),
         rows: vec![],
@@ -820,5 +850,71 @@ mod tests {
         assert_eq!(age(days(14), now), "Last 30 Days");
         assert_eq!(age(days(60), now), "Earlier");
         assert_eq!(age(None, now), "Earlier");
+    }
+
+    #[test]
+    fn default_view_pins_today_journal_and_hides_other_journals() {
+        let now = SystemTime::now();
+        let entries = |paths: &[&str]| -> Vec<(String, Option<SystemTime>)> {
+            paths
+                .iter()
+                .map(|p| ((*p).to_string(), Some(now)))
+                .collect()
+        };
+        let mut texts = HashMap::new();
+        texts.insert(
+            "Journal/2026-04-19".to_string(),
+            (
+                "Remember dentist appointment".to_string(),
+                "remember dentist appointment".to_string(),
+            ),
+        );
+        let today = journal_entry("2026-04-20");
+
+        // Today's journal is older than Recent and yesterday's journal, yet pinned first
+        let all = entries(&[
+            "Recent",
+            "Journal/2026-04-19",
+            "Journal Notes",
+            "Journal/2026-04-20",
+            "Journal/Archive/2025-12-31",
+            "Work/Journal",
+        ]);
+        let (default_rows, named) = match_notes(&all, &today, Some(&texts), "");
+        assert_eq!(
+            default_rows,
+            vec![
+                &"Journal/2026-04-20".to_string(),
+                &"Recent".to_string(),
+                &"Journal Notes".to_string(),
+                &"Work/Journal".to_string(),
+            ]
+        );
+        assert_eq!(named, 4);
+        assert_eq!(
+            match_notes(&all, &today, Some(&texts), "   ").0,
+            default_rows
+        );
+
+        // Searching finds hidden journal entries by name and inside text
+        let (by_date, _) = match_notes(&all, &today, Some(&texts), "2026-04-19");
+        assert_eq!(by_date, vec![&"Journal/2026-04-19".to_string()]);
+        let (by_text, named_text) = match_notes(&all, &today, Some(&texts), "dentist");
+        assert_eq!(by_text, vec![&"Journal/2026-04-19".to_string()]);
+        assert_eq!(named_text, 0);
+
+        // When today's journal is already the most recent file, it is not duplicated
+        let already_first = entries(&["Journal/2026-04-20", "Recent"]);
+        assert_eq!(
+            match_notes(&already_first, &today, None, "").0,
+            vec![&"Journal/2026-04-20".to_string(), &"Recent".to_string()]
+        );
+
+        // When today's journal does not exist, all other journal entries are still excluded
+        let no_today = entries(&["Journal/2026-04-19", "Recent", "Journal/2026-04-18"]);
+        assert_eq!(
+            match_notes(&no_today, &today, None, "").0,
+            vec![&"Recent".to_string()]
+        );
     }
 }
