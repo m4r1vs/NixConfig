@@ -27,6 +27,7 @@ Per-site options (`sites.<name>.*`):
 | `binary` | `singleLineStr` | `<name>` | Executable name under `/nix/var/nix/profiles/sites/<name>/bin/`. |
 | `user` | `nullOr singleLineStr` | `null` | Static Linux user/group to run as. Uses `DynamicUser = true` when `null`. Set this for stateful apps needing PostgreSQL peer auth. |
 | `environment` | `attrsOf str` | `{}` | Extra environment variables merged with the defaults below. |
+| `environmentFiles` | `listOf path` | `[]` | Files with secret environment variables (agenix paths). Add the `.age` file to the unit's `restartTriggers`, see `hosts/nixner/stremio-watchlist.nix`. |
 | `after` | `listOf singleLineStr` | `[]` | Additional systemd units to start after (e.g. `["postgresql.service"]`). |
 | `requires` | `listOf singleLineStr` | `[]` | Additional systemd units required by the site (e.g. `["postgresql.service"]`). |
 | `timeoutStopSec` | `singleLineStr` | `"10s"` | Maximum time systemd waits for graceful `SIGTERM` shutdown before `SIGKILL`. |

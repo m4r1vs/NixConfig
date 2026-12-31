@@ -5,10 +5,14 @@
 }: let
   gcsBucket = "nixner-postgres-backups";
 
+  # One database per app, owned by the system user of the same name (peer auth).
+  databases = ["terratracker" "watchlist"];
+
   uploadToGcs = pkgs.writeShellScript "postgresql-backup-upload-gcs" ''
     set -euo pipefail
-    backup_file="/var/backup/postgresql/terratracker.sql.zstd"
-    object_name="terratracker/terratracker-$(${pkgs.coreutils}/bin/date -u +%Y-%m-%dT%H%M%SZ).sql.zstd"
+    db="$1"
+    backup_file="/var/backup/postgresql/$db.sql.zstd"
+    object_name="$db/$db-$(${pkgs.coreutils}/bin/date -u +%Y-%m-%dT%H%M%SZ).sql.zstd"
     token=$(${pkgs.curl}/bin/curl -fsS -H "Metadata-Flavor: Google" \
       "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" \
       | ${pkgs.jq}/bin/jq -r .access_token)
@@ -20,24 +24,24 @@
       >/dev/null
   '';
 in {
-  users.groups.terratracker = {};
-  users.users.terratracker = {
+  users.groups = lib.genAttrs databases (_: {});
+  users.users = lib.genAttrs databases (name: {
     isSystemUser = true;
-    group = "terratracker";
-  };
+    group = name;
+  });
 
   services.postgresql = {
     enable = true;
     # Pinned explicitly so nixpkgs bumps never trigger an unexpected major upgrade.
     package = pkgs.postgresql_18;
     enableTCPIP = false;
-    ensureDatabases = ["terratracker"];
-    ensureUsers = [
-      {
-        name = "terratracker";
+    ensureDatabases = databases;
+    ensureUsers =
+      map (name: {
+        inherit name;
         ensureDBOwnership = true;
-      }
-    ];
+      })
+      databases;
     settings = {
       # NixOS's enableTCPIP = false defaults listen_addresses to "localhost"; force "" for Unix-socket-only.
       listen_addresses = lib.mkForce "";
@@ -56,12 +60,14 @@ in {
 
   services.postgresqlBackup = {
     enable = true;
-    databases = ["terratracker"];
+    inherit databases;
     startAt = "*-*-* 03:30:00";
     compression = "zstd";
   };
 
-  systemd.services.postgresqlBackup-terratracker.serviceConfig.ExecStartPost = [
-    uploadToGcs
-  ];
+  systemd.services = lib.listToAttrs (map (db: {
+      name = "postgresqlBackup-${db}";
+      value.serviceConfig.ExecStartPost = ["${uploadToGcs} ${db}"];
+    })
+    databases);
 }

@@ -571,6 +571,8 @@ with lib; let
         - `site-homepage.service` — `marius.niveri.dev` (redirects `niveri.dev`, `niveri.de`, `marius.niveri.de`)
         - `site-josis-art.service` — `josis.art` (redirect `www.josis.art`)
         - `site-terratracker.service` — `terratracker.niveri.dev` (PostgreSQL 18 DB `terratracker`, user `terratracker`)
+        - `site-ccc-stremio.service` — `ccc-stremio.niveri.dev` (GitHub Actions)
+        - `site-stremio-watchlist.service` — `watchlist.niveri.dev` (GitHub Actions, PostgreSQL 18 DB `watchlist`, user `watchlist`)
     - **Core services:** `nginx.service` (ACME TLS + Brotli), `bind.service` (authoritative IPv4 DNS for `niveri.dev`, `niveri.de`, `josis.art` with Hurricane Electric secondaries `ns2-5.he.net`), `postgresql.service` (pinned PostgreSQL 18, Unix socket only `/run/postgresql`, nightly `03:30` zstd backup `postgresqlBackup-terratracker.service` → `gs://nixner-postgres-backups/`), `niks3.service` (private Nix cache `nix-cache.niveri.dev`), `couchdb.service` (Obsidian vault sync `livesync.niveri.dev`), `fail2ban.service`, `sshd.service`.
     - **Off-host GCP alerting:** `nixner-health-check.timer` (every 2m), `boot-rollback-check.service`, and `gcp-log-event` emit to Cloud Logging `projects/nixner/logs/nixner-alerts`. Full runbooks live in `${host.flakePath}/nixos-modules/server/docs/{DEPLOYMENT,NIX-CACHE,BUN-APPS,POSTGRES,LIVESYNC,ALERTING}.md` and `${host.flakePath}/hosts/nixner/`.
 
@@ -582,7 +584,7 @@ with lib; let
     nixner-ctl status [--json]                                  # uptime, kernel/reboot drift, RAM, disk, failed/core units, comin summary
     nixner-ctl comin [-n 40] [--json]                           # comin status + recent comin journal logs (great for deploy/build alerts)
     nixner-ctl logs <unit> [-n 60] [--since "1 hour ago"] [-p warning]
-    nixner-ctl sites [--json]                                   # site-{homepage,josis-art,terratracker} status, store targets, sockets
+    nixner-ctl sites [--json]                                   # site-{homepage,josis-art,terratracker,ccc-stremio,stremio-watchlist} status, store targets, sockets
     nixner-ctl backups [--json]                                 # postgresqlBackup-terratracker service, timer, and /var/backup/postgresql/
     nixner-ctl dns [--json]                                     # bind.service + authoritative SOA serials
     ```

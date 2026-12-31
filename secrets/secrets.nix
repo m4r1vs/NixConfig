@@ -89,6 +89,20 @@ in {
     marius
     nixner
   ];
+  # The watchlist add-on: its own secrets, the login of the Stremio account (only nixner may have
+  # it), and the token for Computer's access to the watchlist
+  "stremio-watchlist-env.age".publicKeys = [
+    marius
+    nixner
+  ];
+  "stremio-auth-key.age".publicKeys = [
+    marius
+    nixner
+  ];
+  "stremio-watchlist-api-token.age".publicKeys = [
+    marius
+    brainix
+  ];
   # Nix cache (niks3), see nixos-modules/server/docs/NIX-CACHE.md
   "nix-cache-s3-access-key.age".publicKeys = nixCacheServerKeys;
   "nix-cache-s3-secret-key.age".publicKeys = nixCacheServerKeys;

@@ -58,6 +58,8 @@ Reusable server modules live in [`nixos-modules/server/`](../). `nixner` current
 | `homepage` | `marius.niveri.dev` | `niveri.dev`, `niveri.de`, `marius.niveri.de` | `homepage-server` | `DynamicUser` | — | `gitlab:m4r1vs/homepage` |
 | `josis-art` | `josis.art` | `www.josis.art` | `josis-art` | `DynamicUser` | — | `github:m4r1vs/Josis-Art` / `gitlab:m4r1vs/JosisArt` |
 | `terratracker` | `terratracker.niveri.dev` | — | `terratracker-server` | `terratracker` | `terratracker` (PostgreSQL 18) | `gitlab:m4r1vs/TerraTracker` |
+| `ccc-stremio` | `ccc-stremio.niveri.dev` | — | `ccc-stremio` | `DynamicUser` | — | `github:m4r1vs/ccc-media-stremio-addon` |
+| `stremio-watchlist` | `watchlist.niveri.dev` | — | `stremio-watchlist` | `watchlist` | `watchlist` (PostgreSQL 18) | `github:m4r1vs/stremio-watchlist` |
 
 ---
 

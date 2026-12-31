@@ -67,6 +67,11 @@ with lib; let
         default = {};
         description = "Additional environment variables passed to the service.";
       };
+      environmentFiles = mkOption {
+        type = types.listOf types.path;
+        default = [];
+        description = "Files with secret environment variables, read by systemd as root.";
+      };
       after = mkOption {
         type = types.listOf types.singleLineStr;
         default = [];
@@ -156,6 +161,7 @@ in {
         serviceConfig =
           {
             ExecStart = "${profilesDir}/${name}/bin/${site.binary}";
+            EnvironmentFile = site.environmentFiles;
             Restart = "always";
             RestartSec = "2s";
             TimeoutStopSec = site.timeoutStopSec;

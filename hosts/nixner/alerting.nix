@@ -307,6 +307,7 @@ in {
 
     # Instant OnFailure alerting for critical oneshot/timer units
     postgresqlBackup-terratracker.onFailure = ["gcp-alert-unit-failed@%n.service"];
+    postgresqlBackup-watchlist.onFailure = ["gcp-alert-unit-failed@%n.service"];
     auto-reboot-if-needed.onFailure = ["gcp-alert-unit-failed@%n.service"];
     nix-optimise.onFailure = ["gcp-alert-unit-failed@%n.service"];
     boot-health-check.onFailure = ["gcp-alert-unit-failed@%n.service"];

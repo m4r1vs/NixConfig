@@ -59,7 +59,7 @@
       fi
     fi
 
-    for unit in postgresqlBackup-terratracker.service nix-optimise.service nh-clean.service; do
+    for unit in postgresqlBackup-terratracker.service postgresqlBackup-watchlist.service nix-optimise.service nh-clean.service; do
       if ${pkgs.systemd}/bin/systemctl is-active --quiet "$unit"; then
         echo "$unit is active; deferring reboot."
         exit 0
@@ -92,6 +92,7 @@ in {
     ./nix-cache.nix
     ./postgres.nix
     ./sites.nix
+    ./stremio-watchlist.nix
   ];
 
   services.comin = {

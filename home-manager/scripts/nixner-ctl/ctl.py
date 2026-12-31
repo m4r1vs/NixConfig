@@ -26,6 +26,8 @@ SITES = (
     ("homepage", "marius.niveri.dev"),
     ("josis-art", "josis.art"),
     ("terratracker", "terratracker.niveri.dev"),
+    ("ccc-stremio", "ccc-stremio.niveri.dev"),
+    ("stremio-watchlist", "watchlist.niveri.dev"),
 )
 
 
@@ -427,9 +429,9 @@ done
 def cmd_backups(args: argparse.Namespace) -> int:
     remote = """
 echo "=== SERVICE ==="
-systemctl show postgresqlBackup-terratracker.service -p ActiveState -p Result -p ExecMainStatus -p ExecMainExitTimestamp --no-pager 2>/dev/null || true
+systemctl show postgresqlBackup-terratracker.service postgresqlBackup-watchlist.service -p Id -p ActiveState -p Result -p ExecMainStatus -p ExecMainExitTimestamp --no-pager 2>/dev/null || true
 echo "=== TIMER ==="
-systemctl show postgresqlBackup-terratracker.timer -p ActiveState -p NextElapseUSecRealtime --no-pager 2>/dev/null || true
+systemctl show postgresqlBackup-terratracker.timer postgresqlBackup-watchlist.timer -p Id -p ActiveState -p NextElapseUSecRealtime --no-pager 2>/dev/null || true
 echo "=== FILES ==="
 ls -lh --time-style=long-iso /var/backup/postgresql/ 2>/dev/null || echo "(no local backup files or unreadable)"
 """

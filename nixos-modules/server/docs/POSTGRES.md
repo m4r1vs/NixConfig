@@ -1,6 +1,6 @@
 # PostgreSQL & Automated GCS Backups (`nixner`)
 
-Stateful web apps on `nixner` (currently `TerraTracker`) use a local PostgreSQL instance declared in [`hosts/nixner/postgres.nix`](../../../hosts/nixner/postgres.nix), with passwordless Unix-socket peer authentication and daily off-site backups to Google Cloud Storage.
+Stateful web apps on `nixner` (`TerraTracker` and `stremio-watchlist`) use a local PostgreSQL instance declared in [`hosts/nixner/postgres.nix`](../../../hosts/nixner/postgres.nix), with passwordless Unix-socket peer authentication and daily off-site backups to Google Cloud Storage.
 
 See also:
 - [Server & Deployment Architecture (`DEPLOYMENT.md`)](./DEPLOYMENT.md) — host overview and `comin` GitOps
@@ -68,19 +68,9 @@ If re-provisioning `nixner` or creating a new backup bucket:
 
 ### Adding a new database and app user
 
-In `hosts/nixner/postgres.nix`:
-
-1. Add the static Linux user/group:
-   ```nix
-   users.groups.myapp = {};
-   users.users.myapp = {
-     isSystemUser = true;
-     group = "myapp";
-   };
-   ```
-2. Add `"myapp"` to `services.postgresql.ensureDatabases` and `services.postgresql.ensureUsers` (`{ name = "myapp"; ensureDBOwnership = true; }`).
-3. Add `"myapp"` to `services.postgresqlBackup.databases` and attach an `ExecStartPost` GCS upload hook to `systemd.services.postgresqlBackup-myapp` (parameterize `uploadToGcs` by database name if adding a second DB).
-4. Wire `user = "myapp"`, `after/requires = ["postgresql.service"]`, and `DATABASE_URL = "postgresql://myapp@/myapp?host=/run/postgresql"` in `hosts/nixner/sites.nix`.
+1. Add `"myapp"` to `databases` in `hosts/nixner/postgres.nix`. That creates the database, its role, the system user of the same name, and the daily backup with its GCS upload.
+2. Add `postgresqlBackup-myapp` to the `onFailure` hooks in `hosts/nixner/alerting.nix` and to the units that defer a reboot in `hosts/nixner/default.nix`.
+3. Wire `user = "myapp"`, `after/requires = ["postgresql.service"]`, and `DATABASE_URL = "postgresql://myapp@/myapp?host=/run/postgresql"` in `hosts/nixner/sites.nix`.
 
 ### Interactive `psql` access
 
