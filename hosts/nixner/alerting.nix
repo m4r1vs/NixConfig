@@ -131,6 +131,7 @@
         site-josis-art.service
         site-stremio-watchlist.service
         site-terratracker.service
+        site-yt-stremio.service
         podman-aiostreams.service
         podman-aiometadata.service
         podman-mediathek.service
