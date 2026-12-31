@@ -110,8 +110,11 @@ class Commands(unittest.TestCase):
             api.assert_not_called()
 
     def test_status_check_answers_with_the_exit_code(self):
-        for library, code in [("ok", 0), ("starting", 0), ("off", 2), ("key_expired", 2), ("failing", 3)]:
-            with mock.patch.object(ctl, "api", return_value={"library": library}), self.assertRaises(SystemExit) as end:
+        for library, installed, code in [
+            ("ok", True, 0), ("starting", None, 0), ("off", None, 2), ("key_expired", False, 2),
+            ("failing", True, 3), ("ok", False, 4), ("failing", False, 4),
+        ]:
+            with mock.patch.object(ctl, "api", return_value={"library": library, "installed": installed}), self.assertRaises(SystemExit) as end:
                 self.run_ctl("status", "--check")
             self.assertEqual(end.exception.code, code)
         with mock.patch.object(ctl, "api", side_effect=ctl.CtlError("down")):
