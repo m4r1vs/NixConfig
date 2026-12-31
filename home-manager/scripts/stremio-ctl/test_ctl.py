@@ -98,6 +98,36 @@ class Commands(unittest.TestCase):
         with mock.patch.object(ctl, "get_json", side_effect=answer):
             self.assertEqual(ctl.title_meta("tt4158110")["name"], "Mr. Robot")
 
+    def test_info_prefers_the_answer_without_a_redirect(self):
+        def answer(url, follow=True, **_):
+            if "/movie/" in url:
+                return {"meta": {"id": "tt0137523", "name": "Fight Club"}}
+            if not follow:
+                raise ctl.CtlError("HTTP 307")
+            return {"meta": {"id": "tt0137523", "name": "Something else", "videos": [{"season": 1, "episode": 1}]}}
+        with mock.patch.object(ctl, "get_json", side_effect=answer):
+            self.assertEqual(ctl.title_meta("tt0137523")["name"], "Fight Club")
+
+    def test_watched_titles_and_ratings(self):
+        item = {"id": "tt1", "type": "movie", "name": "X", "release_info": None, "runtime": None, "genres": [], "status": "watched",
+                "note": None, "watched_at": None, "rating": 9, "liked": True}
+        with mock.patch.object(ctl, "title_meta", return_value={"type": "movie"}), \
+                mock.patch.object(ctl, "api", return_value={"added": True, "resolved": True, "item": item}) as api:
+            self.assertIn("watched (date unknown), ★★★★½ ♥", self.run_ctl("add", "tt1", "--watched")[1])
+            self.assertEqual(api.call_args.args[2], {"id": "tt1", "type": "movie", "note": None, "status": "watched", "watched_at": None})
+            self.run_ctl("add", "tt1", "--on", "2026-10-08")
+            self.assertEqual(api.call_args.args[2]["watched_at"], "2026-10-08")
+            self.run_ctl("rate", "tt1", "4.5", "--no-like")
+            self.assertEqual(api.call_args.args[2], {"rating": 9, "liked": False})
+            self.run_ctl("rate", "tt1", "--like")
+            self.assertEqual(api.call_args.args[2], {"liked": True})
+            api.reset_mock()
+            self.assertIn("give the stars", self.run_ctl("rate", "tt1")[2])
+            for wrong in ("0", "5.5", "4.3", "five"):
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self.run_ctl("rate", "tt1", wrong)
+            api.assert_not_called()
+
     def test_add_finds_the_type_itself(self):
         item = {"id": "x", "type": "series", "name": "X", "release_info": None, "runtime": None, "genres": [], "status": "open", "note": None}
         with mock.patch.object(ctl, "title_meta", return_value={"type": "series"}), \

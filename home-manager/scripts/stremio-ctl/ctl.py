@@ -36,7 +36,12 @@ class CtlError(Exception):
 
 # ---- HTTP ----
 
-def http(url, method="GET", body=None, headers=None):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+def http(url, method="GET", body=None, headers=None, follow=True):
     data = None
     headers = {"User-Agent": UA, **(headers or {})}
     if body is not None:
@@ -44,9 +49,10 @@ def http(url, method="GET", body=None, headers=None):
         headers.setdefault("Content-Type", "application/json")
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
     host = urllib.parse.urlsplit(url).netloc
+    opener = urllib.request.build_opener(*([] if follow else [NoRedirect]))
     for attempt in range(2):
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            with opener.open(request, timeout=TIMEOUT) as response:
                 raw = response.read(MAX_DOWNLOAD + 1)
             if len(raw) > MAX_DOWNLOAD:
                 raise CtlError(f"{host}: the answer is too large")
@@ -288,17 +294,18 @@ def cmd_search(args):
 
 def title_meta(title_id):
     if title_id.startswith("ccc:"):
-        kinds, base = (["series"] if title_id.startswith("ccc:conf:") else ["movie"]), CCC
+        tries, base = [("series" if title_id.startswith("ccc:conf:") else "movie", True)], CCC
     elif re.fullmatch(r"tt\d+", title_id):
-        # A film has no answer as a series, but some series have a wrong one as a film.
-        kinds, base = ["series", "movie"], CINEMETA
+        # Many titles have an unrelated answer as the other type. It comes with a redirect, and so do
+        # both answers for titles that are not well known.
+        tries, base = [(kind, follow) for follow in (False, True) for kind in ("series", "movie")], CINEMETA
     else:
         raise CtlError("info needs an id that starts with tt or ccc:")
-    for kind in kinds:
+    for kind, follow in tries:
         try:
-            meta = get_json(f"{base}/meta/{kind}/{quote(title_id)}.json").get("meta")
+            meta = get_json(f"{base}/meta/{kind}/{quote(title_id)}.json", follow=follow).get("meta")
         except CtlError:
-            if kind == kinds[-1]:
+            if (kind, follow) == tries[-1]:
                 raise
             continue
         if meta and meta.get("name") and meta.get("id") == title_id and (kind == "movie" or meta.get("videos")):
@@ -463,9 +470,21 @@ def cmd_recap(args):
         print(f"{season}:{episode}  {path} ({len(text)} characters{until}; {label})")
 
 
+def watched(item):
+    if item["status"] == "open":
+        return ""
+    return f"watched {item['watched_at'][:10]}" if item.get("watched_at") else "watched (date unknown)"
+
+
+def stars(item):
+    rating = item.get("rating")
+    shown = "★" * (rating // 2) + ("½" if rating % 2 else "") if rating else ""
+    return " ".join(filter(None, [shown, "♥" if item.get("liked") else ""]))
+
+
 def print_item(item):
     year = f" ({item['release_info']})" if item["release_info"] else ""
-    facts = ", ".join(filter(None, [item["runtime"], ", ".join(item["genres"][:3]), item["status"] if item["status"] != "open" else ""]))
+    facts = ", ".join(filter(None, [item["runtime"], ", ".join(item["genres"][:3]), watched(item), stars(item)]))
     print(f"{item['type']:6}  {item['name']}{year}{'  ' + facts if facts else ''}\n        {item['id']}")
     if item["note"]:
         print(f"        Note: {item['note']}")
@@ -494,7 +513,10 @@ def cmd_add(args):
             raise CtlError(f"{title_id} is a {kind}, not a {args.type}")
     if kind not in ("movie", "series"):
         raise CtlError("this id needs --type movie or --type series, as search shows it")
-    data = api("POST", "/watchlist", {"id": title_id, "type": kind, "note": args.note})
+    body = {"id": title_id, "type": kind, "note": args.note}
+    if args.watched or args.on:
+        body.update(status="watched", watched_at=args.on)
+    data = api("POST", "/watchlist", body)
     if args.json:
         return data
     print("Added:" if data["added"] else "Was on the list already, and stays as it is:")
@@ -514,6 +536,22 @@ def cmd_note(args):
 
 def cmd_done(args):
     change(args.id, {"status": "watched"})
+
+
+def parse_stars(text):
+    try:
+        rating = float(text.replace(",", ".")) * 2
+    except ValueError:
+        rating = 0
+    if rating not in range(1, 11):
+        raise argparse.ArgumentTypeError("0.5 to 5 stars, in halves")
+    return int(rating)
+
+
+def cmd_rate(args):
+    if args.stars is None and args.like is None:
+        raise CtlError("give the stars, --like or --no-like")
+    change(args.id, {**({"rating": args.stars} if args.stars else {}), **({"liked": args.like} if args.like is not None else {})})
 
 
 def cmd_reopen(args):
@@ -614,6 +652,11 @@ def build_parser():
     sub = title(command("add", cmd_add, "add a title to the watchlist", True))
     sub.add_argument("--type", choices=kinds, help="only needed for ids other than tt and ccc:")
     sub.add_argument("--note")
+    sub.add_argument("--watched", action="store_true", help="seen already, on an unknown date unless --on tells it")
+    sub.add_argument("--on", metavar="YYYY-MM-DD", help="when it was watched")
+    sub = title(command("rate", cmd_rate, "his rating of an entry"))
+    sub.add_argument("stars", type=parse_stars, nargs="?", help="0.5 to 5")
+    sub.add_argument("--like", action=argparse.BooleanOptionalAction)
     sub = title(command("note", cmd_note, "set the note of an entry; an empty one removes it"))
     sub.add_argument("text")
     title(command("done", cmd_done, "mark as watched"))

@@ -46,6 +46,8 @@ stremio-ctl recap tt4158110 --episodes 2  # transcripts of the 2 episodes before
 stremio-ctl list [--type movie|series] [--status open|watched|all]
 stremio-ctl add tt0133093 --note "Recommended by Josi"   # other ids than tt… and ccc:… need --type, as `search` shows it
 stremio-ctl note <id> "…"                                # replaces the note, "" removes it
+stremio-ctl add <id> --watched [--on 2026-10-08]         # seen already; without --on the date is unknown
+stremio-ctl rate <id> 4.5 [--like|--no-like]             # his rating, 0.5 to 5 stars
 stremio-ctl done <id> | reopen <id> | remove <id>
 stremio-ctl move <id> top|bottom
 ```
@@ -58,6 +60,16 @@ It is the "Watchlist" row in Stremio. Do what he asks without asking back, but l
 - A film he finishes in Stremio is marked by itself, and stays in the Library.
 - Remove several titles at once only when he has named them or the rule for them, because it empties the Library too.
 - `stremio-ctl sync` tells what is still waiting. A title that is playing gets its change after it has stopped.
+
+## What he has seen and what he likes
+
+`stremio-ctl list --status watched` is everything he has seen, with his stars and a ♥ for favourites. It has his Letterboxd films up to 2026-12-31, and what he finished in Stremio since.
+
+- **Before you suggest something, check this list.** Suggest a title from it only when he wants to see one again. His watchlist (`list`) comes first, then new titles.
+- Use the ratings for his taste, and name the film you go by: "because you gave Aftersun 5 stars".
+- "Date unknown" means just that. Do not say when he watched it.
+- When he says that he has seen something, use `done` if it is on the list and `add --watched` if not. `rate` it only with stars he names.
+- `remove` on a watched title also deletes his rating, so use it only when he asks for exactly that.
 
 ## Rules
 
