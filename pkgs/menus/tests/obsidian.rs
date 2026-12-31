@@ -45,6 +45,19 @@ fn rows(menu: &mut Menu) -> Vec<Row> {
     })
 }
 
+/// The rows of a search inside of the texts. Those are read in the background, and the rows are sent again
+/// once they are there: before this answer can come one without a match, or a second one to the last query
+fn rows_by_text(menu: &mut Menu) -> Vec<Row> {
+    let by_text = |rows: &[Row]| {
+        rows.iter()
+            .any(|row| row.section.as_deref() == Some("In the Text"))
+    };
+    menu.find("notes with this text", |m| match m {
+        ToShell::Set(rows) | ToShell::Rows(rows) if by_text(&rows) => Some(rows),
+        _ => None,
+    })
+}
+
 #[test]
 fn notes_of_all_folders_and_nothing_else() {
     let fakes = fakes();
@@ -262,14 +275,10 @@ fn recent_groups_search_inside_and_editorial_markdown_preview() {
     }
 
     let mut menu = start(&fakes);
-    let set = |menu: &mut Menu| {
-        menu.find("the notes", |m| match m {
-            ToShell::Set(rows) => Some(rows),
-            _ => None,
-        })
-        .into_iter()
-        .map(|row| (row.title, row.section.unwrap_or_default()))
-        .collect::<Vec<_>>()
+    let titles = |rows: Vec<Row>| {
+        rows.into_iter()
+            .map(|row| (row.title, row.section.unwrap_or_default()))
+            .collect::<Vec<_>>()
     };
     let pairs = |all: &[(&str, &str)]| {
         all.iter()
@@ -277,7 +286,7 @@ fn recent_groups_search_inside_and_editorial_markdown_preview() {
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        set(&mut menu),
+        titles(rows(&mut menu)),
         pairs(&[
             ("New", "Last 24 Hours"),
             ("Bread", "Last 7 Days"),
@@ -287,12 +296,8 @@ fn recent_groups_search_inside_and_editorial_markdown_preview() {
     );
 
     menu.query("sourdough");
-    let mut found = set(&mut menu);
-    if found.is_empty() {
-        found = set(&mut menu);
-    }
     assert_eq!(
-        found,
+        titles(rows_by_text(&mut menu)),
         pairs(&[("New", "In the Text"), ("Bread", "In the Text")])
     );
 
@@ -343,10 +348,7 @@ fn rapid_select_uses_ram_cache_without_re_reading_disk() {
 
     // Wait until background `texts` load completes by verifying text search matches Gamma
     menu.query("cached");
-    let mut found = rows(&mut menu);
-    if found.is_empty() {
-        found = rows(&mut menu);
-    }
+    let found = rows_by_text(&mut menu);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, "Gamma");
 
@@ -466,12 +468,8 @@ fn today_journal_pinned_first_and_other_journals_hidden_until_searched() {
 
     // Searching by body text finds other journal entries too
     menu.query("dentist");
-    let mut by_text = rows(&mut menu);
-    if by_text.is_empty() {
-        by_text = rows(&mut menu);
-    }
     assert_eq!(
-        by_text
+        rows_by_text(&mut menu)
             .iter()
             .map(|r| (r.id.as_str(), r.section.as_deref()))
             .collect::<Vec<_>>(),
