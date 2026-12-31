@@ -350,6 +350,11 @@
     exec ${spotifyCtlPy} "$@"
   '';
 
+  stremioCtlPy = (import ../../../home-manager/scripts/stremio-ctl.nix {inherit pkgs;}).stremio-ctl;
+  stremioCtlBin = pkgs.writeShellScriptBin "stremio-ctl" ''
+    exec ${stremioCtlPy} "$@"
+  '';
+
   aotdPy =
     (import ../../../home-manager/scripts/random-album-of-the-day.nix {
       host = {isDarwin = false;};
@@ -2212,6 +2217,7 @@
       newsboatCtlBin
       tornqvistSeasonalBin
       spotifyCtlBin
+      stremioCtlBin
       aotdBin
       googleWorkspaceAuthBin
       rmapiRegisterStdinBin

@@ -226,6 +226,8 @@
     - Marius has an active subscription to **The New York Times** and **NYT Cooking** (never tag them `(paywall)`). For `cooking.nytimes.com/recipes/...`, HTTP fetch returns embedded `application/ld+json` `Recipe` metadata directly. For open-web articles use `defuddle parse "<url>" --md`; for Bandcamp Daily stick to RSS blurbs / `random-album-of-the-day` metadata + clickable links.
   '';
 
+  stremioSkill = pkgs.writeTextDir "stremio/SKILL.md" (builtins.readFile ../../home-manager/stremio-skill.md);
+
   coffeeSkill = pkgs.writeTextDir "coffee/SKILL.md" ''
     ---
     name: coffee
@@ -397,6 +399,7 @@ in {
       google-workspace-client-secret = hcSecret ../../secrets/google-workspace-client-secret.age;
       slack-mcp-xoxc = hcSecret ../../secrets/slack-mcp-xoxc.age;
       slack-mcp-xoxd = hcSecret ../../secrets/slack-mcp-xoxd.age;
+      stremio-watchlist-api-token = hcSecret ../../secrets/stremio-watchlist-api-token.age;
     }
     // lib.optionalAttrs hasGitlabPat {
       gitlab-pat = hcSecret ../../secrets/gitlab-pat.age;
@@ -587,6 +590,7 @@ in {
         transitSkill
         weatherSkill
         golazoSkill
+        stremioSkill
         newsboatSkill
         coffeeSkill
         eveningWrapupSkill
