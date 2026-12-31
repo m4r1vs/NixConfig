@@ -109,6 +109,14 @@ class Commands(unittest.TestCase):
             self.assertIn("needs --type", self.run_ctl("add", "mediathek:abc")[2])
             api.assert_not_called()
 
+    def test_status_check_answers_with_the_exit_code(self):
+        for library, code in [("ok", 0), ("starting", 0), ("off", 2), ("key_expired", 2), ("failing", 3)]:
+            with mock.patch.object(ctl, "api", return_value={"library": library}), self.assertRaises(SystemExit) as end:
+                self.run_ctl("status", "--check")
+            self.assertEqual(end.exception.code, code)
+        with mock.patch.object(ctl, "api", side_effect=ctl.CtlError("down")):
+            self.assertEqual(self.run_ctl("status", "--check")[0], 1)
+
     def test_a_missing_token_is_an_error_without_a_traceback(self):
         with mock.patch.object(ctl, "TOKEN_FILE", "/nonexistent/token"):
             code, _, err = self.run_ctl("list")

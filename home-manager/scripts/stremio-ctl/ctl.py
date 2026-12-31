@@ -531,6 +531,9 @@ def cmd_remove(args):
 
 def cmd_status(args):
     data = api("GET", "/status")
+    if args.check:
+        # Read by hey-computer (`stremio_status_cmd`). An unreachable watchlist is exit code 1.
+        sys.exit({"ok": 0, "starting": 0, "off": 2, "key_expired": 2}.get(data["library"], 3))
     if args.json:
         return data
     print(f"Watchlist: reachable. Stremio Library: {data['library']}")
@@ -595,7 +598,8 @@ def build_parser():
     sub = title(command("move", cmd_move, "move to the top or bottom"))
     sub.add_argument("position", choices=["top", "bottom"])
     title(command("remove", cmd_remove, "remove from the watchlist"))
-    command("status", cmd_status, "whether the watchlist and the Library work", True)
+    sub = command("status", cmd_status, "whether the watchlist and the Library work", True)
+    sub.add_argument("--check", action="store_true", help="print nothing, exit code 0: works, 2: account not connected, 3: sync fails, 1: unreachable")
     command("install-url", cmd_install_url, "the secret address of the add-on")
     return parser
 
