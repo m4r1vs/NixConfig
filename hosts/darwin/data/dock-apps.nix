@@ -15,6 +15,7 @@ hmApps: [
   "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
   "/Applications/Helium.app"
   "/Applications/1Password.app"
+  "/Applications/Stremio.app"
   "/Applications/Discord.app"
   "/System/Library/CoreServices/Applications/Feedback Assistant.app"
   "/System/Applications/Podcasts.app"
