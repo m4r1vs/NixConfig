@@ -46,6 +46,20 @@
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFyoep0X3DroUgq99UhxUJ2fQz4XQeCH3TRUhD/47TdB deploy-terratracker@gitlab-ci"
         ];
       };
+      yt-stremio = {
+        domain = "yt-stremio.niveri.dev";
+        binary = "yt-stremio";
+        user = "yt-stremio";
+        environment = {
+          DATA_DIR = "/var/lib/yt-stremio";
+          RSS_POLL_INTERVAL_MINUTES = "20";
+          RSS_CONCURRENCY = "8";
+          YOUTUBE_SYNC_INTERVAL_HOURS = "6";
+        };
+        sshDeployKeys = [
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIbswEUPkttm3JcmSXWooFaK+k7PDqstunIiTJBziqZ9 deploy-yt-stremio@github-actions"
+        ];
+      };
     };
   };
 }

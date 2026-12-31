@@ -89,6 +89,14 @@ in {
     marius
     nixner
   ];
+  "yt-stremio-env.age".publicKeys = [
+    marius
+    nixner
+  ];
+  "yt-stremio-nginx.age".publicKeys = [
+    marius
+    nixner
+  ];
   # The watchlist add-on: its own secrets, the login of the Stremio account (only nixner may have
   # it), and the token for Computer's access to the watchlist
   "stremio-watchlist-env.age".publicKeys = [

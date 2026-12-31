@@ -93,6 +93,7 @@ in {
     ./postgres.nix
     ./sites.nix
     ./stremio-watchlist.nix
+    ./yt-stremio.nix
   ];
 
   services.comin = {
