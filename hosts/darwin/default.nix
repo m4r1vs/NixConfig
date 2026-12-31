@@ -15,7 +15,13 @@ in {
     enable = mkEnableOption "Enable darwin specific stuff.";
   };
   config = mkIf cfg.enable {
-    users.users.${systemArgs.username}.home = "/Users/${systemArgs.username}";
+    users.users.${systemArgs.username} = {
+      home = "/Users/${systemArgs.username}";
+      openssh.authorizedKeys.keys = [
+        # Allmighty SSH key
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIN6sMTjk1LAXVX9qRKsB3VgsfqCfcJSeosgoYWTgSHW"
+      ];
+    };
     nix.enable = true;
 
     homebrew = {
@@ -425,7 +431,17 @@ in {
     };
 
     services = {
-      openssh.enable = true; # Remote Login
+      openssh = {
+        enable = true; # Remote Login
+        extraConfig = ''
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          # Avoid OpenSSH 10.1+ default `IPQoS ef cs0` (DSCP EF -> WMM AC_VO / TID 6),
+          # which stalls incoming SSH at banner exchange when MT7922 TID 6 desyncs.
+          IPQoS none
+        '';
+      };
       netbird.enable = true; # VPN daemon (log in once with `netbird up`)
       configured = {
         yabai.enable = true;
