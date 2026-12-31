@@ -29,6 +29,7 @@ with lib; let
       config = osConfig;
     }).heyComputerCopy;
   heyComputer = lib.getExe config.programs.hey-computer.package;
+  heyComputerOverlay = lib.getExe' config.programs.hey-computer.package "hey-computer-overlay";
   toggleWakeword = pkgs.writeShellScript "toggle-wakeword" ''
     set -euo pipefail
     ${npuDictate} wake toggle >/dev/null 2>&1 || true
@@ -709,16 +710,20 @@ in {
             above_lock = 1;
           }
           {
-            match.namespace = "wayland-shell-picker";
+            match.namespace = "hey-computer-overlay";
             order = 4;
           }
           {
-            match.namespace = "waybar";
+            match.namespace = "wayland-shell-picker";
             order = 5;
           }
           {
-            match.namespace = "swaync-control-center"; # Bottom Layer
+            match.namespace = "waybar";
             order = 6;
+          }
+          {
+            match.namespace = "swaync-control-center"; # Bottom Layer
+            order = 7;
             dim_around = true;
           }
         ];
@@ -1004,8 +1009,8 @@ in {
             (bindd "SUPER + CTRL + v" "Toggle ${hcCopy.app} wake word" (exec "${toggleWakeword}"))
           ]
           ++ lib.optionals hasHeyComputer [
-            (bindd "SUPER + a" hcCopy.ask (menu "ask"))
-            (bindd "SUPER + SHIFT + a" hcCopy.conversationsTitle (menu "history"))
+            (bindd "SUPER + a" hcCopy.ask (exec heyComputerOverlay))
+            (bindd "SUPER + SHIFT + a" hcCopy.conversationsTitle (exec "${heyComputerOverlay} --history"))
             (bindd "SUPER + CTRL + a" hcCopy.toggleApp toggleHeyComputerViewer)
             (bindd "SUPER + SHIFT + F8" "${hcCopy.ask} about current Spotify track" (exec "${scripts.spotify-info}"))
           ]

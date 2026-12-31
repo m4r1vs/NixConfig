@@ -399,11 +399,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1798681195,
-        "narHash": "sha256-tUYIHMPe2j2DMv60KokAogCBQW4O3vQaIVV+pXRZ46s=",
+        "lastModified": 1798711766,
+        "narHash": "sha256-jVw+Cdjdw6QHHORAJiyIUGo/4ss/51zhDw/YGG1lKM8=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "ff938b7ea829428801825ca74c08ad23fc14e640",
+        "rev": "5fdeb34e1dddaa1a797f2178bf2ba417da29d688",
         "type": "github"
       },
       "original": {
@@ -579,11 +579,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798663639,
-        "narHash": "sha256-hgRB//fiAYF5I/YBUi8vUVBWlA95fV51CY9FsGLNKuI=",
+        "lastModified": 1798688475,
+        "narHash": "sha256-clHnroTtiu197ADu00pMsO0dIXHfqP4b3PFHS64KN00=",
         "owner": "m4r1vs",
         "repo": "marius-wayland-shell",
-        "rev": "42370bd1fc16154a5f3115ee351201ce7c23f6bf",
+        "rev": "de6fc72db9c179cfc43bdfe6e6446b228437050b",
         "type": "github"
       },
       "original": {

@@ -2,6 +2,7 @@
   host,
   lib,
   config,
+  options,
   osConfig,
   inputs,
   pkgs,
@@ -1416,6 +1417,10 @@ in {
   };
 
   config = mkIf cfg.enable (mkMerge [
+    # Native GTK4 layer-shell quick-launch overlay on graphical Linux hosts
+    (optionalAttrs (!isDarwin && (options.programs.hey-computer ? overlay)) {
+      programs.hey-computer.overlay.enable = host.isGraphical;
+    })
     # Its menus in wayland-shell
     (optionalAttrs (!isDarwin) {
       programs.hey-computer.menus = {
@@ -1760,7 +1765,7 @@ in {
                 };
               };
           };
-          present.reply_command = ["${scripts.menu}" "ask" "{id}"];
+          present.reply_command = [(getExe' config.programs.hey-computer.package "hey-computer-overlay") "--reply" "{id}"];
           notifications = mkIf (cfg.notifications.enable && cfg.notifications.extraSettings != {}) cfg.notifications.extraSettings;
           context = {
             time = true;
@@ -2018,7 +2023,7 @@ in {
           present.reply_command =
             if isDarwin
             then [(getExe pkgs.hey-computer-viewer-darwin) "--ask" "--reply-to" "{id}" "--placeholder" "Reply to #{id}…"]
-            else ["${scripts.menu}" "ask" "{id}"];
+            else [(getExe' config.programs.hey-computer.package "hey-computer-overlay") "--reply" "{id}"];
           permissions.deny =
             if isDarwin
             then ["sudo" "su" "doas" "pkexec" "run0" "darwin-rebuild" "rebuild"]

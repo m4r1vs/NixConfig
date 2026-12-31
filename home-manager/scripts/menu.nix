@@ -6,7 +6,8 @@ front of it reach the menu if it is registered for them.
 
 The names: search clipboard emoji power ssh bluetooth wifi (built into wayland-shell),
 powermode nightlight wallpaper lights buds obsidian gitlab pins calc translate airdrop
-remarkable (modules/menus), ask history projects schedules coding (hey-computer).
+remarkable (modules/menus), projects schedules coding (hey-computer in wayland-shell),
+and ask history (hey-computer's native GTK4 layer-shell overlay).
 
 If the shell does not run, this starts it. A menu that cannot be opened is a
 notification and exit code 2. On macOS the menus are those of rofi-launch.
@@ -15,12 +16,15 @@ notification and exit code 2. On macOS the menus are those of rofi-launch.
   config,
   helpers,
   host,
+  lib,
   pkgs,
   scripts,
   systemArgs,
   ...
 }: let
   home = config.home-manager.users.${systemArgs.username};
+  hasHeyComputer = home.programs.configured.hey-computer.enable or false;
+  heyComputerOverlay = lib.getExe' home.programs.hey-computer.package "hey-computer-overlay";
   sound = helpers.playSound "clipboard";
   systemctl = "${pkgs.systemd}/bin/systemctl";
   fail = ''
@@ -53,6 +57,34 @@ in {
         name=''${1:?which menu}
         shift
         ${fail}
+        ${lib.optionalString hasHeyComputer ''
+          # Ask & Conversations use hey-computer's native GTK4 layer-shell overlay
+          # (matches Android's quick-launch / ConversationPicker and macOS --ask).
+          # The CLI synchronously stages attachments before returning, so callers
+          # that pass --wait (tmux, ocr-screenshot) can clean up temp files safely.
+          case "$name" in
+            ask | history)
+              overlay=${heyComputerOverlay}
+              args=()
+              if [ "$name" = history ]; then
+                args=(--history "$@")
+              elif [ "$#" -gt 0 ] && [ -n "''${1:-}" ] && [[ "''${1:-}" != -* ]]; then
+                args=(--reply "$1" "''${@:2}")
+              else
+                args=("$@")
+              fi
+              rc=0
+              why=$("$overlay" "''${args[@]}" 2>&1 >/dev/null) || rc=$?
+              [ "$rc" -eq 0 ] && exit 0
+              ${systemctl} --user start hey-computer-overlay.service >/dev/null 2>&1 || true
+              rc=0
+              why=$("$overlay" "''${args[@]}" 2>&1 >/dev/null) || rc=$?
+              [ "$rc" -eq 0 ] && exit 0
+              why=''${why##*$'\n'}
+              fail "$name" "''${why:-hey-computer-overlay failed}"
+              ;;
+          esac
+        ''}
         shell=${home.programs.wayland-shell.package}/bin/wayland-shell
         open_menu() {
           rc=0
