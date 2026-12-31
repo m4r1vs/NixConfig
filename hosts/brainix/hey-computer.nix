@@ -743,6 +743,7 @@ in {
           signal_config_dir = "/var/lib/hey-computer/bridge/signal";
           signal_device_name = "brainix";
           slack_probe_auth_test = true;
+          stremio_status_cmd = ["${proactiveCfg.toolsPackage}/bin/stremio-ctl" "status" "--check"];
           guides = {
             vpn_gitlab = {
               title = "NetBird GitLab Container (SSH Fallback)";
@@ -801,6 +802,32 @@ in {
                   title = "Push NixConfig";
                   detail = "Commit and push main. CI builds brainix and comin deploys it, about a minute in total. Then click Re-check Health.";
                   command = "git add secrets/slack-mcp-xoxc.age secrets/slack-mcp-xoxd.age && git commit -m 'chore(secrets): rotate Slack MCP tokens' && git push";
+                }
+              ];
+            };
+            stremio = {
+              title = "Stremio Watchlist (watchlist.niveri.dev)";
+              summary = "The add-on on nixner reads the Stremio Library with the key of the account. Without a valid key the watchlist itself still works.";
+              steps = [
+                {
+                  title = "Copy the account key";
+                  detail = "Signed in at web.stremio.com, run this in the browser console. The key is then in the clipboard.";
+                  command = "copy(JSON.parse(localStorage.getItem('profile')).auth.key)";
+                  url = "https://web.stremio.com";
+                }
+                {
+                  title = "Encrypt it";
+                  detail = "It gives full access to the Stremio account, so do not paste it anywhere else.";
+                  command = "(cd ~/NixConfig/secrets && printf 'STREMIO_AUTH_KEY=%s\\n' \"$(pbpaste)\" | agenix -e stremio-auth-key.age)";
+                }
+                {
+                  title = "Push NixConfig";
+                  detail = "Commit and push main. The add-on restarts with the new key. Then click Re-check Health.";
+                  command = "git add secrets/stremio-auth-key.age && git commit -m 'nixner: renew the stremio key' && git push";
+                }
+                {
+                  title = "If it is not reachable, read its log";
+                  command = "ssh nixner journalctl -u site-stremio-watchlist -n 50 --no-pager";
                 }
               ];
             };
