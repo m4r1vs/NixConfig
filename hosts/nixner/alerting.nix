@@ -129,6 +129,7 @@
         site-ccc-stremio.service
         site-homepage.service
         site-josis-art.service
+        site-stremio-watchlist.service
         site-terratracker.service
         podman-aiostreams.service
         podman-aiometadata.service

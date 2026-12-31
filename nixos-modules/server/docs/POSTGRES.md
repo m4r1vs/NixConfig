@@ -72,6 +72,13 @@ If re-provisioning `nixner` or creating a new backup bucket:
 2. Add `postgresqlBackup-myapp` to the `onFailure` hooks in `hosts/nixner/alerting.nix` and to the units that defer a reboot in `hosts/nixner/default.nix`.
 3. Wire `user = "myapp"`, `after/requires = ["postgresql.service"]`, and `DATABASE_URL = "postgresql://myapp@/myapp?host=/run/postgresql"` in `hosts/nixner/sites.nix`.
 
+After the rollout, check that the database is there (`sudo -u postgres psql -l`). When PostgreSQL restarts just before systemd has loaded the new units, `postgresql-setup.service` runs in its old version and is then not started again. Its script only creates what is missing, so run the one that is installed now, as `postgres` (restarting the unit instead can take other services down with it):
+
+```bash
+S=$(systemctl show postgresql-setup.service -p ExecStart --value | grep -o "path=[^ ;]*" | cut -d= -f2)
+sudo -u postgres env PATH=/run/current-system/sw/bin "$S"
+```
+
 ### Interactive `psql` access
 
 ```bash
