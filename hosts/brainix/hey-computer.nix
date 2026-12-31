@@ -744,6 +744,7 @@ in {
           signal_device_name = "brainix";
           slack_probe_auth_test = true;
           stremio_status_cmd = ["${proactiveCfg.toolsPackage}/bin/stremio-ctl" "status" "--check"];
+          stremio_install_cmd = ["${proactiveCfg.toolsPackage}/bin/stremio-ctl" "install-url"];
           guides = {
             vpn_gitlab = {
               title = "NetBird GitLab Container (SSH Fallback)";
