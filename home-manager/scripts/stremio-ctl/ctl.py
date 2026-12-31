@@ -543,6 +543,23 @@ def cmd_status(args):
     print(f"Watchlist: reachable. Stremio Library: {data['library']}")
     if data.get("installed") is False:
         print("The add-on is not installed in Stremio.")
+    if data.get("pending"):
+        print(f"Changes that the Library still has to get: {data['pending']} (see `stremio-ctl sync`)")
+
+
+def cmd_sync(args):
+    data = api("GET", "/sync")
+    if args.json:
+        return data
+    print(f"Stremio Library: {data['library']}, last read: {data['synced_at'] or 'never'}")
+    if not data["writes"]:
+        print("Writing is switched off: this is only what would change.")
+    for key, label in (("add", "Add"), ("remove", "Remove"), ("mark_watched", "Mark as watched")):
+        for title in data[key]:
+            waits = ", after it has stopped playing" if title["playing"] else ""
+            print(f"{label}: {title['name']}  [{title['id']}]{waits}")
+    if not (data["add"] or data["remove"] or data["mark_watched"]):
+        print("Nothing is waiting: the watchlist and the Library are the same.")
 
 
 def cmd_install_url(args):
@@ -606,6 +623,7 @@ def build_parser():
     title(command("remove", cmd_remove, "remove from the watchlist"))
     sub = command("status", cmd_status, "whether the watchlist and the Library work", True)
     sub.add_argument("--check", action="store_true", help="print nothing, exit code 0: works, 2: account not connected, 3: sync fails, 4: add-on not installed in Stremio, 1: unreachable")
+    command("sync", cmd_sync, "what the Stremio Library still has to get from the watchlist", True)
     command("install-url", cmd_install_url, "the secret address of the add-on")
     return parser
 

@@ -5,7 +5,7 @@
   lib,
   ...
 }: let
-  # Without the key the watchlist works, but does not follow the Stremio Library.
+  # The key of the Stremio account. Without it the watchlist works, but is not synced with the Library.
   hasAuthKey = builtins.pathExists ../../secrets/stremio-auth-key.age;
   secret = file: {
     inherit file;
@@ -26,7 +26,11 @@ in {
     user = "watchlist";
     after = ["postgresql.service"];
     requires = ["postgresql.service"];
-    environment.DATABASE_URL = "postgresql://watchlist@/watchlist?host=/run/postgresql";
+    environment = {
+      DATABASE_URL = "postgresql://watchlist@/watchlist?host=/run/postgresql";
+      # Remove it to stop every change of the Library. `stremio-ctl sync` then tells what would change.
+      LIBRARY_WRITE = "1";
+    };
     environmentFiles =
       [config.age.secrets.stremio-watchlist-env.path]
       ++ lib.optional hasAuthKey config.age.secrets.stremio-auth-key.path;

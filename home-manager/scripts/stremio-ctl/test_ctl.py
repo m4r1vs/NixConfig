@@ -120,6 +120,17 @@ class Commands(unittest.TestCase):
         with mock.patch.object(ctl, "api", side_effect=ctl.CtlError("down")):
             self.assertEqual(self.run_ctl("status", "--check")[0], 1)
 
+    def test_sync_tells_what_is_waiting(self):
+        title = {"id": "tt1", "name": "One", "playing": False}
+        data = {"library": "ok", "writes": False, "synced_at": None, "add": [title], "remove": [{**title, "playing": True}], "mark_watched": []}
+        with mock.patch.object(ctl, "api", return_value=data):
+            out = self.run_ctl("sync")[1]
+        self.assertIn("Writing is switched off", out)
+        self.assertIn("Add: One  [tt1]\n", out)
+        self.assertIn("Remove: One  [tt1], after it has stopped playing", out)
+        with mock.patch.object(ctl, "api", return_value={**data, "writes": True, "add": [], "remove": []}):
+            self.assertIn("Nothing is waiting", self.run_ctl("sync")[1])
+
     def test_a_missing_token_is_an_error_without_a_traceback(self):
         with mock.patch.object(ctl, "TOKEN_FILE", "/nonexistent/token"):
             code, _, err = self.run_ctl("list")

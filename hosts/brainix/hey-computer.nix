@@ -808,7 +808,7 @@ in {
             };
             stremio = {
               title = "Stremio Watchlist (watchlist.niveri.dev)";
-              summary = "The add-on on nixner reads the Stremio Library with the key of the account. Without a valid key the watchlist itself still works.";
+              summary = "The add-on on nixner keeps the watchlist and the Stremio Library the same with the key of the account. Without a valid key the watchlist itself still works.";
               steps = [
                 {
                   title = "Copy the account key";
@@ -825,10 +825,6 @@ in {
                   title = "Push NixConfig";
                   detail = "Commit and push main. The add-on restarts with the new key. Then click Re-check Health.";
                   command = "git add secrets/stremio-auth-key.age && git commit -m 'nixner: renew the stremio key' && git push";
-                }
-                {
-                  title = "If it is not reachable, read its log";
-                  command = "ssh nixner journalctl -u site-stremio-watchlist -n 50 --no-pager";
                 }
               ];
             };
