@@ -196,8 +196,7 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   '';
 
   /*
-  From here to rofiRowJq, and heyComputerMenu, heyComputerJq and
-  heyComputerScheduleJq below: for the menus of macOS (scripts/rofi-*.nix), whose
+  From here to rofiRowJq, and heyComputerJq below: for the menus of macOS (scripts/rofi-*.nix), whose
   `rofi` is DarwinShims. It takes the options and the script modes of rofi. The
   menus of Linux are in wayland-shell.
   */
@@ -227,159 +226,133 @@ Lives outside scripts/ so it isn't picked up as a script itself.
   /*
   Icons of the menu rows below: the SF Symbol and the tile color that DarwinShims
   draws like an app icon. A color is one of its names, or primary/secondary for the
-  current theme. The Nerd Font glyph is for heyComputerScheduleJq.
+  current theme.
   */
   rofiIcons = let
-    icon = glyph: symbol: color: {inherit glyph symbol color;};
+    icon = symbol: color: {inherit symbol color;};
   in {
     # Hey Computer
-    typed = icon "󰌌" "keyboard.fill" "primary";
-    voice = icon "󰍬" "mic.fill" "secondary";
-    schedule = icon "󰔟" "clock.fill" "primary";
-    distill = icon "󰧑" "brain" "primary";
-    failed = icon "󰅚" "xmark" "red";
-    ask = icon "󰚩" "sparkles" "primary";
-    working = icon "󰇘" "ellipsis" "secondary";
-    question = icon "󰋖" "questionmark" "primary";
-    conversation = icon "󰍡" "bubble.left.fill" "primary";
-    claude = icon "" "asterisk" "orange";
-    antigravity = icon "󱜙" "atom" "blue";
+    typed = icon "keyboard.fill" "primary";
+    voice = icon "mic.fill" "secondary";
+    schedule = icon "clock.fill" "primary";
+    failed = icon "xmark" "red";
+    ask = icon "sparkles" "primary";
     # What can be done with an entry
-    window = icon "󰕮" "macwindow" "primary";
-    compose = icon "󰏫" "square.and.pencil" "primary";
-    reply = icon "󰑚" "arrowshape.turn.up.left.fill" "green";
-    steer = icon "󱓞" "arrow.triangle.turn.up.right.diamond.fill" "orange";
-    stop = icon "󰜺" "xmark.circle.fill" "red";
-    copy = icon "󰆏" "doc.on.doc.fill" "gray";
-    copy-id = icon "󰌷" "number" "gray";
-    open = icon "󰏌" "arrow.up.forward.square" "blue";
-    branch = icon "󰘬" "arrow.triangle.branch" "gray";
-    diagnose = icon "󰓙" "stethoscope" "red";
-    handback = icon "󰁍" "arrow.left" "primary";
-    end = icon "󰓛" "stop.fill" "red";
-    delete = icon "󰆴" "trash.fill" "red";
-    # Its projects and schedules
-    active = icon "󰻂" "record.circle" "green";
-    planning = icon "󱎖" "circle.lefthalf.filled" "orange";
-    archived = icon "󰀼" "archivebox.fill" "gray";
-    note = icon "󰠮" "note.text" "yellow";
-    pin = icon "󰐃" "pin.fill" "orange";
-    unpin = icon "󰐄" "pin.slash.fill" "gray";
-    show = icon "󰈈" "eye.fill" "gray";
-    hide = icon "󰈉" "eye.slash.fill" "gray";
-    run = icon "󰐊" "play.fill" "green";
-    pause = icon "󰏤" "pause.fill" "orange";
-    reminder = icon "󰂚" "bell.fill" "yellow";
-    # Its built-in schedules, by name
-    morning-digest = icon "󰖨" "sun.max.fill" "primary";
-    pre-daily = icon "󰃭" "calendar" "primary";
-    pre-meeting = icon "󰃰" "calendar.badge.clock" "primary";
-    evening-wrapup = icon "󰖚" "sunset.fill" "primary";
-    tornqvist-monthly = icon "󰅶" "cup.and.saucer.fill" "primary";
-    weekly-distill = icon "󰧑" "brain" "primary";
+    window = icon "macwindow" "primary";
+    stop = icon "xmark.circle.fill" "red";
+    copy = icon "doc.on.doc.fill" "gray";
+    open = icon "arrow.up.forward.square" "blue";
+    branch = icon "arrow.triangle.branch" "gray";
+    diagnose = icon "stethoscope" "red";
+    end = icon "stop.fill" "red";
+    active = icon "record.circle" "green";
+    note = icon "note.text" "yellow";
+    pin = icon "pin.fill" "orange";
+    show = icon "eye.fill" "gray";
+    run = icon "play.fill" "green";
 
     # Lights
-    light-on = icon "󰌵" "lightbulb.fill" "yellow";
-    light-off = icon "󰌶" "lightbulb.slash.fill" "gray";
-    brighter = icon "󰃠" "sun.max.fill" "orange";
-    darker = icon "󰃞" "sun.min.fill" "orange";
-    all-day = icon "󰖨" "clock.arrow.circlepath" "teal";
-    scene = icon "󰏘" "paintpalette.fill" "purple";
+    light-on = icon "lightbulb.fill" "yellow";
+    light-off = icon "lightbulb.slash.fill" "gray";
+    brighter = icon "sun.max.fill" "orange";
+    darker = icon "sun.min.fill" "orange";
+    all-day = icon "clock.arrow.circlepath" "teal";
+    scene = icon "paintpalette.fill" "purple";
 
     # Power
-    shutdown = icon "󰐥" "power" "red";
-    reboot = icon "󰜉" "arrow.clockwise" "orange";
-    suspend = icon "󰒲" "moon.fill" "indigo";
-    hibernate = icon "󰋊" "moon.zzz.fill" "purple";
-    lockscreen = icon "󰌾" "lock.fill" "blue";
-    screensaver = icon "󰍹" "display" "teal";
-    bios = icon "󰍛" "cpu.fill" "graphite";
-    windows = icon "󰖳" "square.grid.2x2.fill" "blue";
-    hyprland = icon "󰍃" "rectangle.portrait.and.arrow.right" "graphite";
-    cancel = icon "󰅖" "xmark" "gray";
+    shutdown = icon "power" "red";
+    reboot = icon "arrow.clockwise" "orange";
+    suspend = icon "moon.fill" "indigo";
+    hibernate = icon "moon.zzz.fill" "purple";
+    lockscreen = icon "lock.fill" "blue";
+    screensaver = icon "display" "teal";
+    bios = icon "cpu.fill" "graphite";
+    windows = icon "square.grid.2x2.fill" "blue";
+    hyprland = icon "rectangle.portrait.and.arrow.right" "graphite";
+    cancel = icon "xmark" "gray";
 
     # reMarkable
-    web = icon "󰖟" "globe" "blue";
-    link = icon "󰌷" "link" "blue";
-    upload = icon "󰕒" "arrow.up.doc.fill" "green";
-    download = icon "󰇚" "square.and.arrow.down.fill" "green";
-    annotated = icon "󰏪" "pencil.and.outline" "orange";
-    screen-share = icon "󰍹" "rectangle.on.rectangle" "purple";
-    screen-share-stop = icon "󰍺" "rectangle.on.rectangle.slash" "red";
-    folder = icon "󰉋" "folder.fill" "cyan";
-    folder-new = icon "󰝰" "folder.fill.badge.plus" "cyan";
-    document = icon "󰈙" "doc.text.fill" "gray";
-    key = icon "󰌋" "key.fill" "graphite";
+    web = icon "globe" "blue";
+    link = icon "link" "blue";
+    upload = icon "arrow.up.doc.fill" "green";
+    download = icon "square.and.arrow.down.fill" "green";
+    annotated = icon "pencil.and.outline" "orange";
+    screen-share = icon "rectangle.on.rectangle" "purple";
+    screen-share-stop = icon "rectangle.on.rectangle.slash" "red";
+    folder = icon "folder.fill" "cyan";
+    folder-new = icon "folder.fill.badge.plus" "cyan";
+    document = icon "doc.text.fill" "gray";
+    key = icon "key.fill" "graphite";
 
     # Power mode
-    performance = icon "󰓅" "gauge.with.dots.needle.100percent" "orange";
-    balanced = icon "󰾅" "gauge.with.dots.needle.50percent" "blue";
-    power-saver = icon "󰾆" "gauge.with.dots.needle.0percent" "green";
-    very-light = icon "󰌪" "leaf.fill" "green";
+    performance = icon "gauge.with.dots.needle.100percent" "orange";
+    balanced = icon "gauge.with.dots.needle.50percent" "blue";
+    power-saver = icon "gauge.with.dots.needle.0percent" "green";
+    very-light = icon "leaf.fill" "green";
 
     # Night light
-    dusk = icon "󰖚" "sunset.fill" "orange";
-    evening = icon "󰖔" "moon.stars.fill" "indigo";
-    night = icon "󰽥" "moon.fill" "indigo";
-    candle = icon "󰈸" "flame.fill" "red";
-    dim = icon "󰃟" "circle.lefthalf.filled" "gray";
+    dusk = icon "sunset.fill" "orange";
+    evening = icon "moon.stars.fill" "indigo";
+    night = icon "moon.fill" "indigo";
+    candle = icon "flame.fill" "red";
+    dim = icon "circle.lefthalf.filled" "gray";
 
     # Bluetooth
-    bluetooth = icon "󰂯" "dot.radiowaves.left.and.right" "blue";
-    connect = icon "󰂱" "link" "blue";
-    disconnect = icon "󰂲" "personalhotspot.slash" "gray";
-    trusted = icon "󰦝" "checkmark.shield.fill" "green";
-    headphones = icon "󰋋" "headphones" "blue";
-    speaker = icon "󰓃" "hifispeaker.fill" "blue";
-    keyboard = icon "󰌌" "keyboard.fill" "gray";
-    mouse = icon "󰍽" "computermouse.fill" "gray";
-    phone = icon "󰄜" "iphone" "gray";
-    laptop = icon "󰌢" "laptopcomputer" "gray";
-    gamepad = icon "󰊴" "gamecontroller.fill" "gray";
-    switch-on = icon "󰔡" "switch.2" "green";
-    switch-off = icon "󰨙" "switch.2" "gray";
+    bluetooth = icon "dot.radiowaves.left.and.right" "blue";
+    connect = icon "link" "blue";
+    disconnect = icon "personalhotspot.slash" "gray";
+    trusted = icon "checkmark.shield.fill" "green";
+    headphones = icon "headphones" "blue";
+    speaker = icon "hifispeaker.fill" "blue";
+    keyboard = icon "keyboard.fill" "gray";
+    mouse = icon "computermouse.fill" "gray";
+    phone = icon "iphone" "gray";
+    laptop = icon "laptopcomputer" "gray";
+    gamepad = icon "gamecontroller.fill" "gray";
+    switch-on = icon "switch.2" "green";
+    switch-off = icon "switch.2" "gray";
 
     # Galaxy Buds
-    noise-control = icon "󰂰" "waveform" "blue";
-    volume = icon "󰕾" "speaker.wave.2.fill" "blue";
-    equalizer = icon "󰺢" "slider.vertical.3" "blue";
-    touch = icon "󰌾" "hand.tap.fill" "gray";
-    find = icon "󰍉" "magnifyingglass" "blue";
-    battery = icon "󰁹" "battery.100percent" "green";
-    play-pause = icon "󰐎" "playpause.fill" "gray";
-    start = icon "󰐊" "play.fill" "green";
-    chosen = icon "󰄳" "checkmark.circle.fill" "green";
-    choice = icon "󰄰" "circle" "gray";
+    noise-control = icon "waveform" "blue";
+    volume = icon "speaker.wave.2.fill" "blue";
+    equalizer = icon "slider.vertical.3" "blue";
+    touch = icon "hand.tap.fill" "gray";
+    find = icon "magnifyingglass" "blue";
+    battery = icon "battery.100percent" "green";
+    play-pause = icon "playpause.fill" "gray";
+    start = icon "play.fill" "green";
+    chosen = icon "checkmark.circle.fill" "green";
+    choice = icon "circle" "gray";
 
     # Wi-Fi, by strength of the signal
-    wifi-0 = icon "󰤯" "wifi" "gray";
-    wifi-1 = icon "󰤟" "wifi" "gray";
-    wifi-2 = icon "󰤢" "wifi" "blue";
-    wifi-3 = icon "󰤥" "wifi" "blue";
-    wifi-4 = icon "󰤨" "wifi" "blue";
-    wifi-off = icon "󰤮" "wifi.slash" "gray";
+    wifi-0 = icon "wifi" "gray";
+    wifi-1 = icon "wifi" "gray";
+    wifi-2 = icon "wifi" "blue";
+    wifi-3 = icon "wifi" "blue";
+    wifi-4 = icon "wifi" "blue";
+    wifi-off = icon "wifi.slash" "gray";
 
     # AirDrop
-    apple = icon "󰀵" "applelogo" "gray";
-    receive-stop = icon "󰓛" "stop.fill" "red";
-    checked = icon "󰄬" "checkmark" "green";
-    unchecked = icon "󰄱" "square" "gray";
+    apple = icon "applelogo" "gray";
+    receive-stop = icon "stop.fill" "red";
+    checked = icon "checkmark" "green";
+    unchecked = icon "square" "gray";
 
     # Translate and GitLab
-    translate = icon "󰗊" "translate" "primary";
-    polish = icon "󰏫" "wand.and.stars" "primary";
-    exit = icon "󰈆" "rectangle.portrait.and.arrow.right" "primary";
-    assigned = icon "" "arrow.triangle.pull" "orange";
-    review = icon "" "eye.fill" "purple";
+    translate = icon "translate" "primary";
+    polish = icon "wand.and.stars" "primary";
+    exit = icon "rectangle.portrait.and.arrow.right" "primary";
+    assigned = icon "arrow.triangle.pull" "orange";
+    review = icon "eye.fill" "purple";
 
     # An answer
-    type = icon "󰌌" "keyboard.fill" "primary";
-    continue = icon "󰁔" "arrow.right" "primary";
-    check = icon "󰄬" "checkmark" "green";
+    type = icon "keyboard.fill" "primary";
+    continue = icon "arrow.right" "primary";
+    check = icon "checkmark" "green";
 
-    refresh = icon "󰑐" "arrow.clockwise" "gray";
-    settings = icon "󰒓" "gearshape.fill" "gray";
-    back = icon "󰌍" "chevron.backward" "gray";
+    refresh = icon "arrow.clockwise" "gray";
+    settings = icon "gearshape.fill" "gray";
+    back = icon "chevron.backward" "gray";
   };
 
   /*
@@ -461,75 +434,15 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     ai = "Computer";
     ask = "Ask Computer";
     askPlaceholder = "Ask Computer…";
-    conversations = "Conversations";
-    projects = "Projects";
-    schedules = "Schedules";
-    coding = "Coding";
-    codingSessions = "Coding Sessions";
     conversationsTitle = "Hey Computer Conversations";
-    projectsTitle = "Hey Computer Projects";
-    schedulesTitle = "Hey Computer Schedules";
-    codingTitle = "Hey Computer Coding";
     toggleApp = "Toggle Hey Computer";
-    openInApp = "Open in Hey Computer";
-    openLiveInApp = "Open Live in Hey Computer";
-    openAllSchedulesInApp = "Open All Schedules in Hey Computer";
-    searchConversationsPlaceholder = "Search conversations…";
-    searchProjectsPlaceholder = "Search projects…";
-    searchSchedulesPlaceholder = "Search schedules…";
-    searchCodingPlaceholder = "Search coding sessions…";
-    needsInput = "Needs your input";
     needsInputBadge = "needs input";
-    pause = "Pause";
-    paused = "Paused";
-    resume = "Resume";
-    resumed = "Resumed";
-    delete = "Delete";
-    deleted = "Deleted";
     thinkingDeep = "Pondering hard…";
     thinkingCarbon = "Diving deep into this rabbit hole…";
-    takeover = "Takeover from Computer";
-    handback = "Handback to Computer";
   };
 
   /*
-  What the menu of hey-computer on macOS has besides: rofiPlaceholder, plus wake_watcher,
-  notify_low SUMMARY BODY (a low-urgency toast through `notify`, replacing the
-  menu's previous one) and write_state JSON (atomically, to the script's
-  $state_file).
-  */
-  heyComputerMenu = {
-    notify,
-    tag,
-    timeout ? 2500,
-  }:
-    rofiPlaceholder
-    # bash
-    + ''
-
-      wake_watcher() {
-        ${wakeHeyComputerWatcher}
-      }
-
-      notify_low() {
-        local summary="$1"
-        local body="$2"
-        local icon="''${3:-nix-mascot-thinking}"
-        ${notify} -u low -e -t ${toString timeout} -n "$icon" -h string:synchronous:${tag} "$summary" "$body" || true
-      }
-
-      write_state() {
-        local payload="$1"
-        local tmp
-        tmp=$(${pkgs.coreutils}/bin/mktemp "''${state_file}.XXXXXX")
-        ${pkgs.coreutils}/bin/chmod 600 "$tmp"
-        printf '%s\n' "$payload" >"$tmp"
-        ${pkgs.coreutils}/bin/mv -f "$tmp" "$state_file"
-      }
-    '';
-
-  /*
-  jq definitions for the hey-computer menus, to put at the start of a jq
+  jq definitions for menus, to put at the start of a jq
   program. Contains no single quotes, so it fits inside '…'.
   */
   heyComputerJq =
@@ -547,63 +460,6 @@ Lives outside scripts/ so it isn't picked up as a script itself.
         elif $d < 604800 then "\($d / 86400 | floor)d ago"
         else (($ts_ms / 1000) | floor | strflocaltime("%b %d"))
         end;
-    '';
-
-  # The schedules that this configuration gives to hey-computer. The icon has the same name
-  builtinSchedules = [
-    {
-      name = "morning-digest";
-      title = "Morning Brief";
-    }
-    {
-      name = "pre-daily";
-      title = "Pre-Daily Brief";
-    }
-    {
-      name = "pre-meeting";
-      title = "Pre-Meeting Dossier";
-    }
-    {
-      name = "evening-wrapup";
-      title = "Evening Wrap-Up";
-    }
-    {
-      name = "tornqvist-monthly";
-      title = "Törnqvist Coffee";
-    }
-    {
-      name = "weekly-distill";
-      title = "Weekly Distill";
-    }
-  ];
-
-  # jq definitions for the schedules hey-computer runs, same rules as heyComputerJq
-  heyComputerScheduleJq =
-    # jq
-    ''
-      def title_case($s):
-        ($s | gsub("[-_]+"; " ") | split(" ")
-         | map(if length > 0 then (.[0:1] | ascii_upcase) + .[1:] else "" end)
-         | join(" "));
-      # Built-in schedules by name: their display title and icon, or null
-      def builtin_schedule_title($name):
-        {
-          ${lib.concatMapStringsSep ",\n    " (s: ''"${s.name}": "${s.title}"'') builtinSchedules}
-        }[$name];
-      def schedule_icon($name):
-        {
-          ${lib.concatMapStringsSep ",\n    " (s: ''"${s.name}": "${rofiIcons.${s.name}.glyph}"'') builtinSchedules}
-        }[$name];
-      # Title of the schedule `.`, given its own title as $title: a managed
-      # schedule prefers the built-in title, an agent-created one its own
-      def schedule_title($title):
-        (.name // "") as $name
-        | builtin_schedule_title($name) as $builtin
-        | if (.managed // false) == true then
-            ($builtin // (if (.title // "") != "" then $title else title_case($name) end))
-          elif (.title // "") != "" then $title
-          else ($builtin // title_case($name))
-          end;
     '';
 
   /*
@@ -923,5 +779,5 @@ in {
   inherit mkScript mkLegacyScript playSound clipboard openUrl;
   inherit solarTarget hyprEnv hyprLiveInstance waybarSignal menubarSignal wakeHeyComputerWatcher keyringState timeGreeting;
   inherit materialShapesDir waybarShapes swayncShapes hyprlockShapes;
-  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerMenu heyComputerJq heyComputerScheduleJq builtinSchedules hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
+  inherit rofiPlaceholder rofiIcons rofiRows rofiRowJq heyComputerViewer heyComputerCopy heyComputerJq hueBridge captureRegion ddcI2cBus notifyBrightness lgUltragear;
 }

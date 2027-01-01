@@ -1423,18 +1423,10 @@ in {
         poses =
           genAttrs ["default" "with-notebook" "with-headphones" "with-microphone" "sending" "sleepy" "with-shield"]
           (pose: ../../assets/nix-flake/notifications + "/${pose}.png");
-        schedules = listToAttrs (map (schedule:
-          nameValuePair schedule.name {
-            inherit (schedule) title;
-            icon = schedule.name;
-          })
-        helpers.builtinSchedules);
         # The module of the bar shows a change at once
         wake = ["${pkgs.writeShellScript "wake-hey-computer-bar" helpers.wakeHeyComputerWatcher}"];
         hyprctl = "${pkgs.hyprland}/bin/hyprctl";
         tmux = "${pkgs.tmux}/bin/tmux";
-        # For the notes of projects. A node does not have it from its own `vault`
-        vault = mkIf hasVault vaultDir;
       };
     })
     {

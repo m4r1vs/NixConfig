@@ -59,25 +59,7 @@ in {
           keywords = ["hey" "computer" "history" "chats" "tasks" "conversations" "recall" "assistant"];
           icon = "clock.arrow.circlepath";
           color = "purple";
-          exec = ["${scripts.rofi-launch}" "history"];
-        }
-        {
-          id = "hey-computer-projects";
-          name = hcCopy.projectsTitle;
-          subtitle = "Browse ${hcCopy.app} projects";
-          keywords = ["hey" "computer" "projects" "workspace" "assistant"];
-          icon = "folder.badge.gearshape";
-          color = "purple";
-          exec = ["hey-computer-viewer" "--projects"];
-        }
-        {
-          id = "hey-computer-schedules";
-          name = hcCopy.schedulesTitle;
-          subtitle = "Inspect, run, pause, or delete schedules";
-          keywords = ["hey" "computer" "schedules" "cron" "timers" "reminders" "assistant"];
-          icon = "calendar.badge.clock";
-          color = "purple";
-          exec = ["hey-computer-viewer" "--schedules"];
+          exec = ["hey-computer-viewer" "--switcher"];
         }
         {
           id = "hey-computer-dashboard";

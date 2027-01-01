@@ -6,7 +6,7 @@ front of it reach the menu if it is registered for them.
 
 The names: search clipboard emoji power ssh bluetooth wifi (built into wayland-shell),
 powermode nightlight wallpaper lights buds obsidian gitlab pins calc translate airdrop
-remarkable (modules/menus), ask history projects schedules coding (hey-computer).
+remarkable (modules/menus), ask history (hey-computer).
 
 If the shell does not run, this starts it. A menu that cannot be opened is a
 notification and exit code 2. On macOS the menus are those of rofi-launch.

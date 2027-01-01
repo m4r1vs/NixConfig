@@ -8,9 +8,7 @@
   systemArgs,
   ...
 }: let
-  hcCopy = helpers.heyComputerCopy;
   hmCfg = config.home-manager.users.${systemArgs.username};
-  hasHeyComputer = hmCfg.programs.configured.hey-computer.enable or false;
   hasRemarkable =
     hmCfg.programs.configured.remarkable.enable or false;
   hasBrowserIntegration =
@@ -87,17 +85,6 @@ in
               ${scripts.rofi-remarkable}
               ;;
           ''}
-            ${lib.optionalString hasHeyComputer ''
-            history | tasks)
-              ${pkgs.rofi}/bin/rofi -i -kb-custom-1 "Alt+r" -kb-custom-2 "Alt+c" -kb-custom-3 "Alt+x" -kb-custom-4 "Alt+m" -kb-custom-5 "Alt+i" -modi history:${scripts.rofi-hey-computer-history} -show history${look "entry {placeholder:\"${hcCopy.searchConversationsPlaceholder}\";}inputbar{padding: 0 0 0 42;}mainbox{padding: 24% 22%;}"}
-              ;;
-            schedules)
-              exec ${helpers.heyComputerViewer} --schedules
-              ;;
-            projects)
-              exec ${helpers.heyComputerViewer} --projects
-              ;;
-          ''}
             ${lib.optionalString hasBrowserIntegration ''
             pins | pinned-tabs)
               exec ${scripts.rofi-pinned-tabs}
@@ -116,7 +103,7 @@ in
               ${scripts.rofi-translate}
               ;;
             *)
-              echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|pins|pinned-tabs|obsidian|gitlab|ocr|wifi|airdrop|remarkable|translate|history|tasks|schedules|projects|coding-history|coding}"
+              echo "Usage: $0 {ssh|search|emoji|calc|wallpaper|power|bluetooth|buds|cliphist|powermode|nightlight|lights|pins|pinned-tabs|obsidian|gitlab|ocr|wifi|airdrop|remarkable|translate}"
               exit 1
               ;;
           esac

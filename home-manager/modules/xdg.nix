@@ -761,42 +761,6 @@ in {
               Keywords = "ai;assistant;ask;computer;hey-computer;history;chats;conversations;tasks;recall;";
             };
           };
-          rofi-ask-schedules = mkIf hasHeyComputer {
-            name = hcCopy.schedulesTitle;
-            genericName = "Morning Brief & ${hcCopy.schedules}";
-            comment = "Inspect, run, pause, or delete ${hcCopy.app} schedules";
-            icon = "gnome-schedule";
-            exec = "${scripts.menu} schedules";
-            type = "Application";
-            categories = ["Utility" "Settings"];
-            settings = {
-              Keywords = "ai;assistant;ask;computer;hey-computer;schedule;schedules;morning;brief;digest;cron;reminders;";
-            };
-          };
-          rofi-ask-projects = mkIf hasHeyComputer {
-            name = hcCopy.projectsTitle;
-            genericName = "Scoped ${hcCopy.projects} & Memory";
-            comment = "Browse ${hcCopy.app} projects, open project workspace, or ask in project scope";
-            icon = "folder-bookmark";
-            exec = "${scripts.menu} projects";
-            type = "Application";
-            categories = ["Utility" "Development"];
-            settings = {
-              Keywords = "ai;assistant;ask;computer;hey-computer;projects;repos;workspace;memory;";
-            };
-          };
-          rofi-ask-coding-history = mkIf hasHeyComputer {
-            name = hcCopy.codingTitle;
-            genericName = "Claude Code & Antigravity Sessions";
-            comment = "Jump into live or recent Claude Code and Antigravity CLI sessions";
-            icon = "utilities-terminal";
-            exec = "${scripts.menu} coding";
-            type = "Application";
-            categories = ["Utility" "Development"];
-            settings = {
-              Keywords = "ai;assistant;ask;computer;hey-computer;coding;claude;agy;antigravity;sessions;tmux;history;agents;";
-            };
-          };
         }
         // optionalAttrs (browsers.secondaryProfile && browser.supportsProfiles) {
           ${browser.desktopEntry} = {
