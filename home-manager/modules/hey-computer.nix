@@ -1646,7 +1646,7 @@ in {
               mcp_servers = fastMcpServers;
             };
             notify-triage = {
-              model = "gemini-3.8-flash";
+              model = "gemini-4-hydrogen";
               thought_level = "low";
               mcp_servers = [];
             };
