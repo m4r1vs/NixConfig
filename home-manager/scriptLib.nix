@@ -438,7 +438,6 @@ Lives outside scripts/ so it isn't picked up as a script itself.
     toggleApp = "Toggle Hey Computer";
     needsInputBadge = "needs input";
     thinkingDeep = "Pondering hard…";
-    thinkingCarbon = "Diving deep into this rabbit hole…";
   };
 
   /*

@@ -604,13 +604,13 @@ in {
     settings = {
       agent = {
         model = "gemini-helium";
-        thought_level = "low";
+        thought_level = "high";
       };
 
       profiles = {
         fast = {
           model = "gemini-helium";
-          thought_level = "low";
+          thought_level = "high";
           mcp_servers =
             [
               "google-workspace"
@@ -633,13 +633,8 @@ in {
         };
         deep = {
           model = "gemini-4-neon";
-          thought_level = "high";
+          thought_level = "xhigh";
           thinking_label = hcCopy.thinkingDeep;
-        };
-        carbon = {
-          model = "gemini-4-carbon";
-          thought_level = "high";
-          thinking_label = hcCopy.thinkingCarbon;
         };
       };
 

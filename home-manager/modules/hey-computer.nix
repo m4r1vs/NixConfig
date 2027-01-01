@@ -1637,12 +1637,12 @@ in {
         settings = {
           agent = {
             model = "gemini-helium";
-            thought_level = "low";
+            thought_level = "high";
           };
           profiles = {
             fast = {
               model = "gemini-helium";
-              thought_level = "low";
+              thought_level = "high";
               mcp_servers = fastMcpServers;
             };
             notify-triage = {
@@ -1657,13 +1657,8 @@ in {
             };
             deep = {
               model = "gemini-4-neon";
-              thought_level = "high";
+              thought_level = "xhigh";
               thinking_label = helpers.heyComputerCopy.thinkingDeep;
-            };
-            carbon = {
-              model = "gemini-4-carbon";
-              thought_level = "high";
-              thinking_label = helpers.heyComputerCopy.thinkingCarbon;
             };
           };
           routing = {
@@ -1991,16 +1986,16 @@ in {
           # The models of the node's own agent. brainix keeps its own list.
           agent = mkIf (!isDarwin) {
             model = "gemini-helium";
-            thought_level = "low";
+            thought_level = "high";
           };
           profiles = mkIf (!isDarwin) {
             fast = {
               model = "gemini-helium";
-              thought_level = "low";
+              thought_level = "high";
             };
             deep = {
               model = "gemini-4-neon";
-              thought_level = "high";
+              thought_level = "xhigh";
             };
           };
           context = {
