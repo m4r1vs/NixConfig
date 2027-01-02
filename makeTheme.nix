@@ -40,7 +40,9 @@ in {
   backgroundColor = "#15130F";
   backgroundColorRGB = "21,19,15";
 
+  # Of the terminal and of the windows that go with it
   backgroundColorDarker = "#0f0a09";
+  backgroundColorLighter = "#fffcf0";
 
   backgroundColorLight = "#FFF0D6";
   backgroundColorLightRGB = "255,240,214";

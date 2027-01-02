@@ -129,7 +129,7 @@ in {
             "14=#3aa99f"
             "15=#cecdc3"
           ];
-          background = "#fffcf0";
+          background = "${theme.backgroundColorLighter}";
           foreground = "#100f0f";
           cursor-color = "#100f0f";
           cursor-text = "#fffcf0";

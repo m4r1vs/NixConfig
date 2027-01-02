@@ -49,6 +49,11 @@
       dark = neutral dark light;
       light = neutral light dark;
     });
+  # The window of Hey Computer stands on the background of the terminal (modules/ghostty)
+  window = builtins.toJSON {
+    dark = neutral systemArgs.theme.backgroundColorDarker light;
+    light = neutral systemArgs.theme.backgroundColorLighter dark;
+  };
 in {
   /*
   Writes the Material 3 colors and shapes for dark and light mode, from the two
@@ -57,7 +62,8 @@ in {
   the notifications (modules/swaync/style.nix) to ~/.theme/swaync, and those of the
   lock screen (modules/hyprlock) to ~/.theme/hyprlock (with `current` linking to the
   active mode and 3x PNGs rasterized via resvg). ~/.theme/theme.json has the colors
-  of both modes for the menus of wayland-shell, which watches it.
+  of both modes for the menus of wayland-shell, which watches it, and in `window`
+  what the window of Hey Computer has instead.
   */
   material-theme = helpers.mkScript {
     name = "material-theme";
@@ -164,7 +170,8 @@ in {
       done
 
       new=$(mktemp "$theme_dir/.theme.json.XXXXXX")
-      jq -n --argjson dark "''${roles_json[dark]}" --argjson light "''${roles_json[light]}" '{$dark, $light}' >"$new"
+      jq -n --argjson dark "''${roles_json[dark]}" --argjson light "''${roles_json[light]}" \
+        --argjson window '${window}' '{$dark, $light, $window}' >"$new"
       mv -f "$new" "$theme_dir/theme.json"
 
       # The colors and shapes for rofi, which was here before wayland-shell
