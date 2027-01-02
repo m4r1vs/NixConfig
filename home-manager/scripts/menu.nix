@@ -6,7 +6,8 @@ front of it reach the menu if it is registered for them.
 
 The names: search clipboard emoji power ssh bluetooth wifi (built into wayland-shell),
 powermode nightlight wallpaper lights buds obsidian gitlab pins calc translate airdrop
-remarkable (modules/menus), ask history (hey-computer).
+remarkable (modules/menus), history (hey-computer). And ask, which is no menu but the
+overlay of hey-computer. It takes the same variables and --wait.
 
 If the shell does not run, this starts it. A menu that cannot be opened is a
 notification and exit code 2. On macOS the menus are those of rofi-launch.
@@ -15,6 +16,7 @@ notification and exit code 2. On macOS the menus are those of rofi-launch.
   config,
   helpers,
   host,
+  lib,
   pkgs,
   scripts,
   systemArgs,
@@ -53,6 +55,11 @@ in {
         name=''${1:?which menu}
         shift
         ${fail}
+        ${lib.optionalString home.programs.configured.hey-computer.enable ''
+          if [ "$name" = ask ]; then
+            exec ${home.programs.hey-computer.package}/bin/hey-computer-overlay ask "''${wait[@]}" "$@"
+          fi
+        ''}
         shell=${home.programs.wayland-shell.package}/bin/wayland-shell
         open_menu() {
           rc=0

@@ -1416,17 +1416,15 @@ in {
   };
 
   config = mkIf cfg.enable (mkMerge [
-    # Its menus in wayland-shell
+    # Its menu in wayland-shell, and the overlay
     (optionalAttrs (!isDarwin) {
-      programs.hey-computer.menus = {
-        # HEY_COMPUTER_POSE: the mascot as in notifications, cut to its cookie
-        poses =
-          genAttrs ["default" "with-notebook" "with-headphones" "with-microphone" "sending" "sleepy" "with-shield"]
-          (pose: ../../assets/nix-flake/notifications + "/${pose}.png");
+      programs.hey-computer = {
         # The module of the bar shows a change at once
-        wake = ["${pkgs.writeShellScript "wake-hey-computer-bar" helpers.wakeHeyComputerWatcher}"];
-        hyprctl = "${pkgs.hyprland}/bin/hyprctl";
-        tmux = "${pkgs.tmux}/bin/tmux";
+        menus.wake = ["${pkgs.writeShellScript "wake-hey-computer-bar" helpers.wakeHeyComputerWatcher}"];
+        overlay = {
+          hyprctl = "${pkgs.hyprland}/bin/hyprctl";
+          tmux = "${pkgs.tmux}/bin/tmux";
+        };
       };
     })
     {

@@ -721,6 +721,11 @@ in {
             order = 6;
             dim_around = true;
           }
+          {
+            match.namespace = "hey-computer";
+            order = 7;
+            no_anim = true;
+          }
         ];
         gesture = [
           {
@@ -1003,8 +1008,11 @@ in {
           ++ lib.optionals config.programs.configured.npu-dictate.wake.enable [
             (bindd "SUPER + CTRL + v" "Toggle ${hcCopy.app} wake word" (exec "${toggleWakeword}"))
           ]
-          ++ lib.optionals hasHeyComputer [
+          # With npu-dictate the same key also listens, see extraConfig
+          ++ lib.optionals (hasHeyComputer && !config.programs.configured.npu-dictate.enable) [
             (bindd "SUPER + a" hcCopy.ask (menu "ask"))
+          ]
+          ++ lib.optionals hasHeyComputer [
             (bindd "SUPER + SHIFT + a" hcCopy.conversationsTitle (menu "history"))
             (bindd "SUPER + CTRL + a" hcCopy.toggleApp toggleHeyComputerViewer)
             (bindd "SUPER + SHIFT + F8" "${hcCopy.ask} about current Spotify track" (exec "${scripts.spotify-info}"))
@@ -1134,6 +1142,38 @@ in {
               },
             })
           end
+        ''
+        # Hold SUPER + a and speak to Computer, or tap it and type. Escape while the
+        # key is down throws the words away.
+        + lib.optionalString (hasHeyComputer && config.programs.configured.npu-dictate.enable)
+        # lua
+        ''
+
+          local ask = { down = false }
+
+          local function ask_over(request)
+            if not ask.down then return end
+            ask.down = false
+            hl.dispatch(hl.dsp.submap("reset"))
+            hl.dispatch(hl.dsp.exec_cmd("${config.programs.npu-dictate.package}/bin/npu-dictate-send " .. request))
+          end
+
+          hl.bind("SUPER + a", function()
+            ask.down = true
+            hl.dispatch(hl.dsp.submap("ask_hold"))
+            hl.dispatch(hl.dsp.exec_cmd(${toLua "${config.programs.npu-dictate.package}/bin/npu-dictate-send hold || ${scripts.menu} ask"}))
+          end, { description = ${toLua "${hcCopy.ask} (hold to talk, tap to type)"} })
+
+          hl.bind("a", function() ask_over("stop") end, {
+            description = ${toLua "${hcCopy.ask} (key up)"},
+            release = true, ignore_mods = true, transparent = true, non_consuming = true,
+            locked = true,
+          })
+
+          hl.define_submap("ask_hold", function()
+            hl.bind("Escape", function() ask_over("cancel") end,
+              { description = ${toLua "${hcCopy.ask} (throw the words away)"}, ignore_mods = true })
+          end)
         ''
         # Continuous macOS-like screen zoom on CTRL + scroll. Takes CTRL + scroll away from
         # applications (e.g. page zoom in browsers), hence only on dev hosts

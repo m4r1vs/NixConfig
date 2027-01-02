@@ -399,11 +399,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1798845943,
-        "narHash": "sha256-zmxobZG00OLHgezUzzRjKXFytY7S7WpknjEIk2GV1dg=",
+        "lastModified": 1798854581,
+        "narHash": "sha256-89kJ5rGX2+xUPaAjcUSp53BeN94VGO18eJcoJV4qAwE=",
         "owner": "m4r1vs",
         "repo": "hey-computer",
-        "rev": "2354b55e21f47af74bd7f46b54fad3fc017c86c1",
+        "rev": "db48332760b65270edd108a6a0c96eff5705448c",
         "type": "github"
       },
       "original": {
@@ -579,11 +579,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798726286,
-        "narHash": "sha256-kDG6a73TULkaiwpQj9oQcA7hJSLNytR0Ouvg79crkgY=",
+        "lastModified": 1798832532,
+        "narHash": "sha256-YhRrMRDtcjdfgMxlml7UuMwIJ90ZyLJIxOfXGE39Fa8=",
         "owner": "m4r1vs",
         "repo": "marius-wayland-shell",
-        "rev": "ca6b96a2b0b4cc02c3c5485bba01f2405849ef3c",
+        "rev": "9833e648b3897d7d33a1c83a7fea1902404a2d54",
         "type": "github"
       },
       "original": {
@@ -847,11 +847,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798215745,
-        "narHash": "sha256-qBGHTiN6bX00gyBrRW8QtqCH0F5xoD5+aWKP4cznTck=",
+        "lastModified": 1798832773,
+        "narHash": "sha256-sBvYAn4YtBeXmXFqDGudOTB+uxFoLevlcgH2xFJHAfc=",
         "owner": "m4r1vs",
         "repo": "npu-dictate",
-        "rev": "85ef8f6e7d85df0874c1abe8171f2db68d3fde61",
+        "rev": "2d5de39ca4b432c16a1756db41884c10d4bde733",
         "type": "gitlab"
       },
       "original": {

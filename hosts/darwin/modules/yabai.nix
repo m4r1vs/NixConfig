@@ -468,7 +468,6 @@ in {
         lcmd - n : rofi-launch pins
         lcmd + shift - x : open-linear-ticket
         ${optionalString hasHeyComputer ''
-          lcmd - a : hey-computer-viewer --ask
           lcmd + shift - a : hey-computer-viewer --switcher
           lcmd + ctrl - a : hey-computer-viewer --resume
         ''}

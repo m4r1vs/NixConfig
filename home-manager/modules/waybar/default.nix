@@ -94,8 +94,7 @@ in {
     darwinModules = mkOption {
       type = types.listOf types.str;
       default =
-        optional hasHeyComputer "custom/hey-computer"
-        ++ optional hasNetbird "custom/netbird"
+        optional hasNetbird "custom/netbird"
         ++ optional hasDarwinCaffeinate "custom/caffeinate";
       description = "List of status bar module IDs to render in the macOS menu bar via DarwinShims.";
     };
@@ -173,19 +172,6 @@ in {
   };
   config = mkIf cfg.enable (mkMerge [
     (mkIf host.isDarwin {
-      programs.configured.waybar.darwinExtraSettings."custom/hey-computer" = mkIf hasHeyComputer (mkDefault {
-        exec = "${scripts.waybar-hey-computer} once";
-        format = "{}";
-        interval = 5;
-        signal = 11;
-        return-type = "json";
-        tooltip = true;
-        image = "${pkgs.hey-computer-icons}/share/hey-computer/menubar.svg";
-        on-click = "hey-computer-viewer --resume";
-        on-click-label = "Open Hey Computer";
-        on-click-right = "hey-computer-viewer --ask";
-        on-click-right-label = "Ask Computer";
-      });
       programs.configured.waybar.darwinExtraSettings."custom/caffeinate" = mkIf hasDarwinCaffeinate (mkDefault {
         exec = "${scripts.caffeinate}";
         format = "{}";

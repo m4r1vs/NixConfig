@@ -104,9 +104,7 @@ in {
           HEY_COMPUTER_ATTACH_FILE="''${ctx_file}"$'\n' \
             HEY_COMPUTER_PROMPT_PREFIX="${hcCopy.ask} about ''${track:0:32}…" \
             HEY_COMPUTER_CONTEXT="$label" \
-            HEY_COMPUTER_POSE=with-headphones \
             HEY_COMPUTER_DEFAULT_LABEL="Overview" \
-            HEY_COMPUTER_DEFAULT_HINT="Track, album, artist and similar listens" \
             HEY_COMPUTER_DEFAULT_PROMPT=${lib.escapeShellArg overviewPrompt} \
             ${scripts.menu} ask
         ''
