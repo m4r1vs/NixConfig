@@ -604,13 +604,13 @@ in {
     settings = {
       agent = {
         model = "gemini-helium";
-        thought_level = "high";
+        thought_level = "medium";
       };
 
       profiles = {
         fast = {
           model = "gemini-helium";
-          thought_level = "high";
+          thought_level = "medium";
           mcp_servers =
             [
               "google-workspace"

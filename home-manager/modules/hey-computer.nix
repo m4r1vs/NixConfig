@@ -1635,12 +1635,12 @@ in {
         settings = {
           agent = {
             model = "gemini-helium";
-            thought_level = "high";
+            thought_level = "medium";
           };
           profiles = {
             fast = {
               model = "gemini-helium";
-              thought_level = "high";
+              thought_level = "medium";
               mcp_servers = fastMcpServers;
             };
             notify-triage = {
@@ -1984,12 +1984,12 @@ in {
           # The models of the node's own agent. brainix keeps its own list.
           agent = mkIf (!isDarwin) {
             model = "gemini-helium";
-            thought_level = "high";
+            thought_level = "medium";
           };
           profiles = mkIf (!isDarwin) {
             fast = {
               model = "gemini-helium";
-              thought_level = "high";
+              thought_level = "medium";
             };
             deep = {
               model = "gemini-4-neon";
